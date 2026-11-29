@@ -25,6 +25,8 @@ const LOAD_TIMEOUT_MS: number = 8000;
 const SHOW_TIMEOUT_MS: number = 90000;
 /** Mock 模式下模拟广告时长。 */
 const MOCK_DURATION_MS: number = 1200;
+/** 一次广告投放（可能连试多个候选位）的总预算。 */
+const LOAD_BUDGET_MS: number = 12000;
 
 export interface AdOutcome {
   /** 广告是否正常展示并关闭。 */
@@ -102,12 +104,10 @@ export class GameAdService {
 
   /** 加载并展示激励视频；返回关闭时的发奖结果。 */
   public async showRewarded(context: common.UIAbilityContext): Promise<AdOutcome> {
-    const adId: string = AdsKitPreferences.getId(AdType.REWARD);
-    this.pushLog(`rewarded load id=${adId}`);
     if (this.forceMock) {
       return this.mockOutcome('rewarded', true);
     }
-    const ad: advertising.Advertisement | null = await this.loadAd(context, AdType.REWARD, adId);
+    const ad: advertising.Advertisement | null = await this.loadFirstAvailable(context, AdType.REWARD, 'rewarded');
     if (ad === null) {
       this.pushLog('rewarded load failed -> mock');
       return this.mockOutcome('rewarded', true);
@@ -165,12 +165,11 @@ export class GameAdService {
   // ===================== 插屏 =====================
 
   public async showInterstitial(context: common.UIAbilityContext): Promise<AdOutcome> {
-    const adId: string = AdsKitPreferences.getId(AdType.INTERSTITIAL);
-    this.pushLog(`interstitial load id=${adId}`);
     if (this.forceMock) {
       return this.mockOutcome('interstitial', false);
     }
-    const ad: advertising.Advertisement | null = await this.loadAd(context, AdType.INTERSTITIAL, adId);
+    const ad: advertising.Advertisement | null =
+      await this.loadFirstAvailable(context, AdType.INTERSTITIAL, 'interstitial');
     if (ad === null) {
       this.pushLog('interstitial load failed -> mock');
       return this.mockOutcome('interstitial', false);
@@ -181,12 +180,10 @@ export class GameAdService {
   // ===================== 开屏 =====================
 
   public async showSplash(context: common.UIAbilityContext): Promise<AdOutcome> {
-    const adId: string = AdsKitPreferences.getId(AdType.SPLASH);
-    this.pushLog(`splash load id=${adId}`);
     if (this.forceMock) {
       return this.mockOutcome('splash', false);
     }
-    const ad: advertising.Advertisement | null = await this.loadAd(context, AdType.SPLASH, adId);
+    const ad: advertising.Advertisement | null = await this.loadFirstAvailable(context, AdType.SPLASH, 'splash');
     if (ad === null) {
       this.pushLog('splash load failed -> mock');
       return this.mockOutcome('splash', false);
@@ -195,6 +192,36 @@ export class GameAdService {
   }
 
   // ===================== 内部实现 =====================
+
+  /**
+   * 瀑布流加载：按 `AdsKitPreferences.getIds(type)` 的顺序逐个尝试候选位，
+   * 无填充/失败/超时（LOAD_TIMEOUT_MS）就换下一个；总耗时受 LOAD_BUDGET_MS 约束。
+   * 候选列表与 AdsKit / AdsHsp 测试页、router 开屏同源。
+   */
+  private async loadFirstAvailable(context: common.UIAbilityContext, type: AdType,
+    label: string): Promise<advertising.Advertisement | null> {
+    const ids: string[] = AdsKitPreferences.getIds(type);
+    if (ids.length === 0) {
+      this.pushLog(`${label} 无候选广告位`);
+      return null;
+    }
+    this.pushLog(`${label} 候选位=${ids.join(',')}`);
+    const startTs: number = Date.now();
+    for (let i = 0; i < ids.length; i++) {
+      if (Date.now() - startTs >= LOAD_BUDGET_MS) {
+        this.pushLog(`${label} 瀑布流预算用尽，停止尝试`);
+        break;
+      }
+      this.pushLog(`${label} try[${i + 1}/${ids.length}] id=${ids[i]}`);
+      const ad: advertising.Advertisement | null = await this.loadAd(context, type, ids[i]);
+      if (ad !== null) {
+        this.pushLog(`${label} 命中 id=${ids[i]}`);
+        return ad;
+      }
+      this.pushLog(`${label} id=${ids[i]} 无填充，换下一个`);
+    }
+    return null;
+  }
 
   private loadAd(context: common.UIAbilityContext, type: AdType,
     adId: string): Promise<advertising.Advertisement | null> {

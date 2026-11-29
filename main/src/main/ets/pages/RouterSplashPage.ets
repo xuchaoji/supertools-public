@@ -2,32 +2,26 @@ import { router, window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppUtil } from '@pura/harmony-utils';
 import advertising, { AdComponent } from '@hw-ads/ads';
-import { AdType } from '../constant/AdType';
+import { AdType, AdsKitDefaults } from '../constant/AdType';
 import { PageNames } from '../constant/PageNames';
 import { RouterLaunchParams } from '../model/RouterDemoParams';
+import { AdsKitPreferences } from '../utils/AdsKitPreferences';
 import { SafeArea } from '../utils/SafeArea';
 import { Toast } from '../utils/Toast';
 
 const TAG: string = 'RouterSplashPage';
-/**
- * 开屏广告位（按顺序尝试）：
- * 前一个广告位无填充/加载失败/超时后自动请求下一个，全部失败才退回默认开屏。
- * 顺序即优先级，可按运营需要调整。
- */
-const SPLASH_AD_IDS: string[] = [
-  'a6nfdbcp99',
-  'h8v32virip',
-  'u7w58nlimb',
-  'f068vmywiu',
-  'r145sz31dp',
-  'g3tl51sqih'
-];
 /** 单个广告位的请求超时 */
 const AD_LOAD_TIMEOUT_MS: number = 3000;
 /** 所有广告位的总请求预算：超过后不再继续尝试，直接走默认开屏 */
 const AD_LOAD_BUDGET_MS: number = 9000;
 /** 广告渲染保护：AdComponent 挂载后迟迟没有 onAdOpen/onAdClose 时兜底进主页 */
 const AD_RENDER_GUARD_MS: number = 15000;
+/**
+ * 广告已打开但迟迟没有 onAdClose 时的兜底（ms）。
+ * onAdOpen 之后不能再靠“渲染保护”兜底，否则广告一旦点不动/关不掉，
+ * 开屏页就永久停在这里，演示流程直接卡死。
+ */
+const AD_CLOSE_GUARD_MS: number = 30000;
 /** 拿不到广告时的默认开屏时长（秒），仅用于兜底，不是广告时长 */
 const SPLASH_SECONDS: number = 5;
 
@@ -48,7 +42,9 @@ const PHASE_FALLBACK: string = 'fallback';
  *   `@kit.AdsKit` 的导包换成项目集成的 `@hw-ads/ads`）：
  *   全屏广告铺满整页，半屏广告占页面上方，媒体品牌位放在下方；
  * - 跳转时机由广告 `onStatusChanged` 的 `onAdClose` 驱动，不再用固定倒计时；
- * - 广告位：按 `SPLASH_AD_IDS` 顺序尝试 6 个候选广告位，全部没有广告时退回默认开屏；
+ * - 广告位：与 AdsKit / AdsHsp 测试页**同源**，统一从 `AdsKitPreferences.getSplashIds()` 读取
+ *   （默认列表在 `AdsKitDefaults.SPLASH_AD_IDS`，可在测试页用逗号分隔覆盖），
+ *   按顺序逐个尝试，全部没有广告时退回默认开屏；
  * - 兜底：广告请求失败/超时/展示失败时回到原来的 5 秒默认开屏，保证演示流程
  *   在没有广告填充（模拟器、无网）时也能走完；
  * - 用 `replaceUrl` 而不是 `pushUrl` 进主页：开屏页被主页**替换**，
@@ -72,7 +68,14 @@ struct RouterSplashPage {
   private timerId: number = -1;
   private loadGuardId: number = -1;
   private renderGuardId: number = -1;
-  /** 当前正在请求的广告位下标（SPLASH_AD_IDS） */
+  private closeGuardId: number = -1;
+  /**
+   * 本轮开屏广告位候选列表（顺序即优先级）。
+   * 与 AdsKit / AdsHsp 测试页同源：`AdsKitPreferences.getSplashIds()`，
+   * 默认值来自 `AdsKitDefaults.SPLASH_AD_IDS`，测试页改开屏广告位后这里自动跟随。
+   */
+  private splashAdIds: string[] = [];
+  /** 当前正在请求的广告位下标（splashAdIds） */
   private slotIndex: number = -1;
   /** 本轮开屏广告请求的起始时间，用于控制总预算 */
   private adLoadStartTs: number = 0;
@@ -91,19 +94,55 @@ struct RouterSplashPage {
   /** 开屏前状态栏文字颜色：离开开屏页时恢复，避免影响主页 */
   private originalStatusBarContentColor: string = '';
   private adDisplayOptions: advertising.AdDisplayOptions = { mute: true };
+  /**
+   * 广告状态监听：必须是**稳定的同一个对象**。
+   *
+   * 之前在 @Builder 里每次 `this.adInteractionListener()` 现造一个新对象，
+   * build() 一旦重跑就把新对象塞给 AdComponent，组件会重新注册监听、
+   * 重新走一遍初始化，广告内部的点击/跳过状态容易被打断。
+   */
+  private adListener: advertising.AdInteractionListener = {
+    onStatusChanged: (status: string, _ad: advertising.Advertisement, data: string): void => {
+      this.onAdStatus(status, data);
+    }
+  };
 
   aboutToAppear(): void {
     this.startTs = Date.now();
     this.safeTop = `${AppUtil.getStatusBarHeight()}px`;
     this.safeBottom = SafeArea.bottom();
     this.applyLightStatusBar();
+    this.splashAdIds = this.resolveSplashIds();
     this.loadSplashAd();
+  }
+
+  /**
+   * 读取开屏广告位候选列表（与 AdsKit/AdsHsp 测试页同源）。
+   * 极端情况下（配置全空）至少保留官方默认开屏位，避免开屏页直接无位可请求。
+   */
+  private resolveSplashIds(): string[] {
+    let ids: string[] = [];
+    try {
+      ids = AdsKitPreferences.getSplashIds();
+    } catch (e) {
+      console.warn(`[${TAG}] read splash ids failed: ${JSON.stringify(e)}`);
+    }
+    if (ids.length === 0) {
+      ids = [AdsKitDefaults.SPLASH_AD_ID];
+    }
+    console.info(`[${TAG}] splash slots=${ids.join(',')}`);
+    return ids;
   }
 
   onPageShow(): void {
     // 从后台回到前台时继续走完兜底倒计时（timer 已在 onPageHide 中停掉）
     if (this.phase === PHASE_FALLBACK) {
       this.startFallbackCountdown();
+      return;
+    }
+    // 看完广告落地页回到本页：广告已经展示过，重新计时等 onAdClose，别再卡死
+    if (this.phase === PHASE_AD && !this.jumped) {
+      this.armCloseGuard();
     }
   }
 
@@ -116,12 +155,13 @@ struct RouterSplashPage {
     this.stopFallbackCountdown();
     this.clearLoadGuard();
     this.clearRenderGuard();
+    this.clearCloseGuard();
     this.restoreStatusBar();
   }
 
   // ===================== 开屏广告 =====================
 
-  /** 请求开屏广告：按 SPLASH_AD_IDS 顺序尝试，只有第一次进入页面会发起请求 */
+  /** 请求开屏广告：按配置的候选位顺序尝试，只有第一次进入页面会发起请求 */
   private loadSplashAd(): void {
     if (this.adRequested || this.pageGone) {
       return;
@@ -136,7 +176,7 @@ struct RouterSplashPage {
     if (this.pageGone || this.jumped || this.phase !== PHASE_LOADING) {
       return;
     }
-    if (index >= SPLASH_AD_IDS.length) {
+    if (index >= this.splashAdIds.length) {
       this.fallback('开屏广告位均无填充');
       return;
     }
@@ -146,7 +186,7 @@ struct RouterSplashPage {
       this.fallback(summary);
       return;
     }
-    const adId: string = SPLASH_AD_IDS[index];
+    const adId: string = this.splashAdIds[index];
     this.slotIndex = index;
     console.info(`[${TAG}] load splash ad[${index}]=${adId}`);
     this.armLoadGuard(index);
@@ -202,10 +242,10 @@ struct RouterSplashPage {
     if (this.pageGone || this.jumped || this.phase !== PHASE_LOADING) {
       return;
     }
-    const failure: string = `广告位 ${SPLASH_AD_IDS[index]} ${reason}`;
+    const failure: string = `广告位 ${this.splashAdIds[index]} ${reason}`;
     this.slotFailures.push(failure);
     console.warn(`[${TAG}] ${failure}`);
-    const hasNext: boolean = index + 1 < SPLASH_AD_IDS.length;
+    const hasNext: boolean = index + 1 < this.splashAdIds.length;
     const budgetLeft: boolean = Date.now() - this.adLoadStartTs < AD_LOAD_BUDGET_MS;
     if (hasNext && budgetLeft) {
       this.tryLoadSlot(index + 1);
@@ -229,14 +269,6 @@ struct RouterSplashPage {
   }
 
   /** AdComponent 的广告状态回调：跳主页的唯一真实入口是 onAdClose */
-  private adInteractionListener(): advertising.AdInteractionListener {
-    return {
-      onStatusChanged: (status: string, _ad: advertising.Advertisement, data: string): void => {
-        this.onAdStatus(status, data);
-      }
-    };
-  }
-
   private onAdStatus(status: string, data: string): void {
     if (this.pageGone || this.jumped) {
       return;
@@ -246,8 +278,12 @@ struct RouterSplashPage {
       const reason: string = data.length > 0 ? data : 'closed';
       this.goMain(`onAdClose:${reason}`);
     } else if (status === 'onAdOpen') {
-      // 广告已真正展示，撤销“渲染超时”兜底
+      // 广告已真正展示：撤销“渲染超时”兜底，换成“关闭超时”兜底
       this.clearRenderGuard();
+      this.armCloseGuard();
+    } else if (status === 'onAdClick') {
+      // 点击广告会拉起到落地页 / 应用市场，这期间收不到 onAdClose，重新计时即可
+      this.armCloseGuard();
     } else if (status === 'onAdFail') {
       this.fallback(data.length > 0 ? `广告展示失败：${data}` : '广告展示失败');
     }
@@ -264,7 +300,7 @@ struct RouterSplashPage {
       if (this.pageGone || this.jumped || this.phase !== PHASE_LOADING || this.slotIndex !== index) {
         return;
       }
-      console.warn(`[${TAG}] splash load timeout id=${SPLASH_AD_IDS[index]}`);
+      console.warn(`[${TAG}] splash load timeout id=${this.splashAdIds[index]}`);
       this.advanceSlot(index, '请求超时');
     }, timeout);
   }
@@ -284,6 +320,25 @@ struct RouterSplashPage {
     }, AD_RENDER_GUARD_MS);
   }
 
+  /**
+   * 关闭超时兜底：onAdOpen 之后重新计时。
+   * 广告正常展示后，onAdClose 可能在倒计时结束、点跳过、或从落地页返回时到来；
+   * 只要它一直不来（点不动 / 组件静默失败），到点直接进主页，保证流程能走完。
+   */
+  private armCloseGuard(): void {
+    this.clearCloseGuard();
+    this.closeGuardId = setTimeout(() => {
+      this.closeGuardId = -1;
+      if (this.pageGone || this.jumped) {
+        return;
+      }
+      if (this.phase === PHASE_AD) {
+        console.warn(`[${TAG}] splash ad did not close in time, leave by guard`);
+        this.goMain('adCloseTimeout');
+      }
+    }, AD_CLOSE_GUARD_MS);
+  }
+
   private clearLoadGuard(): void {
     if (this.loadGuardId >= 0) {
       clearTimeout(this.loadGuardId);
@@ -298,6 +353,13 @@ struct RouterSplashPage {
     }
   }
 
+  private clearCloseGuard(): void {
+    if (this.closeGuardId >= 0) {
+      clearTimeout(this.closeGuardId);
+      this.closeGuardId = -1;
+    }
+  }
+
   // ===================== 兜底默认开屏 =====================
 
   /** 广告不可用时切回默认开屏（5 秒倒计时后进主页） */
@@ -308,6 +370,7 @@ struct RouterSplashPage {
     console.warn(`[${TAG}] fallback to default splash: ${reason}`);
     this.clearLoadGuard();
     this.clearRenderGuard();
+    this.clearCloseGuard();
     this.phase = PHASE_FALLBACK;
     this.splashAds = [];
     this.fallbackReason = reason;
@@ -351,6 +414,7 @@ struct RouterSplashPage {
     this.stopFallbackCountdown();
     this.clearLoadGuard();
     this.clearRenderGuard();
+    this.clearCloseGuard();
 
     const waited: number = Math.max(0, Math.round((Date.now() - this.startTs) / 1000));
     const params: RouterLaunchParams = new RouterLaunchParams();
@@ -576,7 +640,7 @@ struct RouterSplashPage {
     AdComponent({
       ads: this.splashAds,
       displayOptions: this.adDisplayOptions,
-      interactionListener: this.adInteractionListener()
+      interactionListener: this.adListener
     })
       .width('100%')
       .height('100%')
@@ -592,7 +656,7 @@ struct RouterSplashPage {
       AdComponent({
         ads: this.splashAds,
         displayOptions: this.adDisplayOptions,
-        interactionListener: this.adInteractionListener()
+        interactionListener: this.adListener
       })
         .width('100%')
         // 官方半屏示例：广告占 87%，下方 13% 留给媒体品牌位
@@ -652,7 +716,10 @@ struct RouterSplashPage {
     .width('100%')
     .height('100%')
     .backgroundColor('#1B1B2F')
-    // 关掉点击穿透：开屏页整屏覆盖，避免点到下层 HMRouter 页面
-    .hitTestBehavior(HitTestMode.Block)
+    // 注意：这里**不能**用 HitTestMode.Block。
+    // Block 的语义是「自身响应触摸测试，阻塞子节点和兄弟节点」——挂在根 Stack 上，
+    // 里面的 AdComponent（开屏广告的点击/跳过）和“跳过”按钮都收不到触摸，
+    // 表现为：开屏广告看得见但点不动，onAdClick/onAdClose 永不到来，页面停在开屏页。
+    // 页面本身整屏不透明、且是 router 栈顶页，默认 Default 就已经不会穿透到下层页面。
   }
 }
