@@ -22,3 +22,4 @@ build-profile-release.json5
 testResult
 /.tmp
 /.dsh/devices.json
+/libs/*.har

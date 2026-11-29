@@ -6,7 +6,12 @@
     "@hadss/hmrouter-transitions": "^1.2.0-beta.0",
     "@pura/harmony-utils": "^1.3.6",
     "@pura/picker_utils": "^1.0.1",
-    "@hw-ads/ads": "8.4.90-313.3"
+    "@hw-ads/ads": "8.4.90-313.3",
+    // 聚合广告（mediation）：主包为本地 HAR，放在 libs/ 下，仓内只提交目录不提交 HAR
+    "@hw-ads/petal-ads-sdk": "file:./libs/hw-petal-ads-sdk.har",
+    // 华为广告内核：petal-ads-sdk 声明依赖 8.4.90-316.10，走 ohpm；
+    // 离线环境可改为本地 HAR：file:./libs/ads_sdk-public.har（8.4.90-302.11）
+    "@hw-ads/ads-sdk-inner": "8.4.90-316.10"
   },
   "devDependencies": {
     "@ohos/hypium": "1.0.21",

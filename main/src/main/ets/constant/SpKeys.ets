@@ -41,6 +41,20 @@ export class SpKeys {
   public static readonly ADS_KIT_IDS_JSON: string = 'ads_kit_ids_json';
   /** AdsKit 测试入口是否已通过设置页连点解锁。 */
   public static readonly ENABLE_ADS_KIT_VISIBLE: string = 'enable_ads_kit_visible';
+  /** 聚合广告（mediation）开屏广告位 ID。 */
+  public static readonly MEDIATION_SPLASH_ID: string = 'mediation_splash_id';
+  /** 聚合广告原生广告位 ID。 */
+  public static readonly MEDIATION_NATIVE_ID: string = 'mediation_native_id';
+  /** 聚合广告激励广告位 ID。 */
+  public static readonly MEDIATION_REWARD_ID: string = 'mediation_reward_id';
+  /** 聚合广告横幅广告位 ID。 */
+  public static readonly MEDIATION_BANNER_ID: string = 'mediation_banner_id';
+  /** 聚合广告插屏广告位 ID。 */
+  public static readonly MEDIATION_INTERSTITIAL_ID: string = 'mediation_interstitial_id';
+  /** 聚合广告贴片广告位 ID。 */
+  public static readonly MEDIATION_ROLL_ID: string = 'mediation_roll_id';
+  /** 聚合广告六类广告位 ID 的 JSON 备份/导入键。 */
+  public static readonly MEDIATION_IDS_JSON: string = 'mediation_ids_json';
   /** Router 测试入口是否已通过设置页连点解锁（默认隐藏）。 */
   public static readonly ENABLE_ROUTER_DEMO_VISIBLE: string = 'enable_router_demo_visible';
   /** 模拟游戏入口是否已通过设置页连点解锁（默认隐藏）。 */

@@ -13,6 +13,7 @@ import { StressFloatWindowManager } from '../capabilities/floatingstress/StressW
 import { WebServerUtil } from '../utils/WebServerUtil';
 import { WindowStageHolder } from '../utils/WindowStageHolder';
 import advertising from '@hw-ads/ads';
+import { advertising as mediationAdvertising } from '@hw-ads/petal-ads-sdk';
 import { TargetConstants } from 'main/ets/TargetConstants';
 
 const DOMAIN = 0x0000;
@@ -138,6 +139,16 @@ export default class MainAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     // 存一份 WindowStage：游戏页要用它创建横幅广告子窗口
     WindowStageHolder.set(windowStage);
+
+    // 聚合广告 SDK 初始化：必须带 windowStage（开屏等广告形式强依赖窗口）。
+    // 只注册华为 HwAdAdapter（由 SDK 内部注册），未接入 csj / gdt / ks adapter。
+    try {
+      mediationAdvertising.init(this.context, windowStage);
+      hilog.info(DOMAIN, TAG, 'Mediation Ads SDK init done');
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'Mediation Ads SDK init failed: %{public}s', JSON.stringify(e));
+    }
+
     // Main window is created, set main page for this ability
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageCreate');
 

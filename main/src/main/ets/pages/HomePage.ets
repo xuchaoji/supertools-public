@@ -210,6 +210,18 @@ export struct HomePage {
   }
 ,
   {
+    name: '聚合广告',
+    desc: 'petal-ads-sdk 聚合接入：开屏/原生/激励/插屏/横幅/贴片',
+    icon: $r('app.media.hdc_debug'),
+    onClick: () => {
+      if (this.adsKitPushInProgress) { return; }
+      this.adsKitPushInProgress = true;
+      HMRouterMgr.push({ pageUrl: PageNames.ADS_MEDIATION_PAGE });
+      setTimeout(() => { this.adsKitPushInProgress = false; }, 500);
+    }
+  }
+,
+  {
     name: '模拟游戏',
     desc: '原生 GL 三消，验证游戏广告变现',
     icon: $r('app.media.game_match3'),
@@ -267,7 +279,7 @@ export struct HomePage {
   private wallpaperLayerY: number = 0;
 
   aboutToAppear(): void {
-    // 开发者入口显隐策略版本 2：Router / AdsKit / Ads Hsp / 模拟游戏默认隐藏。
+    // 开发者入口显隐策略版本 2：Router / AdsKit / Ads Hsp / 聚合广告 / 模拟游戏默认隐藏。
     // 一次性清理历史版本遗留的解锁标记，避免老用户升级后仍然看到这些入口；
     // 清理后用户仍可通过「设置页 5 秒内连点 8 次」重新解锁，解锁状态会继续持久化。
     if (PreferencesUtil.getNumberSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 0) < 2) {
@@ -830,7 +842,7 @@ export struct HomePage {
       this.isAdsKitVisible = true;
       this.isRouterDemoVisible = true;
       this.isGameVisible = true;
-      promptAction.showToast({ message: '扫码解析 + HDC调试 + AdsKit + Router + 模拟游戏已启用', duration: 1500 });
+      promptAction.showToast({ message: '扫码解析 + HDC调试 + AdsKit + Ads Hsp + 聚合广告 + Router + 模拟游戏已启用', duration: 1500 });
       this.settingsClickCount = 0;
     }
   }
@@ -841,7 +853,8 @@ export struct HomePage {
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
-      !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告') && !this.isAdsKitVisible));
+      !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' || item.name === '聚合广告') &&
+        !this.isAdsKitVisible));
   }
 
   /** 保存当前工具卡片顺序（按 name） */

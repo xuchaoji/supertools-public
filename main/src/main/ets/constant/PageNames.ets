@@ -16,6 +16,8 @@ export class PageNames {
   public static readonly QR_CODE_PAGE = 'qrCodePage';
   public static readonly ADS_KIT_PAGE: string = 'adsKitPage';
   public static readonly ADS_HSP_PAGE: string = 'adsHspPage';
+  /** 聚合广告（@hw-ads/petal-ads-sdk）六种广告形式测试页 */
+  public static readonly ADS_MEDIATION_PAGE: string = 'adsMediationPage';
   /** 模拟游戏（原生 GL 渲染的三消），用于游戏广告变现场景测试 */
   public static readonly GAME_DEMO_PAGE: string = 'gameDemoPage';
 
