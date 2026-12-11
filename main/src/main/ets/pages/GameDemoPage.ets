@@ -15,12 +15,18 @@ import { WindowStageHolder } from '../utils/WindowStageHolder';
 import { GameEngine, GameState, MOVE_LIMIT, TARGET_TOTAL } from '../game/GameEngine';
 import { FrameBuffer } from '../game/GameRenderer';
 import { AdOutcome, GameAdService } from '../game/GameAdService';
+import advertising, { AdComponent } from '@hw-ads/ads';
 import { GameBannerConfig } from '../game/GameBannerConfig';
 import { UI_CENTER, UI_LEFT, UI_RIGHT, UiRectBuffer, UiTextBuffer } from '../game/GameUi';
 
 const TAG: string = 'GAME_DEMO';
 /** 每次进程只自动播一次开屏，避免反复进出页面被广告糊脸。 */
 let splashPlayed: boolean = false;
+/**
+ * 开屏兜底：广告没回调 onAdClose 时（测试位/异常）最多盖这么久，不能一直挂着。
+ * 实测一个正常开屏从 onAdRendered 到 onAdClose 约 4.7s，兜底必须留到 8s 才不会截断广告。
+ */
+const SPLASH_GUARD_MS: number = 8000;
 
 interface HitTarget {
   id: string;
@@ -80,6 +86,27 @@ export struct GameDemoPage {
   private hidFloatBall: boolean = false;
   private mainWindow: window.Window | null = null;
 
+  /**
+   * 开屏广告当前正在渲染的对象；非 null 时 AdComponent 叠层可见。
+   *
+   * 开屏必须由 AdComponent 渲染（showAd 只给激励/插屏）：拿 showAd 展示开屏会得到
+   * 一个没有组件宿主的全屏窗口，白屏且不回调 onAdClose，窗口还销毁失败，把整页触摸吃掉。
+   */
+  @Local splashAd: advertising.Advertisement | null = null;
+  /** 开屏兜底定时器句柄 */
+  private splashGuard: number = -1;
+  /** AdComponent 的展示参数（mute 只影响视频类开屏） */
+  private splashDisplayOptions: advertising.AdDisplayOptions = { mute: true };
+  /** 开屏回调：onAdClose / onAdFail 都必须收起叠层，否则页面一直盖着 */
+  private splashListener: advertising.AdInteractionListener = {
+    onStatusChanged: (status: string, _ad: advertising.Advertisement, data: string): void => {
+      GameAdService.getInstance().note(`splash ${status} ${data}`);
+      if (status === 'onAdClose' || status === 'onAdFail') {
+        this.closeSplash();
+      }
+    }
+  };
+
   aboutToAppear(): void {
     const d = display.getDefaultDisplaySync();
     this.density = d.densityPixels > 0 ? d.densityPixels : 3;
@@ -115,6 +142,10 @@ export struct GameDemoPage {
     if (this.bannerWin !== null) {
       this.bannerWin.destroyWindow();
       this.bannerWin = null;
+    }
+    if (this.splashGuard >= 0) {
+      clearTimeout(this.splashGuard);
+      this.splashGuard = -1;
     }
     GameBannerConfig.onStatus = (_loaded: boolean): void => {};
     this.applyStatusBar(false);
@@ -307,18 +338,51 @@ export struct GameDemoPage {
   }
 
   private async playSplash(): Promise<void> {
-    if (this.adBusy) {
+    if (this.adBusy || this.splashAd !== null) {
+      return;
+    }
+    if (this.adService.isForceMock()) {
+      Toast.show('开屏 Mock：跳过展示');
       return;
     }
     this.adBusy = true;
     this.engine.pause();
-    const outcome: AdOutcome = await this.adService.showSplash(this.context());
+    // 开屏只加载，渲染交给下面的 splashOverlay（AdComponent）；
+    // 这里不 await 任何展示回调，所以不会像 showAd 那样把游戏挂住。
+    const ad: advertising.Advertisement | null = await this.adService.loadSplash(this.context());
     this.adBusy = false;
+    this.refreshAdLog();
+    if (ad === null) {
+      if (this.engine.state === GameState.PAUSED) {
+        this.engine.resume();
+      }
+      Toast.show('开屏无填充');
+      return;
+    }
+    this.splashAd = ad;
+    this.lastUiKey = '';
+    // 兜底：某些测试位不会回调 onAdClose，5 秒后强制收起，保证游戏一定能玩
+    this.splashGuard = setTimeout(() => {
+      this.closeSplash();
+      Toast.show('开屏未回调关闭，已兜底收起');
+    }, SPLASH_GUARD_MS);
+  }
+
+  /** 收起开屏叠层：组件必须从布局树上移除（不是 visibility 隐藏），触摸才会回到棋盘。 */
+  private closeSplash(): void {
+    if (this.splashGuard >= 0) {
+      clearTimeout(this.splashGuard);
+      this.splashGuard = -1;
+    }
+    if (this.splashAd === null) {
+      return;
+    }
+    this.splashAd = null;
+    this.lastUiKey = '';
     this.refreshAdLog();
     if (this.engine.state === GameState.PAUSED) {
       this.engine.resume();
     }
-    Toast.show(outcome.mock ? `开屏 Mock：${outcome.message}` : outcome.message);
   }
 
   private async playInterstitial(): Promise<void> {
@@ -584,6 +648,26 @@ export struct GameDemoPage {
     }
   }
 
+  /**
+   * 开屏叠层：AdComponent 铺满整页 —— 开屏唯一的展示方式（showAd 不适用于开屏）。
+   * 全屏/半屏由 ad.isFullScreen 决定，与官方开屏示例一致。
+   */
+  @Builder
+  private splashOverlay(ad: advertising.Advertisement): void {
+    Stack({ alignContent: Alignment.Bottom }) {
+      AdComponent({
+        ads: [ad],
+        displayOptions: this.splashDisplayOptions,
+        interactionListener: this.splashListener
+      })
+        .width('100%')
+        .height(ad.isFullScreen ? '100%' : '87%')
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#07090F')
+  }
+
   build() {
     // ArkUI 要求 @Entry 的 build 根节点是容器；这里只放一个全屏 XComponent，
     // 所有游戏 UI 都在它的 Surface 里原生绘制，布局树中没有其它游戏控件。
@@ -603,6 +687,11 @@ export struct GameDemoPage {
           }
           this.onFrame();
         })
+
+      // 开屏广告：只有拿到广告时才挂组件；closeSplash 把它从树上摘掉，触摸回归棋盘。
+      if (this.splashAd !== null) {
+        this.splashOverlay(this.splashAd!)
+      }
     }
     .width('100%')
     .height('100%')

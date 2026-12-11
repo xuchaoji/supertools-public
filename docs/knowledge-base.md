@@ -10,7 +10,7 @@
 |---|---|
 | 项目名 | supertools-public |
 | 应用 ID | `com.xuchaoji.hmos.supertools` |
-| 版本 | 3.0.1 (versionCode: 3000001) |
+| 版本 | 3.0.2 (versionCode: 3000002) |
 | 平台 | HarmonyOS 5.0+（targetSdkVersion 26.0.0，兼容 5.0.5） |
 | SDK 版本 | 编译/目标 API 26.0.0(26)；compatibleSdkVersion 5.0.5(17) |
 | 目标设备 | phone, tablet, 2in1 |
@@ -1188,11 +1188,11 @@ Surface，HUD、按钮、弹窗、调试面板都不能是 ArkUI 控件。
 | 逻辑 | `game/BoardModel.ets` | 8×8/5 色、无初始三连、有效步检测、下落补齐、死局洗牌（纯函数） |
 | 状态机 | `game/GameEngine.ets` | IDLE/SWAPPING/RESOLVING/PAUSED/WIN/LOSE、动画时间线、棋盘帧装配 |
 | UI | `game/GameUi.ets` | UI 显示列表（归一化矩形 + 文本） |
-| 广告 | `game/GameAdService.ets` | 激励/插屏/开屏 + Mock 兜底 |
+| 广告 | `game/GameAdService.ets` | 激励/插屏（`showAd`）+ 开屏（只加载，渲染交页面 `AdComponent`）+ Mock 兜底 |
 | 横幅 | `pages/GameBannerPage.ets` + `WindowStageHolder` | 横幅广告放独立子窗口，不进游戏布局树 |
 | 原生 | `cpp/game/` | `libgame.so`：GL 画棋盘 + OH_Drawing 画 UI 纹理 + 原生触摸 |
 
-**必须知道的 8 个坑**：
+**必须知道的 9 个坑**：
 
 1. **`@Entry` 的 build 根必须是容器**，不能直接返回 XComponent；包一层 `Stack` 即可。
 2. **SURFACE 类型的 XComponent 收不到 ArkTS `.onTouch`**，输入必须走原生
@@ -1208,6 +1208,13 @@ Surface，HUD、按钮、弹窗、调试面板都不能是 ArkUI 控件。
 7. **`window.Window` 没有 hide API**；子窗口"隐藏"用 `moveWindowTo` 移到屏幕外。
 8. **尺寸用 `getSurfaceSize()`** 拿实际像素再换算 vp，不要依赖 ArkTS `onAreaChange`
    （本机 XComponent 上不触发）。
+9. **开屏只能 `AdComponent`，不能 `showAd`**：`showAd` 只适用于激励/插屏。拿开屏去调
+   `showAd` 会得到一个没有组件宿主的全屏窗口——白屏、不回调 `onAdClose`，而且窗口销毁失败
+   （真机 `ShowAdWindowManager: Destroy showAd window error, code 1300002`），叠在页面之上
+   把所有触摸吃掉，表现就是「开屏展示后整个应用点不动」。正确做法：`GameAdService` 只负责
+   load，页面用 `AdComponent({ ads: [ad], interactionListener })` 叠层渲染，
+   `onAdClose`/`onAdFail` 时把组件从布局树上摘掉（不是 visibility 隐藏）再 `engine.resume()`，
+   另配 8s 兜底定时器防广告不回调。
 
 **入口可见性**：所有 target 默认隐藏（dev 也不再默认展示），与 AdsKit/Router 一样
 靠「设置页 5 秒内连点 8 次」解锁（`SpKeys.ENABLE_GAME_DEMO_VISIBLE`）；升级到显隐策略版本 2 时会一次性清掉历史解锁标记。
