@@ -1,6 +1,8 @@
 /**
  * GameAdService.ets — 游戏侧广告调度（激励 / 插屏 / 开屏）。
  *
+ * 开屏的特殊之处：这里只做加载，渲染交给页面里的 `AdComponent`（开屏不能用 showAd）。
+ *
  * 与 AdsKitPage 的关系：
  *  - 广告位 ID 统一来自 AdsKitPreferences（默认华为官方测试 ID），不另建配置；
  *  - 这里只做「加载 -> 展示 -> 把回调翻译成游戏能用的结果」，
@@ -179,16 +181,21 @@ export class GameAdService {
 
   // ===================== 开屏 =====================
 
-  public async showSplash(context: common.UIAbilityContext): Promise<AdOutcome> {
+  /**
+   * 开屏只负责加载，**渲染必须由页面里的 `AdComponent` 完成**。
+   *
+   * 开屏（adType=1）属于 AdComponent 模式；`advertising.showAd()` 只适用于激励/插屏。
+   * 拿开屏去调 showAd 会得到一个没有组件宿主的全屏 ad 窗口：白屏、不回调 onAdClose，
+   * 而且窗口销毁会失败（真机日志 `1300002 Window destroy failed`），叠在页面之上吃掉所有触摸。
+   *
+   * @returns 命中的开屏广告；无填充/超时/预算用尽时返回 null，由页面兜底。
+   */
+  public async loadSplash(context: common.UIAbilityContext): Promise<advertising.Advertisement | null> {
     if (this.forceMock) {
-      return this.mockOutcome('splash', false);
+      this.pushLog('[MOCK] splash 跳过加载');
+      return null;
     }
-    const ad: advertising.Advertisement | null = await this.loadFirstAvailable(context, AdType.SPLASH, 'splash');
-    if (ad === null) {
-      this.pushLog('splash load failed -> mock');
-      return this.mockOutcome('splash', false);
-    }
-    return this.showFullScreen(context, ad, 'splash');
+    return this.loadFirstAvailable(context, AdType.SPLASH, 'splash');
   }
 
   // ===================== 内部实现 =====================
@@ -261,6 +268,7 @@ export class GameAdService {
       });
   }
 
+  /** 系统全屏展示：**仅插屏**（开屏走 AdComponent，激励走 showRewarded）。 */
   private showFullScreen(context: common.UIAbilityContext, ad: advertising.Advertisement,
     label: string): Promise<AdOutcome> {
     return new Promise<AdOutcome>((resolve) => {
