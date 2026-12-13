@@ -24,7 +24,7 @@ function wrap(s: EditState, left: string, right: string): EditState {
   const before = s.text.slice(0, s.start);
   const after = s.text.slice(s.end);
   const selected = s.text.slice(s.start, s.end);
-  if (before.endsWith(left) && after.startsWith(right)) {
+  if (s.start !== s.end && before.endsWith(left) && after.startsWith(right)) {
     return new EditState(before.slice(0, -left.length) + selected + after.slice(right.length),
       s.start - left.length, s.end - left.length);
   }
@@ -56,6 +56,13 @@ function prefixFor(action: FormatAction, row: number): string {
 
 function changeLines(s: EditState, action: FormatAction): EditState {
   const first = s.text.slice(0, s.start).lastIndexOf('\n') + 1;
+  // 光标前已有内容时另起一行，不把已有标题、列表或勾选状态转换成新的标记。
+  if (s.start === s.end) {
+    const newline = s.text.includes('\r\n') ? '\r\n' : '\n';
+    const insert = (s.text.slice(first, s.start).trim() ? newline : '') + prefixFor(action, 0);
+    const caret = s.start + insert.length;
+    return new EditState(s.text.slice(0, s.start) + insert + s.text.slice(s.start), caret, caret);
+  }
   // 选区以换行结束时，不要格式化下一行。
   const until = s.end > s.start && s.text[s.end - 1] === '\n' ? s.end - 1 : s.end;
   const next = s.text.indexOf('\n', until);

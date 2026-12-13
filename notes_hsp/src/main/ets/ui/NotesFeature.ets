@@ -293,6 +293,7 @@ export struct NotesFeature {
   }
 
   private leaveEditor(): void {
+    this.onListScroll(0, ScrollState.Idle, 0);
     this.session.cancel();
     this.mode = 'list';
     this.panel = '';
@@ -534,7 +535,11 @@ export struct NotesFeature {
           showPreview: this.showPreview,
           isDark: this.isDark,
           lightSense: this.lightSense,
-          onTogglePreview: (value: boolean) => { this.panel = ''; this.showPreview = value; },
+          onTogglePreview: (value: boolean) => {
+            this.onListScroll(0, ScrollState.Idle, 0);
+            this.panel = '';
+            this.showPreview = value;
+          },
           onPanel: (panel: string) => { this.showPreview = false; this.initialQuery = ''; this.panel = panel; },
           onSave: (): void => { this.saveDraft(false); },
           onExport: (): void => { this.exportDraft(); },
@@ -741,6 +746,11 @@ export struct NotesFeature {
       MarkdownEditor({
         text: this.session.content,
         preview: this.showPreview,
+        onPreviewScroll: (dy: number, state: ScrollState, position: number) => {
+          if (this.mode === 'editor' && this.showPreview) {
+            this.onListScroll(dy, state, position);
+          }
+        },
         panel: this.panel,
         initialQuery: this.initialQuery,
         onClosePanel: () => { this.panel = ''; },
@@ -763,7 +773,7 @@ export struct NotesFeature {
   build() {
     Stack() {
       Column({ space: 12 }) {
-        if (this.mode !== 'list' || !this.headerHidden || this.trash || this.results.length === 0) {
+        if (!this.headerHidden || (this.mode === 'list' ? (this.trash || this.results.length === 0) : !this.showPreview)) {
           Column() {
             this.header()
           }

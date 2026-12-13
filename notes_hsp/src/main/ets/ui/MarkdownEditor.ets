@@ -13,6 +13,7 @@ export struct MarkdownEditor {
   @Param panel: string = '';
   @Param initialQuery: string = '';
   @Event onClosePanel: () => void = () => {};
+  @Event onPreviewScroll: (dy: number, state: ScrollState, position: number) => void = () => {};
   private previewScroll: Scroller = new Scroller();
   @Event onTextChange: (value: string) => void = () => {};
 
@@ -105,18 +106,18 @@ export struct MarkdownEditor {
     }
   }
 
-  private input(value: string, candidate?: PreviewText): void {
+  private input(value: string, candidate?: PreviewText, options?: TextChangeOptions): void {
     this.composing = hasComposition(candidate?.value);
     if (this.composing) {
       this.cancelRestore();
-      return;
     }
+    // value 是已经提交的正文，不含候选串。即使还有下一段拼音也要同步已上屏的字。
     if (value === this.content) {
       return;
     }
     this.cancelRestore();
-    const list = continueList(this.current, value);
-    const caret = this.current.end + value.length - this.content.length;
+    const list = this.composing ? null : continueList(this.current, value);
+    const caret = options?.rangeAfter?.end ?? (this.current.end + value.length - this.content.length);
     const next = list ?? new EditState(value, caret, caret);
     const single = !list && this.current.start === this.current.end && Math.abs(value.length - this.content.length) === 1;
     this.history.record(this.current, next, single ? Date.now() : -1);
@@ -127,8 +128,22 @@ export struct MarkdownEditor {
     if (!this.focused || this.preview || this.composing) {
       return;
     }
-    const next = formatMarkdown(this.current, action);
-    this.history.record(this.current, next);
+    // 正文永远取最新受控值；快速连点时优先使用尚未回写到原生控件的光标。
+    let start = this.current.start;
+    let end = this.current.end;
+    if (this.restoreTimer < 0 && typeof this.controller.getSelection === 'function') {
+      const range = this.controller.getSelection();
+      if (range && range.start !== undefined && range.end !== undefined && range.start >= 0 && range.end >= 0) {
+        if (range.start > this.content.length || range.end > this.content.length) {
+          return;
+        }
+        start = range.start;
+        end = range.end;
+      }
+    }
+    const before = new EditState(this.content, start, end);
+    const next = formatMarkdown(before, action);
+    this.history.record(before, next);
     this.publish(next, true);
   }
 
@@ -226,13 +241,16 @@ export struct MarkdownEditor {
             this.current = new EditState(this.content, start, end);
           }
         })
-        .onChange((value: string, candidate?: PreviewText) => this.input(value, candidate))
+        .onChange((value: string, candidate?: PreviewText, options?: TextChangeOptions) => this.input(value, candidate, options))
       if (this.preview) {
         Scroll(this.previewScroll) {
           NotesMarkdownPreview({
             text: this.content,
             isDark: this.isDark,
-            onPageChange: (): void => { this.previewScroll.scrollEdge(Edge.Top); }
+            onPageChange: (): void => {
+              this.previewScroll.scrollEdge(Edge.Top);
+              this.onPreviewScroll(0, ScrollState.Idle, 0);
+            }
           })
         }
         .width('100%')
@@ -240,6 +258,10 @@ export struct MarkdownEditor {
         .padding(14)
         .align(Alignment.TopStart)
         .scrollBar(BarState.Auto)
+        .onDidScroll((_x: number, dy: number, state: ScrollState) => {
+          this.onPreviewScroll(dy, state, this.previewScroll.currentOffset().yOffset);
+        })
+        .onReachStart(() => this.onPreviewScroll(0, ScrollState.Idle, 0))
       } else if (this.focused) {
         this.tools()
       }

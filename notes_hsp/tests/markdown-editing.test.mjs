@@ -41,11 +41,29 @@ test('多行选区不波及下一行，保留缩进和换行符', () => {
   assert.equal(format(state('- [x] a\nb', 0, 9), A.Task).text, '- [x] a\n- [ ] b');
 });
 
-test('标题、引用和列表单行命令保留光标', () => {
-  for (const action of [A.Quote, A.Heading, A.Task, A.Bullet, A.Numbered]) {
-    const s = state('前\n标题', 3);
-    assert.deepEqual(format(format(s, action), action), s);
+test('未选中时按光标追加，不改写已有标题、待办或列表', () => {
+  for (const [action, mark] of [[A.Quote, '> '], [A.Heading, '## '], [A.Task, '- [ ] '], [A.Bullet, '- '], [A.Numbered, '1. ']]) {
+    const text = '## 前言\r\n- [x] 已完成🍵';
+    assert.deepEqual(format(state(text), action), state(text + '\r\n' + mark));
+    assert.deepEqual(format(state(text + '\r\n'), action), state(text + '\r\n' + mark));
+    assert.deepEqual(format(state('前\n标题', 3), action), state('前\n标\n' + mark + '题', 4 + mark.length));
+    assert.deepEqual(format(state('已有内容', 0), action), state(mark + '已有内容', mark.length));
   }
+});
+
+test('连续点标题、粗体、待办、列表再撤销，原文逐步保留', () => {
+  let s = state('第一行\n第二行');
+  const h = new EditHistory();
+  for (const action of [A.Heading, A.Bold, A.Task, A.Bullet]) {
+    const next = format(s, action);
+    assert.ok(next.text.startsWith(s.text.slice(0, s.start)));
+    assert.ok(next.text.endsWith(s.text.slice(s.end)));
+    h.record(s, next);
+    s = next;
+  }
+  for (let i = 0; i < 4; i++) s = h.move(s, false);
+  assert.deepEqual(s, state('第一行\n第二行'));
+  assert.deepEqual(format(state('前后', 1), A.Bold), state('前****后', 3));
 });
 
 test('回车续行、空项退出，忽略围栏、粘贴、行中回车', () => {
