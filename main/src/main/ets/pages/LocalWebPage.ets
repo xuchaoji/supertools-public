@@ -1,3 +1,5 @@
+import { ScrollHeader } from '../utils/ScrollHeader';
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import { PageNames } from '../constant/PageNames';
 import { SpKeys } from '../constant/SpKeys';
@@ -79,6 +81,8 @@ export struct LocalWebPage {
   /** 沉浸光感：跟随系统深/浅色模式（顶部状态卡片毛玻璃用） */
   @Local isDark: boolean = false;
   @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
+  private bodyScroller: Scroller = new Scroller();
   private themeMq: mediaquery.MediaQueryListener | null = null;
 
   aboutToAppear(): void {
@@ -632,10 +636,11 @@ export struct LocalWebPage {
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.isServerRunning }).onChange(() => this.toggleServer())
       }
       // 光感状态卡片：通透玻璃 + 边缘折射（非磨砂），壁纸透出
-      .padding(16)
+      .padding(ToolLayout.card)
       }
     }
-    .margin(16)
+    .width('100%')
+    .padding({ left: ToolLayout.edge, right: ToolLayout.edge, top: ToolLayout.gap, bottom: ToolLayout.gap })
   }
 
   @Builder
@@ -697,7 +702,7 @@ export struct LocalWebPage {
 
   @Builder
   FileListSection() {
-    List() {
+    List({ scroller: this.bodyScroller }) {
       ForEach(this.viewModel.fileList, (item: FileItem) => {
         ListItem() {
           Row() {
@@ -763,6 +768,10 @@ export struct LocalWebPage {
         }
       }
     }.layoutWeight(1).divider({ strokeWidth: 1, color: $r('sys.color.ohos_id_color_list_separator') })
+      .onDidScroll((dy: number, state: ScrollState) => {
+        this.scrollHeader.update(this.getUIContext(), dy, state, this.bodyScroller.currentOffset().yOffset);
+      })
+      .onReachStart(() => this.scrollHeader.reset(this.getUIContext()))
   }
 
   @Builder
@@ -849,8 +858,14 @@ export struct LocalWebPage {
         Stack() {
           Column() {
             // ---------- 标题栏 ----------
-            PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传' })
-              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            if (!this.scrollHeader.hidden) {
+              Column() {
+                PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传' })
+                  .padding(ToolLayout.headerArea())
+              }
+              .width('100%')
+              .transition(ScrollHeader.transition())
+            }
 
             this.HeaderSection()
             Divider().color($r('sys.color.ohos_id_color_list_separator'))

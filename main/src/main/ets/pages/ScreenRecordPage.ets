@@ -1,3 +1,6 @@
+import { ScrollHeader } from '../utils/ScrollHeader';
+import { GlassCard } from '../components/GlassCard';
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from "@hadss/hmrouter";
 import { PreferencesUtil } from "@pura/harmony-utils";
 import { PageNames } from "../constant/PageNames";
@@ -26,6 +29,8 @@ export struct ScreenRecordPage {
   @Local viewModel: RecordViewModel = RecordViewModel.getInstance();
   /** 页面出现时缓存底部安全区，避免 build 中同步查询窗口服务 */
   @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
+  private bodyScroller: Scroller = new Scroller();
   private filesDir = this.getUIContext().getHostContext()?.filesDir;
 
   audioManager = audio.getAudioManager();
@@ -49,24 +54,32 @@ export struct ScreenRecordPage {
 
   build() {
     WallpaperHost() {
-      Column({ space: 12 }) {
-        PageHeader({ title: '录屏', subtitle: '录制后保存在本地，可截取片段导出到图库' }).padding({ top: 8 })
-        Row({ space: 12 }) {
-          Image(this.viewModel.isInRecording ? $r('app.media.stopRecord') : $r('app.media.startRecord'))
-            .width(44).height(44)
-          Column({ space: 5 }) {
-            Text(this.viewModel.isInRecording ? '正在录制' : '屏幕录制').fontSize(18).fontWeight(FontWeight.Bold)
-            Text(this.viewModel.recordMic ? '麦克风已开启' : '麦克风已关闭')
-              .fontSize(13).fontColor($r('sys.color.font_secondary'))
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button(this.viewModel.transitioning ? '处理中…' : (this.viewModel.isInRecording ? '停止录制' : '开始录制'))
-            .fontSize(15).enabled(!this.viewModel.transitioning).onClick(() => this.toggleRecordAction())
-        }.width('100%').padding(16).borderRadius(18).backgroundColor($r('sys.color.ohos_fa_list_card_bg_blur'))
+      Column({ space: ToolLayout.gap }) {
+        if (!this.scrollHeader.hidden || this.viewModel.recordings.length === 0) {
+          Column() {
+            PageHeader({ title: '录屏', subtitle: '录制后保存在本地，可截取片段导出到图库' })
+          }
+          .width('100%')
+          .transition(ScrollHeader.transition())
+        }
+        GlassCard() {
+          Row({ space: 12 }) {
+            Image(this.viewModel.isInRecording ? $r('app.media.stopRecord') : $r('app.media.startRecord'))
+              .width(44).height(44)
+            Column({ space: 5 }) {
+              Text(this.viewModel.isInRecording ? '正在录制' : '屏幕录制').fontSize(18).fontWeight(FontWeight.Bold)
+              Text(this.viewModel.recordMic ? '麦克风已开启' : '麦克风已关闭')
+                .fontSize(13).fontColor($r('sys.color.font_secondary'))
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            Button(this.viewModel.transitioning ? '处理中…' : (this.viewModel.isInRecording ? '停止录制' : '开始录制'))
+              .fontSize(15).enabled(!this.viewModel.transitioning).onClick(() => this.toggleRecordAction())
+          }.width('100%').padding(ToolLayout.card)
+        }
         Row() {
           Text('我的录屏').fontSize(18).fontWeight(FontWeight.Bold)
           Blank()
           Text(`${this.viewModel.recordings.length} 条`).fontSize(14).fontColor($r('sys.color.font_secondary'))
-        }.width('100%').padding({ top: 6 })
+        }.width('100%')
         if (this.viewModel.recordings.length === 0) {
           Column({ space: 12 }) {
             Image($r('app.media.empty')).width(64).height(64)
@@ -74,7 +87,7 @@ export struct ScreenRecordPage {
             Text('录制完成后，可在这里制作 GIF 和实况图').fontSize(14).fontColor($r('sys.color.font_secondary'))
           }.justifyContent(FlexAlign.Center).layoutWeight(1)
         } else {
-          List({ space: 12 }) {
+          List({ space: ToolLayout.gap, scroller: this.bodyScroller }) {
             Repeat<RecordModel>(this.viewModel.recordings)
               .each((ri: RepeatItem<RecordModel>) => {
                 ListItem() {
@@ -87,8 +100,12 @@ export struct ScreenRecordPage {
                 }
               }).key((item: RecordModel) => item.filePath).virtualScroll()
           }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
+            .onDidScroll((dy: number, state: ScrollState) => {
+              this.scrollHeader.update(this.getUIContext(), dy, state, this.bodyScroller.currentOffset().yOffset);
+            })
+            .onReachStart(() => this.scrollHeader.reset(this.getUIContext()))
         }
-      }.width('100%').height('100%').padding({ left: 16, right: 16, bottom: this.safeBottom })
+      }.width('100%').height('100%').padding(ToolLayout.fixedArea(this.safeBottom))
       .bindSheet(this.editing !== '', this.clipSheet(), {
         height: SheetSize.LARGE, showClose: false, dragBar: true,
         backgroundColor: $r('sys.color.background_secondary'), onDisappear: () => this.editing = ''

@@ -22,6 +22,9 @@ export struct NotesFeature {
   /** 宿主当前全局光感档位（0=关闭 1=柔和 2=标准 3=精致），由 HAP 传入。 */
   @Param lightSense: number = NotesTheme.LEVEL_EXQUISITE;
 
+  @Param headerHidden: boolean = false;
+  @Event onListScroll: (dy: number, state: ScrollState, position: number) => void = () => {};
+  private bodyScroller: Scroller = new Scroller();
   @Local isDark: boolean = false;
   @Local mode: string = 'list';
   @Local notes: NoteMeta[] = [];
@@ -399,7 +402,6 @@ export struct NotesFeature {
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
-    .padding({ top: 8, bottom: 4 })
   }
 
   @Builder
@@ -486,7 +488,7 @@ export struct NotesFeature {
       if (this.filteredNotes().length === 0) {
         this.emptyState()
       } else {
-        List({ space: 10 }) {
+        List({ space: 10, scroller: this.bodyScroller }) {
           ForEach(this.filteredNotes(), (item: NoteMeta) => {
             ListItem() {
               NoteCard({
@@ -503,7 +505,11 @@ export struct NotesFeature {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
-        .edgeEffect(EdgeEffect.Spring)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+        .onDidScroll((dy: number, state: ScrollState) => {
+          this.onListScroll(dy, state, this.bodyScroller.currentOffset().yOffset);
+        })
+        .onReachStart(() => this.onListScroll(0, ScrollState.Idle, 0))
       }
     }
     .width('100%')
@@ -605,8 +611,14 @@ export struct NotesFeature {
 
   build() {
     Stack() {
-      Column({ space: 10 }) {
-        this.header()
+      Column({ space: 12 }) {
+        if (this.mode !== 'list' || !this.headerHidden || this.filteredNotes().length === 0) {
+          Column() {
+            this.header()
+          }
+          .width('100%')
+          .transition(TransitionEffect.translate({ y: '-100%' }).combine(TransitionEffect.OPACITY))
+        }
         if (this.mode === 'list') {
           this.listView()
         } else {

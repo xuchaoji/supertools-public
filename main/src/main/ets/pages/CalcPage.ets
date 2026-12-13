@@ -1,3 +1,5 @@
+import { GlassCard } from '../components/GlassCard';
+import { ToolLayout } from '../utils/ToolLayout';
 // 主页面：Index.ets
 import worker, { MessageEvents } from '@ohos.worker';
 import { BusinessError } from '@ohos.base';
@@ -163,62 +165,62 @@ export struct CalcPage {
     // @Entry 根节点必须是容器组件，外层包 Stack，内层 WallpaperHost 提供全局壁纸背景
     Stack() {
       WallpaperHost() {
-        Column() {
+        Column({ space: ToolLayout.gap }) {
           // 标题栏
           PageHeader({ title: '设备高负载模拟器', subtitle: '多 Worker 线程计算，模拟设备满载场景' })
-            .margin({ top: 8, bottom: 10 });
 
-      // 状态指示器
-      Row() {
-        StatusIndicator({
-          label: 'CPU',
-          value: this.cpuLoad,
-          color: '#FF6B6B'
-        });
-        StatusIndicator({
-          label: '内存',
-          value: this.memoryUsage,
-          color: '#4ECDC4'
-        });
-        /*StatusIndicator({
-          label: '温度',
-          value: this.temperature,
-          color: '#FFD166'
-        });*/
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.SpaceAround)
-      .margin({ bottom: 20 });
+          // 状态指示器
+          Row() {
+            StatusIndicator({
+              label: 'CPU',
+              value: this.cpuLoad,
+              color: '#FF6B6B'
+            });
+            StatusIndicator({
+              label: '内存',
+              value: this.memoryUsage,
+              color: '#4ECDC4'
+            });
+            /*StatusIndicator({
+              label: '温度',
+              value: this.temperature,
+              color: '#FFD166'
+            });*/
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.SpaceAround)
 
-      // 控制面板
-      ControlPanel({
-        workerCount: this.workerCount,
-        isRunning: this.isRunning,
-        maxCalcCount: this.maxCalcCount,
-        onCalcMaxCountChange: (maxCalcCount) => {
-          this.maxCalcCount = maxCalcCount
-        },
-        onWorkerCountChange: (count: number) => {
-          this.workerCount = count;
-        },
-        onStart: () => {
-          this.startWorkers();
-        },
-        onStop: () => {
-          this.stopWorkers();
+          // 控制面板
+          GlassCard() {
+            ControlPanel({
+              workerCount: this.workerCount,
+              isRunning: this.isRunning,
+              maxCalcCount: this.maxCalcCount,
+              onCalcMaxCountChange: (maxCalcCount) => {
+                this.maxCalcCount = maxCalcCount
+              },
+              onWorkerCountChange: (count: number) => {
+                this.workerCount = count;
+              },
+              onStart: () => {
+                this.startWorkers();
+              },
+              onStop: () => {
+                this.stopWorkers();
+              }
+            })
+          }
+
+          // 日志面板
+          GlassCard() {
+            LogPanel({ logs: this.logs })
+          }
         }
-      })
-        .margin({ bottom: 20 });
-
-      // 日志面板
-      LogPanel({ logs: this.logs })
-        .margin({ bottom: 20 });
-    }
-    .width('100%')
-    .height('100%')
-    // 底部手势条避让（日志面板为最后一个元素）
-    .padding({ left: 16, right: 16, top: 16, bottom: this.safeBottom })
-    .backgroundColor(Color.Transparent);
+        .width('100%')
+        .height('100%')
+        // 底部手势条避让（日志面板为最后一个元素）
+        .padding(ToolLayout.fixedArea(this.safeBottom))
+        .backgroundColor(Color.Transparent);
       }
     }
     .width('100%')
@@ -358,15 +360,7 @@ struct ControlPanel {
       }
     }
     .width('100%')
-    .padding(16)
-    .backgroundColor($r('sys.color.comp_background_secondary'))
-    .borderRadius(12)
-    .shadow({
-      radius: 4,
-      color: '#00000020',
-      offsetX: 0,
-      offsetY: 2
-    });
+    .padding(ToolLayout.card)
   }
 }
 
@@ -392,14 +386,6 @@ struct LogPanel {
     }
     .width('100%')
     .height('auto')
-    .padding(16)
-    .backgroundColor($r('sys.color.comp_background_secondary'))
-    .borderRadius(12)
-    .shadow({
-      radius: 4,
-      color: '#00000020',
-      offsetX: 0,
-      offsetY: 2
-    });
+    .padding(ToolLayout.card)
   }
 }

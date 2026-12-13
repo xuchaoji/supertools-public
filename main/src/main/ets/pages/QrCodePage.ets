@@ -1,4 +1,6 @@
-import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
+import { ToolScroll } from '../components/ToolScroll';
+import { ToolLayout } from '../utils/ToolLayout';
+import { HMRouter } from '@hadss/hmrouter';
 import promptAction from '@ohos.promptAction';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -238,48 +240,14 @@ export struct QrCodePage {
   build() {
     // 全局壁纸宿主：背景透明，任意页面继承主页沉浸光感壁纸
     WallpaperHost() {
-      Scroll() {
-        Column({ space: 12 }) {
-          // ---------- 标题栏 ----------
-          Row() {
-            Stack() {
-              Image($r('app.media.back_arrow'))
-                .width(20)
-                .height(20)
-                .objectFit(ImageFit.Contain)
-                .fillColor($r('sys.color.font_primary'))
-            }
-            .width(38)
-            .height(38)
-            .borderRadius(19)
-            // 返回按钮玻璃圆底：任意壁纸背景下都清晰可见
-            .backgroundColor(this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)')
-            .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
-            .shadow({ radius: 8, color: ImmersiveStyles.cardShadow(this.isDark), offsetX: 0, offsetY: 2 })
-            .onClick(() => {
-              HMRouterMgr.pop();
-            })
-
-            Column({ space: 2 }) {
-              Text('二维码生成')
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('sys.color.font_emphasize'))
-                // 深色/浅色模式可读性：阴影颜色与文字相反
-                .textShadow(ImmersiveStyles.textShadow(this.isDark))
-              Text('粘贴文本，一键生成可保存的二维码')
-                .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
-                .textShadow(ImmersiveStyles.textShadow(this.isDark))
-            }
-            .alignItems(HorizontalAlign.Start)
-            .margin({ left: 12 })
-          }
-          .width('100%')
-
+      ToolScroll({
+        safeBottom: this.safeBottom, maxWidth: 800,
+        title: '二维码生成', subtitle: '粘贴文本，一键生成可保存的二维码'
+      }) {
+        Column({ space: ToolLayout.gap }) {
           // ---------- 输入卡片 ----------
           GlassCard() {
-            Column({ space: 10 }) {
+            Column({ space: ToolLayout.controlGap }) {
               Row() {
                 Text('文本内容')
                   .fontSize(15)
@@ -303,13 +271,14 @@ export struct QrCodePage {
                 .placeholderFont({ size: 13 })
                 .placeholderColor($r('sys.color.font_secondary'))
                 .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
-                .borderRadius(10)
-                .padding(10)
+                .borderRadius(ImmersiveStyles.inputRadius())
+                .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
+                .padding(ToolLayout.field)
                 .onChange((value: string) => {
                   this.inputText = value;
                 })
 
-              Row({ space: 8 }) {
+              Row({ space: ToolLayout.controlGap }) {
                 GlassButton({
                   label: '清空',
                   fillWidth: true,
@@ -334,7 +303,7 @@ export struct QrCodePage {
               .width('100%')
             }
             .width('100%')
-            .padding(12)
+            .padding(ToolLayout.card)
           }
 
           // ---------- 二维码预览卡片 ----------
@@ -360,7 +329,7 @@ export struct QrCodePage {
                   .fontColor($r('sys.color.font_secondary'))
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-                Row({ space: 8 }) {
+                Row({ space: ToolLayout.controlGap }) {
                   GlassButton({
                     label: '保存到相册',
                     fillWidth: true,
@@ -386,7 +355,7 @@ export struct QrCodePage {
                 .width('100%')
               }
               .width('100%')
-              .padding(12)
+              .padding(ToolLayout.card)
             }
           }
 
@@ -473,7 +442,7 @@ export struct QrCodePage {
               }
             }
             .width('100%')
-            .padding(12)
+            .padding(ToolLayout.card)
           }
 
           // 底部呼吸空间
@@ -484,15 +453,8 @@ export struct QrCodePage {
         .alignItems(HorizontalAlign.Center)
         // [Pad大屏适配] 限制最大宽度
         .constraintSize({ maxWidth: 800 })
-        .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+        .padding(ToolLayout.scrollArea(0))
       }
-      .scrollBar(BarState.Auto)
-      .width('100%')
-      .height('100%')
-      // 内容不足一屏时 Scroll 默认垂直居中，改为顶部对齐
-      .align(Alignment.Top)
-      // 滚动到末尾时最后一张卡片会贴到屏幕底部，避让系统手势条
-      .padding({ bottom: this.safeBottom })
     }
   }
 }

@@ -1,3 +1,5 @@
+import { GlassCard } from '../components/GlassCard';
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import { PageNames } from '../constant/PageNames';
 import { deviceInfo } from '@kit.BasicServicesKit';
@@ -8,7 +10,7 @@ import { common } from '@kit.AbilityKit';
 import statfs from '@ohos.file.statvfs';
 import { connection } from '@kit.NetworkKit';
 import { WallpaperHost } from '../components/WallpaperHost';
-import { PageHeader } from '../components/PageHeader';
+import { ToolScroll } from '../components/ToolScroll';
 import { SafeArea } from '../utils/SafeArea';
 
 const TAG: string = 'DeviceInfoPage';
@@ -202,123 +204,115 @@ export struct DeviceInfoPage {
     Stack() {
       WallpaperHost() {
         Column() {
-          Scroll() {
-            Column({ space: '4vp' }) {
-              // ---------- 标题栏 ----------
-              PageHeader({ title: '设备信息', subtitle: '系统、屏幕、电池等硬件参数' })
-                .margin({ top: '12vp' })
-
+          ToolScroll({
+            safeBottom: this.safeBottom,
+            title: '设备信息', subtitle: '系统、屏幕、电池等硬件参数'
+          }) {
+            Column({ space: ToolLayout.gap }) {
               this.StaticSection('设备信息', this.deviceItems)
               this.StaticSection('屏幕信息', this.displayItems)
 
-          // 内存信息（实时）- 直接读取 @Trace 属性
-          Column() {
-            Row({ space: '8vp' }) {
-              Text('内存信息')
-                .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
-              Circle({ width: 6, height: 6 }).fill('#4CAF50')
-              Text('实时').fontSize(10).fontColor('#4CAF50')
+              // 内存信息（实时）- 直接读取 @Trace 属性
+              Column() {
+                Row({ space: '8vp' }) {
+                  Text('内存信息')
+                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
+                  Circle({ width: 6, height: 6 }).fill('#4CAF50')
+                  Text('实时').fontSize(10).fontColor('#4CAF50')
+                }
+                .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
+
+                GlassCard() {
+                  Row() {
+                    Text('总内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.memory.total).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('已用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.memory.used).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('可用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.memory.available).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('空闲内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.memory.free).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+                }
+              }
+              .width('100%')
+
+              // 电池信息（实时）- 直接读取 @Trace 属性
+              Column() {
+                Row({ space: '8vp' }) {
+                  Text('电池信息')
+                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
+                  Circle({ width: 6, height: 6 }).fill('#4CAF50')
+                  Text('实时').fontSize(10).fontColor('#4CAF50')
+                }
+                .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
+
+                GlassCard() {
+                  Row() {
+                    Text('电量').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.battery.soc).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('充电状态').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.battery.charging).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('电池健康').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.battery.health).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('电池技术').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.battery.technology).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+
+                  Row() {
+                    Text('电压').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text(this.battery.voltage).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
+                  }
+                  .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
+                  .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
+                }
+              }
+              .width('100%')
+
+              this.StaticSection('存储信息', this.storageItems)
+              this.StaticSection('网络信息', this.networkItems)
             }
-            .alignSelf(ItemAlign.Start).margin({ left: '16vp', bottom: '8vp' })
-
-            Column() {
-              Row() {
-                Text('总内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.memory.total).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('已用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.memory.used).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('可用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.memory.available).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('空闲内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.memory.free).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-            }
-            .width('100%').borderRadius('12vp').backgroundColor($r('sys.color.ohos_fa_list_card_bg_blur'))
+            .width('100%')
+            .padding(ToolLayout.scrollArea(0))
           }
-          .width('100%').margin({ top: '12vp' })
-
-          // 电池信息（实时）- 直接读取 @Trace 属性
-          Column() {
-            Row({ space: '8vp' }) {
-              Text('电池信息')
-                .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
-              Circle({ width: 6, height: 6 }).fill('#4CAF50')
-              Text('实时').fontSize(10).fontColor('#4CAF50')
-            }
-            .alignSelf(ItemAlign.Start).margin({ left: '16vp', bottom: '8vp' })
-
-            Column() {
-              Row() {
-                Text('电量').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.battery.soc).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('充电状态').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.battery.charging).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('电池健康').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.battery.health).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('电池技术').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.battery.technology).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-
-              Row() {
-                Text('电压').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
-                Text(this.battery.voltage).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
-              }
-              .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
-              .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
-            }
-            .width('100%').borderRadius('12vp').backgroundColor($r('sys.color.ohos_fa_list_card_bg_blur'))
-          }
-          .width('100%').margin({ top: '12vp' })
-
-          this.StaticSection('存储信息', this.storageItems)
-          this.StaticSection('网络信息', this.networkItems)
         }
         .width('100%')
-        .padding({ left: '16vp', right: '16vp', bottom: '32vp' })
-      }
-      .scrollBar(BarState.Auto)
-      .layoutWeight(1)
-      .width('100%')
-      // 滚动到末尾时最后一个分组会贴到屏幕底部，避让系统手势条
-      .padding({ bottom: this.safeBottom })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(Color.Transparent)
+        .height('100%')
+        .backgroundColor(Color.Transparent)
       }
     }
     .width('100%')
@@ -330,8 +324,8 @@ export struct DeviceInfoPage {
     Column() {
       Text(title)
         .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
-        .alignSelf(ItemAlign.Start).margin({ left: '16vp', bottom: '8vp' })
-      Column() {
+        .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
+      GlassCard() {
         ForEach(items, (item: InfoItem) => {
           Row() {
             Text(item.label)
@@ -339,12 +333,11 @@ export struct DeviceInfoPage {
             Text(item.value)
               .fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
           }
-          .width('100%').padding({ top: '10vp', bottom: '10vp', left: '16vp', right: '16vp' })
+          .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
           .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
         })
       }
-      .width('100%').borderRadius('12vp').backgroundColor($r('sys.color.ohos_fa_list_card_bg_blur'))
     }
-    .width('100%').margin({ top: '12vp' })
+    .width('100%')
   }
 }

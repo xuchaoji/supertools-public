@@ -1,9 +1,11 @@
+import { GlassCard } from '../components/GlassCard';
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import { common } from '@kit.AbilityKit';
 import advertising, { AdComponent, AutoAdComponent } from '@hw-ads/ads';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperHost } from '../components/WallpaperHost';
-import { PageHeader } from '../components/PageHeader';
+import { ToolScroll } from '../components/ToolScroll';
 import { SafeArea } from '../utils/SafeArea';
 import { AdsKitPreferences, AdsKitIds } from '../utils/AdsKitPreferences';
 
@@ -267,7 +269,7 @@ export struct AdsHspPage {
   @Builder
   private idField(label: string, type: number): void {
     Column({ space: 6 }) {
-      Text(label).fontSize(16).fontWeight(FontWeight.Bold);
+      Text(label).fontSize(15).fontWeight(FontWeight.Bold);
       TextInput({ text: this.currentId(type), placeholder: '广告位 ID，多个用英文逗号分隔' })
         .width('100%').height(44)
         .onChange((v: string): void => {
@@ -284,8 +286,8 @@ export struct AdsHspPage {
         });
       Text(`实际请求顺序：${AdsKitPreferences.mergeIds(type, this.currentId(type)).join(' → ')}`)
         .fontSize(11)
-        .fontColor('#8A8A8A');
-    }.width('100%');
+        .fontColor($r('sys.color.font_secondary'));
+    }.width('100%').alignItems(HorizontalAlign.Start);
   }
 
   @Builder
@@ -376,36 +378,39 @@ export struct AdsHspPage {
   build(): void {
     Stack() {
       WallpaperHost() {
-        Scroll() {
-          Column({ space: 14 }) {
-            PageHeader({ title: 'Ads Hsp广告', subtitle: 'HSP 广告瀑布流接入测试与广告位配置' }).margin({ top: 12 });
-            Column({ space: 16 }) {
-              this.idField('开屏广告位', 1);
-              this.row(1);
-              this.idField('原生广告位', 3);
-              this.row(3);
-              if (this.nativeAds.length > 0) {
-                AdComponent({
-                  ads: [this.nativeAds[0]],
-                  displayOptions: { mute: true },
-                  interactionListener: {
-                    onStatusChanged: (_status: string, _ad: advertising.Advertisement, _data: string): void => {}
-                  }
-                }).width('100%').height(220);
-              }
-              this.idField('激励广告位', 7);
-              this.row(7);
-              this.idField('横幅广告位', 8);
-              this.banner();
-              Text(this.bannerStatus).fontSize(12);
-              this.idField('插屏广告位', 12);
-              this.row(12);
-              this.idField('贴片广告位', 60);
-              this.row(60);
-            }.padding(16).backgroundColor('rgba(255,255,255,0.78)').borderRadius(18)
-              .margin({ left: 12, right: 12, bottom: this.safeBottom });
-          }.width('100%').padding({ bottom: 20 });
-        }.scrollBar(BarState.Auto);
+        ToolScroll({
+          safeBottom: this.safeBottom,
+          title: 'Ads Hsp广告', subtitle: 'HSP 广告瀑布流接入测试与广告位配置'
+        }) {
+          Column({ space: ToolLayout.gap }) {
+            GlassCard() {
+              Column({ space: ToolLayout.gap }) {
+                this.idField('开屏广告位', 1);
+                this.row(1);
+                this.idField('原生广告位', 3);
+                this.row(3);
+                if (this.nativeAds.length > 0) {
+                  AdComponent({
+                    ads: [this.nativeAds[0]],
+                    displayOptions: { mute: true },
+                    interactionListener: {
+                      onStatusChanged: (_status: string, _ad: advertising.Advertisement, _data: string): void => {}
+                    }
+                  }).width('100%').height(220);
+                }
+                this.idField('激励广告位', 7);
+                this.row(7);
+                this.idField('横幅广告位', 8);
+                this.banner();
+                Text(this.bannerStatus).fontSize(12);
+                this.idField('插屏广告位', 12);
+                this.row(12);
+                this.idField('贴片广告位', 60);
+                this.row(60);
+              }.width('100%').padding(ToolLayout.card)
+            }
+          }.width('100%').padding(ToolLayout.scrollArea(0))
+        }
       }
 
       if (this.splashVisible && this.splashAds.length > 0) {

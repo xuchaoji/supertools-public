@@ -1,4 +1,8 @@
-import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
+import { ScrollHeader } from '../utils/ScrollHeader';
+import { SafeArea } from '../utils/SafeArea';
+import { PageHeader } from '../components/PageHeader';
+import { ToolLayout } from '../utils/ToolLayout';
+import { HMRouter } from '@hadss/hmrouter';
 import promptAction from '@ohos.promptAction';
 import pasteboard from '@ohos.pasteboard';
 import { common, Want } from '@kit.AbilityKit';
@@ -33,6 +37,9 @@ interface MenuElement {
 @HMRouter({ pageUrl: 'h5Page' })
 @ComponentV2
 export struct H5Page {
+  @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
+  private bodyScroller: Scroller = new Scroller();
   /** 输入框链接 */
   @Local inputUrl: string = '';
   /** 解析结果（「解析」按钮或「打开 H5」时刷新） */
@@ -53,6 +60,7 @@ export struct H5Page {
   private themeMq: mediaquery.MediaQueryListener | null = null;
 
   aboutToAppear(): void {
+    this.safeBottom = SafeArea.bottom();
     this.initThemeListener();
     this.isScanVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_SCAN_PARSE, false);
     this.historyList = LinkHistoryUtil.load(SpKeys.H5_HISTORY);
@@ -295,136 +303,104 @@ export struct H5Page {
   InputLayout() {
     Column() {
       // ---------- 顶部固定区：标题栏 + 输入卡片 ----------
-      Column({ space: 12 }) {
-        // 标题栏
-        Row() {
-          Stack() {
-            Image($r('app.media.back_arrow'))
-              .width(20)
-              .height(20)
-              .objectFit(ImageFit.Contain)
-              .fillColor($r('sys.color.font_primary'))
-          }
-          .width(38)
-          .height(38)
-          .borderRadius(19)
-          // 返回按钮玻璃圆底：任意壁纸背景下都清晰可见
-          .backgroundColor(this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)')
-          .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
-          .shadow({ radius: 8, color: ImmersiveStyles.cardShadow(this.isDark), offsetX: 0, offsetY: 2 })
-          .onClick(() => {
-            HMRouterMgr.pop();
-          })
-
-          Column({ space: 2 }) {
-            Text('H5 页面打开')
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.font_emphasize'))
-              .textShadow(ImmersiveStyles.textShadow(this.isDark))
-            Text('输入链接，应用内打开 H5 网页')
-              .fontSize(12)
-              .fontColor($r('sys.color.font_secondary'))
-              .textShadow(ImmersiveStyles.textShadow(this.isDark))
-          }
-          .alignItems(HorizontalAlign.Start)
-          .margin({ left: 12 })
-        }
-        .width('100%')
-
-        // 输入卡片
-        Column({ space: 10 }) {
-          Row() {
-            Text('链接地址')
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.font_primary'))
-            Blank()
-            Text('[清空]')
-              .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
-              .fontFamily('monospace')
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .border({ width: 1, color: $r('sys.color.comp_background_emphasize'), style: BorderStyle.Dashed })
-              .borderRadius(4)
-              .onClick(() => this.clearInput())
+      Column({ space: ToolLayout.gap }) {
+        if (!this.scrollHeader.hidden) {
+          Column() {
+            PageHeader({ title: 'H5 页面打开', subtitle: '输入链接，应用内打开 H5 网页' })
           }
           .width('100%')
+          .transition(ScrollHeader.transition())
+        }
 
-          TextArea({
-            text: this.inputUrl,
-            placeholder: '输入 https:// 链接（H5 页面），或扫码识别'
-          })
-            .height(88)
+        GlassCard() {
+          Column({ space: ToolLayout.controlGap }) {
+            Row() {
+              Text('链接地址')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+              Blank()
+              Text('[清空]')
+                .fontSize(11)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFamily('monospace')
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .border({ width: 1, color: $r('sys.color.comp_background_emphasize'), style: BorderStyle.Dashed })
+                .borderRadius(4)
+                .onClick(() => this.clearInput())
+            }
             .width('100%')
-            .fontSize(14)
-            .fontFamily('monospace')
-            .fontColor($r('sys.color.font_primary'))
-            .placeholderFont({ size: 13 })
-            .placeholderColor($r('sys.color.font_secondary'))
-            .padding(10)
-            .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
-            .borderRadius(10)
-            .onChange((value: string) => {
-              this.inputUrl = value;
-            })
 
-          // 与 AppLinkingTool 一致：扫码解析 / 解析 / 打开（扫码入口受 ENABLE_SCAN_PARSE 开关控制）
-          Row({ space: 10 }) {
-            GlassButton({
-              label: '扫码解析',
-              btnHeight: 44,
-              fontSize: 13,
-              fillWidth: true,
-              onAction: () => {
-                this.isScanning = true;
-              }
+            TextArea({
+              text: this.inputUrl,
+              placeholder: '输入 https:// 链接（H5 页面），或扫码识别'
             })
-              .layoutWeight(1)
-              .visibility(this.isScanVisible ? Visibility.Visible : Visibility.None)
+              .height(88)
+              .width('100%')
+              .fontSize(14)
+              .fontFamily('monospace')
+              .fontColor($r('sys.color.font_primary'))
+              .placeholderFont({ size: 13 })
+              .placeholderColor($r('sys.color.font_secondary'))
+              .padding(ToolLayout.field)
+              .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
+              .borderRadius(ImmersiveStyles.inputRadius())
+              .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
+              .onChange((value: string) => {
+                this.inputUrl = value;
+              })
 
-            GlassButton({
-              label: '解析',
-              btnHeight: 44,
-              fontSize: 13,
-              fillWidth: true,
-              onAction: () => { this.doParse(); }
-            })
-              .layoutWeight(1)
+            // 与 AppLinkingTool 一致：扫码解析 / 解析 / 打开（扫码入口受 ENABLE_SCAN_PARSE 开关控制）
+            Row({ space: ToolLayout.controlGap }) {
+              GlassButton({
+                label: '扫码解析',
+                btnHeight: 44,
+                fontSize: 13,
+                fillWidth: true,
+                onAction: () => {
+                  this.isScanning = true;
+                }
+              })
+                .layoutWeight(1)
+                .visibility(this.isScanVisible ? Visibility.Visible : Visibility.None)
 
-            GlassButton({
-              label: '打开 H5',
-              btnHeight: 44,
-              fontWeight: FontWeight.Medium,
-              fillWidth: true,
-              bgColor: $r('sys.color.comp_background_emphasize'),
-              textColor: $r('sys.color.font_on_primary'),
-              strokeWidth: 0,
-              onAction: () => { this.openH5(); }
-            })
-              .layoutWeight(1)
+              GlassButton({
+                label: '解析',
+                btnHeight: 44,
+                fontSize: 13,
+                fillWidth: true,
+                onAction: () => { this.doParse(); }
+              })
+                .layoutWeight(1)
+
+              GlassButton({
+                label: '打开 H5',
+                btnHeight: 44,
+                fontWeight: FontWeight.Medium,
+                fillWidth: true,
+                bgColor: $r('sys.color.comp_background_emphasize'),
+                textColor: $r('sys.color.font_on_primary'),
+                strokeWidth: 0,
+                onAction: () => { this.openH5(); }
+              })
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
           .width('100%')
+          .padding(ToolLayout.card)
         }
-        .width('100%')
-        .padding(16)
-        .backgroundColor(ImmersiveStyles.cardBase(this.isDark))
-        // 官方毛玻璃兜底：随光感档位/深浅色模式切换
-        .backgroundBlurStyle(ImmersiveStyles.cardBlurStyle(), { colorMode: ThemeColorMode.SYSTEM })
-        .borderRadius(12)
-        .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
-        .clip(true)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12 })
+      .padding(ToolLayout.headerArea())
 
       Divider()
         .color($r('sys.color.comp_background_emphasize'))
-        .margin({ top: 12 })
+        .margin({ top: ToolLayout.gap, left: ToolLayout.edge, right: ToolLayout.edge })
 
       // ---------- 下部可滚动区：解析信息 / 提示 / 历史记录 ----------
-      Scroll() {
-        Column({ space: 12 }) {
+      Scroll(this.bodyScroller) {
+        Column({ space: ToolLayout.gap }) {
           if (this.parsedResult.valid) {
             this.BasicInfoCard()
             if (this.parsedResult.queryParams.length > 0) {
@@ -481,12 +457,17 @@ export struct H5Page {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+        .padding(ToolLayout.scrollArea(ToolLayout.gap))
         .constraintSize({ minHeight: '100%' })
       }
       .layoutWeight(1)
       .width('100%')
       .scrollBar(BarState.Auto)
+      .onDidScroll((_x: number, dy: number, state: ScrollState) => {
+        this.scrollHeader.update(this.getUIContext(), dy, state, this.bodyScroller.currentOffset().yOffset);
+      })
+      .onReachStart(() => this.scrollHeader.reset(this.getUIContext()))
+      .padding({ bottom: this.safeBottom })
     }
     .width('100%')
     .height('100%')
@@ -556,7 +537,7 @@ export struct H5Page {
       }, (item: LinkHistoryItem, index: number) => item.ts.toString() + '_' + index.toString())
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 
@@ -614,7 +595,7 @@ export struct H5Page {
       .width('100%')
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 
@@ -684,7 +665,7 @@ export struct H5Page {
       }, (param: ParsedQueryParam, index: number) => param.key + '_' + index.toString())
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 

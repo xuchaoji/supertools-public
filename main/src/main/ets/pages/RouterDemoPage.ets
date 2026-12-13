@@ -1,3 +1,4 @@
+import { ToolLayout } from '../utils/ToolLayout';
 import { router, mediaquery } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { JSON } from '@kit.ArkTS';
@@ -7,7 +8,7 @@ import { PageNames } from '../constant/PageNames';
 import { RouterDetailParams, RouterLaunchParams } from '../model/RouterDemoParams';
 import { RouterPageUtil } from '../utils/RouterPageUtil';
 import { WallpaperHost } from '../components/WallpaperHost';
-import { PageHeader } from '../components/PageHeader';
+import { ToolScroll } from '../components/ToolScroll';
 import { GlassCard } from '../components/GlassCard';
 import { GlassButton } from '../components/GlassButton';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
@@ -173,16 +174,15 @@ struct RouterDemoPage {
     Stack() {
       WallpaperHost() {
         Column() {
-          Scroll() {
-            Column({ space: 12 }) {
-              PageHeader({
-                title: 'Router 页面跳转',
-                subtitle: '系统 router 页面栈演示（非 HMRouter）',
-                onBack: () => {
-                  this.backToHome();
-                }
-              })
-
+          ToolScroll({
+            safeBottom: this.safeBottom, bar: BarState.Off, maxWidth: 800,
+            title: 'Router 页面跳转',
+            subtitle: '系统 router 页面栈演示（非 HMRouter）',
+            onBack: () => {
+              this.backToHome();
+            }
+          }) {
+            Column({ space: ToolLayout.gap }) {
               // ---------- 页面栈信息 ----------
               GlassCard() {
                 Column({ space: 8 }) {
@@ -217,7 +217,7 @@ struct RouterDemoPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               // ---------- 参数 ----------
@@ -259,7 +259,7 @@ struct RouterDemoPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               // ---------- 模拟应用启动流程 ----------
@@ -336,7 +336,7 @@ struct RouterDemoPage {
                   this.tipRow('注册', 'router 页面必须写进 main_pages.json，HMRouter 页面则不需要')
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               // 底部留白（与卡片间距一致）
@@ -347,15 +347,8 @@ struct RouterDemoPage {
             .alignItems(HorizontalAlign.Start)
             // [Pad 大屏适配] 限制最大宽度
             .constraintSize({ maxWidth: 800 })
-            .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+            .padding(ToolLayout.scrollArea(0))
           }
-          .layoutWeight(1)
-          .width('100%')
-          .scrollBar(BarState.Off)
-          // 内容不足一屏时 Scroll 默认垂直居中，改为顶部对齐
-          .align(Alignment.Top)
-          // 滚动到末尾时最后一张卡片会贴到屏幕底部，避让系统手势条
-          .padding({ bottom: this.safeBottom })
         }
         .width('100%')
         .height('100%')

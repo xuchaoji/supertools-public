@@ -1,3 +1,5 @@
+import { ScrollHeader } from '../utils/ScrollHeader';
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import promptAction from '@ohos.promptAction';
 import pasteboard from '@ohos.pasteboard';
@@ -31,6 +33,8 @@ export struct AppLinkingTool {
   /** 拉起方式：true=openLink（App Linking/深链官方入口）；false=startAbility(viewData 传统拉起） */
   @Local launchViaOpenLink: boolean = true;
   @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
+  private bodyScroller: Scroller = new Scroller();
   /** 沉浸光感：跟随系统深/浅色模式（驱动输入框 rim 亮边与文字阴影） */
   @Local isDark: boolean = false;
   private themeMq: mediaquery.MediaQueryListener | null = null;
@@ -202,84 +206,94 @@ export struct AppLinkingTool {
   @Builder
   MainView() {
     Column({ space: 0 }) {
-      Column({ space: 12 }) {
+      Column({ space: ToolLayout.gap }) {
         // ---------- 标题栏 ----------
-        PageHeader({ title: 'App Linking 解析', subtitle: '深度拆解元服务 / App 链接并测试拉起' })
-          .padding({ left: 16, right: 16, top: 8 })
-
-        Column() {
-          Row() {
-            Text('输入链接')
-              .fontSize(14)
-              .fontColor($r('sys.color.font_secondary'))
-            Blank()
-            Text('[清空]')
-              .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
-              .fontFamily('monospace')
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .border({ width: 1, color: $r('sys.color.comp_background_emphasize'), style: BorderStyle.Dashed })
-              .borderRadius(4)
-              .onClick(() => this.clearInput())
+        if (!this.scrollHeader.hidden) {
+          Column() {
+            PageHeader({ title: 'App Linking 解析', subtitle: '深度拆解元服务 / App 链接并测试拉起' })
           }
           .width('100%')
-          .padding({ left: 4, right: 4, bottom: 8 })
+          .transition(ScrollHeader.transition())
+        }
 
-          TextArea({ text: this.inputUrl, placeholder: '输入 App Linking / 元服务链接...' })
-            .height(96)
+        GlassCard() {
+          Column({ space: ToolLayout.controlGap }) {
+            Row() {
+              Text('输入链接')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+              Blank()
+              Text('[清空]')
+                .fontSize(11)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFamily('monospace')
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .border({ width: 1, color: $r('sys.color.comp_background_emphasize'), style: BorderStyle.Dashed })
+                .borderRadius(4)
+                .onClick(() => this.clearInput())
+            }
             .width('100%')
-            .fontSize(13)
-            .fontFamily('monospace')
-            .fontColor($r('sys.color.font_primary'))
-            .placeholderFont({ size: 13 })
-            .placeholderColor($r('sys.color.font_secondary'))
-            .padding(12)
-            // 沉浸光感输入框：半透明 + 背景高斯模糊透上来（不要用不透明的 comp_background_gray）
-            .backgroundColor(ImmersiveStyles.inputBg())
-            .backdropBlur(ImmersiveStyles.inputBlur())
-            .borderRadius(ImmersiveStyles.inputRadius())
-            .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
-            .onChange((value: string) => {
-              this.inputUrl = value;
-            })
+
+            TextArea({ text: this.inputUrl, placeholder: '输入 App Linking / 元服务链接...' })
+              .height(88)
+              .width('100%')
+              .fontSize(14)
+              .fontFamily('monospace')
+              .fontColor($r('sys.color.font_primary'))
+              .placeholderFont({ size: 13 })
+              .placeholderColor($r('sys.color.font_secondary'))
+              .padding(ToolLayout.field)
+              // 沉浸光感输入框：半透明 + 背景高斯模糊透上来（不要用不透明的 comp_background_gray）
+              .backgroundColor(ImmersiveStyles.inputBg())
+              .backdropBlur(ImmersiveStyles.inputBlur())
+              .borderRadius(ImmersiveStyles.inputRadius())
+              .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
+              .onChange((value: string) => {
+                this.inputUrl = value;
+              })
+
+            Row({ space: ToolLayout.controlGap }) {
+              GlassButton({
+                label: '扫码解析',
+                btnHeight: 44,
+                fontSize: 13,
+                fillWidth: true,
+                onAction: () => { this.startScan(); }
+              })
+                .layoutWeight(1)
+                .visibility(this.isScanVisible ? Visibility.Visible : Visibility.None)
+
+              GlassButton({
+                label: '解析',
+                btnHeight: 44,
+                fontSize: 13,
+                fillWidth: true,
+                onAction: () => { this.doParse(); }
+              })
+                .layoutWeight(1)
+
+              GlassButton({
+                label: '测试拉起',
+                btnHeight: 44,
+                fontSize: 13,
+                fillWidth: true,
+                fontWeight: FontWeight.Medium,
+                bgColor: $r('sys.color.comp_background_emphasize'),
+                textColor: $r('sys.color.font_on_primary'),
+                strokeWidth: 0,
+                onAction: () => { this.launchDeepLink(); }
+              })
+                .layoutWeight(1)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(ToolLayout.card)
         }
-        .width('100%')
-        .padding({ left: 16, right: 16 })
-
-        Row({ space: 12 }) {
-          GlassButton({
-            label: '扫码解析',
-            btnHeight: 44,
-            fillWidth: true,
-            onAction: () => { this.startScan(); }
-          })
-            .layoutWeight(1)
-            .visibility(this.isScanVisible ? Visibility.Visible : Visibility.None)
-
-          GlassButton({
-            label: '解析',
-            btnHeight: 44,
-            fillWidth: true,
-            onAction: () => { this.doParse(); }
-          })
-            .layoutWeight(1)
-
-          GlassButton({
-            label: '测试拉起',
-            btnHeight: 44,
-            fillWidth: true,
-            fontWeight: FontWeight.Medium,
-            bgColor: $r('sys.color.comp_background_emphasize'),
-            textColor: $r('sys.color.font_on_primary'),
-            strokeWidth: 0,
-            onAction: () => { this.launchDeepLink(); }
-          })
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16 })
       }
       .width('100%')
+      .padding(ToolLayout.headerArea())
 
       // ---------- 拉起方式开关（openLink / startAbility） ----------
       Row() {
@@ -322,16 +336,16 @@ export struct AppLinkingTool {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14 })
+      .padding({ left: ToolLayout.edge, right: ToolLayout.edge, top: ToolLayout.gap })
       .alignItems(VerticalAlign.Center)
 
       Divider()
         .color($r('sys.color.comp_background_emphasize'))
-        .margin({ top: 12, left: 16, right: 16 })
+        .margin({ top: ToolLayout.gap, left: ToolLayout.edge, right: ToolLayout.edge })
 
       // 下部区域：解析结果 / 提示 + 历史记录，整体可滚动
-      Scroll() {
-        Column({ space: 12 }) {
+      Scroll(this.bodyScroller) {
+        Column({ space: ToolLayout.gap }) {
           if (this.parsedResult.valid) {
             this.BasicInfoCard()
             this.QueryParamsCard()
@@ -364,9 +378,13 @@ export struct AppLinkingTool {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 24 })
+        .padding(ToolLayout.scrollArea(ToolLayout.gap))
       }
       .scrollBar(BarState.Auto)
+      .onDidScroll((_x: number, dy: number, state: ScrollState) => {
+        this.scrollHeader.update(this.getUIContext(), dy, state, this.bodyScroller.currentOffset().yOffset);
+      })
+      .onReachStart(() => this.scrollHeader.reset(this.getUIContext()))
       .layoutWeight(1)
       .width('100%')
     }
@@ -440,7 +458,7 @@ export struct AppLinkingTool {
       }, (item: LinkHistoryItem, index: number) => item.ts.toString() + '_' + index.toString())
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 
@@ -490,7 +508,7 @@ export struct AppLinkingTool {
       .width('100%')
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 
@@ -571,7 +589,7 @@ export struct AppLinkingTool {
       }
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 
@@ -688,7 +706,7 @@ export struct AppLinkingTool {
       }
     }
       .width('100%')
-      .padding(14)
+      .padding(ToolLayout.card)
     }
   }
 

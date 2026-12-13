@@ -1,3 +1,4 @@
+import { ToolLayout } from '../utils/ToolLayout';
 import { router, mediaquery } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppUtil } from '@pura/harmony-utils';
@@ -5,7 +6,7 @@ import { PageNames } from '../constant/PageNames';
 import { RouterDetailResult } from '../model/RouterDemoParams';
 import { RouterPageUtil } from '../utils/RouterPageUtil';
 import { WallpaperHost } from '../components/WallpaperHost';
-import { PageHeader } from '../components/PageHeader';
+import { ToolScroll } from '../components/ToolScroll';
 import { GlassCard } from '../components/GlassCard';
 import { GlassButton } from '../components/GlassButton';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
@@ -102,16 +103,15 @@ struct RouterDemoDetailPage {
     Stack() {
       WallpaperHost() {
         Column() {
-          Scroll() {
-            Column({ space: 12 }) {
-              PageHeader({
-                title: 'Router 详情页',
-                subtitle: 'pushUrl 入参 · back 回传结果',
-                onBack: () => {
-                  this.backToPrev();
-                }
-              })
-
+          ToolScroll({
+            safeBottom: this.safeBottom, bar: BarState.Off, maxWidth: 800,
+            title: 'Router 详情页',
+            subtitle: 'pushUrl 入参 · back 回传结果',
+            onBack: () => {
+              this.backToPrev();
+            }
+          }) {
+            Column({ space: ToolLayout.gap }) {
               // ---------- 入参 ----------
               GlassCard() {
                 Column({ space: 8 }) {
@@ -130,7 +130,7 @@ struct RouterDemoDetailPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               // ---------- 页面栈 ----------
@@ -177,7 +177,7 @@ struct RouterDemoDetailPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               // ---------- 出栈方式 ----------
@@ -243,7 +243,7 @@ struct RouterDemoDetailPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .width('100%')
-                .padding(14)
+                .padding(ToolLayout.card)
               }
 
               Row()
@@ -252,13 +252,8 @@ struct RouterDemoDetailPage {
             .width('100%')
             .alignItems(HorizontalAlign.Start)
             .constraintSize({ maxWidth: 800 })
-            .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+            .padding(ToolLayout.scrollArea(0))
           }
-          .layoutWeight(1)
-          .width('100%')
-          .scrollBar(BarState.Off)
-          .align(Alignment.Top)
-          .padding({ bottom: this.safeBottom })
         }
         .width('100%')
         .height('100%')

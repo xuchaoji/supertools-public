@@ -1,9 +1,10 @@
+import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import util from '@ohos.util';
 import { mediaquery } from '@kit.ArkUI';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperHost } from '../components/WallpaperHost';
-import { PageHeader } from '../components/PageHeader';
+import { ToolScroll } from '../components/ToolScroll';
 import { GlassCard } from '../components/GlassCard';
 import { GlassButton } from '../components/GlassButton';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
@@ -94,14 +95,14 @@ export struct StringConverter {
   build() {
     // 全局壁纸宿主：字符串转换页继承主页壁纸背景
     WallpaperHost() {
-      Scroll() {
-        Column({ space: 12 }) {
-          // ---------- 标题栏 ----------
-          PageHeader({ title: '字符串转换', subtitle: 'Base64、URL 编解码' })
-
+      ToolScroll({
+        safeBottom: this.safeBottom, maxWidth: 800,
+        title: '字符串转换', subtitle: 'Base64、URL 编解码'
+      }) {
+        Column({ space: ToolLayout.gap }) {
           // ---------- 输入卡片 ----------
           GlassCard() {
-            Column({ space: 10 }) {
+            Column({ space: ToolLayout.controlGap }) {
               Text('输入内容')
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
@@ -116,8 +117,9 @@ export struct StringConverter {
                 .placeholderFont({ size: 13 })
                 .placeholderColor($r('sys.color.font_secondary'))
                 .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
-                .borderRadius(10)
-                .padding(10)
+                .borderRadius(ImmersiveStyles.inputRadius())
+                .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
+                .padding(ToolLayout.field)
                 .onChange((value: string) => {
                   this.inputText = value;
                 })
@@ -133,12 +135,12 @@ export struct StringConverter {
                 .width('100%')
             }
             .width('100%')
-            .padding(12)
+            .padding(ToolLayout.card)
           }
 
           // ---------- 操作卡片 ----------
           GlassCard() {
-            Column({ space: 10 }) {
+            Column({ space: ToolLayout.controlGap }) {
               Text('转换操作')
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
@@ -194,12 +196,12 @@ export struct StringConverter {
               .justifyContent(FlexAlign.SpaceBetween)
             }
             .width('100%')
-            .padding(12)
+            .padding(ToolLayout.card)
           }
 
           // ---------- 输出卡片 ----------
           GlassCard() {
-            Column({ space: 10 }) {
+            Column({ space: ToolLayout.controlGap }) {
               Row() {
                 Text('转换结果')
                   .fontSize(15)
@@ -223,11 +225,12 @@ export struct StringConverter {
                 .placeholderFont({ size: 13 })
                 .placeholderColor($r('sys.color.font_secondary'))
                 .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
-                .borderRadius(10)
-                .padding(10)
+                .borderRadius(ImmersiveStyles.inputRadius())
+                .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
+                .padding(ToolLayout.field)
             }
             .width('100%')
-            .padding(12)
+            .padding(ToolLayout.card)
           }
 
           // 底部留白（与卡片间距一致）
@@ -238,15 +241,8 @@ export struct StringConverter {
         .alignItems(HorizontalAlign.Start)
         // [Pad 大屏适配] 限制最大宽度
         .constraintSize({ maxWidth: 800 })
-        .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+        .padding(ToolLayout.scrollArea(0))
       }
-      .scrollBar(BarState.Auto)
-      .width('100%')
-      .height('100%')
-      // 内容不足一屏时 Scroll 默认垂直居中，改为顶部对齐
-      .align(Alignment.Top)
-      // 滚动到末尾时最后一张卡片会贴到屏幕底部，避让系统手势条
-      .padding({ bottom: this.safeBottom })
     }
   }
 }

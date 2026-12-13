@@ -1,3 +1,4 @@
+import { ScrollHeader } from '../utils/ScrollHeader';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { NotesFeature } from 'notes_hsp';
 import { PageNames } from '../constant/PageNames';
@@ -15,6 +16,7 @@ import { LightSense } from '../utils/LightSense';
 @ComponentV2
 export struct MarkdownNotesPage {
   @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
   /** 宿主全局光感档位：HSP 不能 import HAP 的 LightSense，由壳显式传入。 */
   @Local lightSense: number = LightSense.LEVEL_EXQUISITE;
 
@@ -28,6 +30,10 @@ export struct MarkdownNotesPage {
       NotesFeature({
         safeBottom: this.safeBottom,
         lightSense: this.lightSense,
+        headerHidden: this.scrollHeader.hidden,
+        onListScroll: (dy: number, state: ScrollState, position: number) => {
+          this.scrollHeader.update(this.getUIContext(), dy, state, position);
+        },
         onBack: (): void => {
           HMRouterMgr.pop();
         }

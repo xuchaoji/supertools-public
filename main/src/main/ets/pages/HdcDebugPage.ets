@@ -1,4 +1,7 @@
-import { HMRouter, HMRouterMgr } from "@hadss/hmrouter";
+import { ScrollHeader } from '../utils/ScrollHeader';
+import { PageHeader } from '../components/PageHeader';
+import { ToolLayout } from '../utils/ToolLayout';
+import { HMRouter } from "@hadss/hmrouter";
 import hilog from "@ohos.hilog";
 import { PreferencesUtil } from "@pura/harmony-utils";
 import { HdcService, HdcShellResult, HDC_BUSY_EXIT_CODE } from "../utils/HdcService";
@@ -83,6 +86,7 @@ export struct HdcDebugPage {
   /** 沉浸光感：跟随系统深/浅色模式，驱动文字阴影保证任意壁纸背景可读 */
   @Local isDark: boolean = false;
   @Local safeBottom: string = '0px';
+  @Local scrollHeader: ScrollHeader = new ScrollHeader();
   private themeMq: mediaquery.MediaQueryListener | null = null;
 
   private readonly quickGroups: QuickGroup[] = [
@@ -655,7 +659,7 @@ export struct HdcDebugPage {
     if (type === "system") { return "#FF9800"; }
     if (type === "input") { return "#4CAF50"; }
     if (type === "meta") { return "#888888"; }
-    return "sys.color.font_primary";
+    return $r('sys.color.font_primary');
   }
 
   // ------------------------------------------------------------------
@@ -664,59 +668,54 @@ export struct HdcDebugPage {
 
   @Builder
   headerRow() {
-    Row({ space: 10 }) {
-      Image("app.media.back_arrow").width(24).height(24).fillColor("sys.color.font_primary")
-        .onClick(() => { HMRouterMgr.pop(); })
-      Text("HDC Debug").fontSize(20).fontWeight(FontWeight.Bold).fontColor("sys.color.font_emphasize")
-        .textShadow(ImmersiveStyles.textShadow(this.isDark))
-      Blank()
-      Text(this.serverStatus === "ready" ? "● Server" : this.serverStatus === "failed" ? "● Failed" : "● Starting")
-        .fontSize(11).fontColor(
-          this.serverStatus === "ready" ? "#28A745" : this.serverStatus === "failed" ? "#F44336" : "#FF9800"
-        ).fontWeight(FontWeight.Medium)
-        .textShadow(ImmersiveStyles.textShadow(this.isDark))
-      Text("Copy").fontSize(12).fontColor("sys.color.font_secondary")
+    Row({ space: 8 }) {
+      PageHeader({ title: 'HDC Debug', subtitle: '设备连接与命令终端' }).layoutWeight(1)
+      Text("Copy").fontSize(12).fontColor($r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
         .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-        .backgroundColor("sys.color.comp_background_gray").borderRadius(6)
+        .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(6)
         .onClick(() => { this.copyAll(); })
-      Text("Clear").fontSize(12).fontColor("sys.color.font_secondary")
+      Text("Clear").fontSize(12).fontColor($r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
         .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-        .backgroundColor("sys.color.comp_background_gray").borderRadius(6)
+        .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(6)
         .onClick(() => { this.clearTerminal(); })
     }
-    .width("100%").padding({ left: 16, right: 16, top: 12, bottom: 4 })
+    .width("100%")
   }
 
   @Builder
   statusLine() {
     Row({ space: 8 }) {
+      Text(this.serverStatus === "ready" ? "● Server" : this.serverStatus === "failed" ? "● Failed" : "● Starting")
+        .fontSize(11).fontColor(
+          this.serverStatus === "ready" ? "#28A745" : this.serverStatus === "failed" ? "#F44336" : "#FF9800"
+        ).fontWeight(FontWeight.Medium)
+        .textShadow(ImmersiveStyles.textShadow(this.isDark))
       Text(this.isConnected
         ? "已连接 " + this.connectIp + ":" + (this.connectPort.trim() || "8710")
         : "未连接远程设备 · 可执行 list targets / version 等主机命令")
-        .fontSize(11).fontColor("sys.color.font_secondary").maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontSize(11).fontColor($r('sys.color.font_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
-      Blank()
       Text(this.isConnected ? "●" : "○").fontSize(12)
-        .fontColor(this.isConnected ? "#28A745" : "sys.color.font_secondary")
+        .fontColor(this.isConnected ? "#28A745" : $r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
-    }.width("100%").padding({ left: 16, right: 16, top: 2, bottom: 4 })
+    }.width("100%").padding({ top: 4, bottom: ToolLayout.gap })
   }
 
   @Builder
   terminalColumns() {
     Column() {
       Row({ space: 8 }) {
-        Text("Terminal").fontSize(13).fontWeight(FontWeight.Bold).fontColor("sys.color.font_emphasize")
+        Text("Terminal").fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
-        Text(this.entries.length + " 行").fontSize(10).fontColor("sys.color.font_secondary")
+        Text(this.entries.length + " 行").fontSize(10).fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
         // 输出缩放：A− 缩小 / 点数字恢复默认 / A+ 放大（终端区双指捏合同效）
         Row({ space: 2 }) {
           Text("A−")
-            .fontSize(11).fontColor("sys.color.font_secondary")
+            .fontSize(11).fontColor($r('sys.color.font_secondary'))
             .textShadow(ImmersiveStyles.textShadow(this.isDark))
             .padding({ left: 7, right: 7, top: 3, bottom: 3 })
             .onClick(() => { this.stepTermFont(-1); })
@@ -726,24 +725,24 @@ export struct HdcDebugPage {
             .padding({ left: 4, right: 4, top: 3, bottom: 3 })
             .onClick(() => { this.resetTermFont(); })
           Text("A+")
-            .fontSize(11).fontColor("sys.color.font_secondary")
+            .fontSize(11).fontColor($r('sys.color.font_secondary'))
             .textShadow(ImmersiveStyles.textShadow(this.isDark))
             .padding({ left: 7, right: 7, top: 3, bottom: 3 })
             .onClick(() => { this.stepTermFont(1); })
         }
-        .backgroundColor("sys.color.comp_background_gray").borderRadius(4)
+        .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
 
         Blank()
         Text(this.followOutput ? "⤓ 跟随" : "⤒ 暂停")
-          .fontSize(11).fontColor(this.followOutput ? "#007AFF" : "sys.color.font_secondary")
+          .fontSize(11).fontColor(this.followOutput ? "#007AFF" : $r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
           .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          .backgroundColor("sys.color.comp_background_gray").borderRadius(4)
+          .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
           .onClick(() => { this.followOutput = !this.followOutput; })
       }
       .width("100%").padding({ left: 12, right: 12, top: 8, bottom: 4 })
 
-      Divider().color("sys.color.comp_background_emphasize").strokeWidth(0.5)
+      Divider().color($r('sys.color.comp_background_emphasize')).strokeWidth(0.5)
 
       List({ scroller: this.scroller }) {
         ForEach(this.entries, (e: TerminalEntry) => {
@@ -759,13 +758,17 @@ export struct HdcDebugPage {
           ListItem() {
             Row() {
               LoadingProgress().width(12).height(12).margin({ right: 6 })
-              Text("running...").fontSize(Math.max(10, this.termFontSize - 1)).fontColor("sys.color.font_secondary").fontFamily("monospace")
+              Text("running...").fontSize(Math.max(10, this.termFontSize - 1)).fontColor($r('sys.color.font_secondary')).fontFamily("monospace")
                 .textShadow(ImmersiveStyles.textShadow(this.isDark))
             }.padding({ left: 12, right: 12, top: 4, bottom: 4 })
           }
         }
       }
       .scrollBar(BarState.Auto).layoutWeight(1).width("100%")
+      .onDidScroll((dy: number, state: ScrollState) => {
+        this.scrollHeader.update(this.getUIContext(), dy, state, this.scroller.currentOffset().yOffset);
+      })
+      .onReachStart(() => this.scrollHeader.reset(this.getUIContext()))
     }
   }
 
@@ -820,7 +823,7 @@ export struct HdcDebugPage {
       Row({ space: 8 }) {
         Text("已抓取日志").fontSize(16).fontWeight(FontWeight.Bold)
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
-        Text(this.logFiles.length + ' 个').fontSize(11).fontColor("sys.color.font_secondary")
+        Text(this.logFiles.length + ' 个').fontSize(11).fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
         Blank()
         Text("关闭").fontSize(13).fontColor("#007AFF")
@@ -828,11 +831,11 @@ export struct HdcDebugPage {
           .onClick(() => { this.showLogManager = false; })
       }.width("100%").padding({ left: 16, right: 16, top: 14, bottom: 8 })
 
-      Divider().color("sys.color.comp_background_emphasize").strokeWidth(0.5)
+      Divider().color($r('sys.color.comp_background_emphasize')).strokeWidth(0.5)
 
       if (this.logFiles.length === 0) {
         Column() {
-          Text("暂无已抓取日志").fontSize(13).fontColor("sys.color.font_secondary")
+          Text("暂无已抓取日志").fontSize(13).fontColor($r('sys.color.font_secondary'))
             .textShadow(ImmersiveStyles.textShadow(this.isDark))
         }
         .layoutWeight(1).width("100%").justifyContent(FlexAlign.Center)
@@ -846,7 +849,7 @@ export struct HdcDebugPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                     .maxLines(1).ellipsisMode(EllipsisMode.END)
                   Text(f.sizeKB + ' KB · ' + this.formatLogTime(f.mtime))
-                    .fontSize(10).fontColor("sys.color.font_secondary")
+                    .fontSize(10).fontColor($r('sys.color.font_secondary'))
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 }
                 .layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -854,17 +857,17 @@ export struct HdcDebugPage {
                 Text("导出").fontSize(11).fontColor("#007AFF")
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
                   .padding({ top: 3, bottom: 3, left: 8, right: 8 })
-                  .backgroundColor("sys.color.comp_background_gray").borderRadius(4)
+                  .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
                   .onClick(() => { this.exportFiles([f.name]); })
 
                 Text("删除").fontSize(11).fontColor("#F44336")
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
                   .padding({ top: 3, bottom: 3, left: 8, right: 8 })
-                  .backgroundColor("sys.color.comp_background_gray").borderRadius(4)
+                  .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
                   .onClick(() => { this.deleteLogFile(f.name); })
               }
               .width("100%").padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .backgroundColor("sys.color.background_primary").borderRadius(8)
+              .backgroundColor($r('sys.color.background_primary')).borderRadius(8)
             }
           }, (f: LogFileInfo): string => f.name)
         }
@@ -872,7 +875,7 @@ export struct HdcDebugPage {
         .padding({ left: 12, right: 12, top: 4, bottom: 4 })
       }
 
-      Divider().color("sys.color.comp_background_emphasize").strokeWidth(0.5)
+      Divider().color($r('sys.color.comp_background_emphasize')).strokeWidth(0.5)
 
       Row({ space: 12 }) {
         Text("导出全部").fontSize(13).fontColor("#007AFF")
@@ -887,13 +890,13 @@ export struct HdcDebugPage {
       }.width("100%").padding({ left: 16, right: 16, top: 6, bottom: 12 })
     }
     .width("100%").height("100%")
-    .backgroundColor("sys.color.background_secondary")
+    .backgroundColor($r('sys.color.background_secondary'))
   }
 
   @Builder
   logToolsRow() {
     Row({ space: 8 }) {
-      Text("Debug日志").fontSize(11).fontColor("sys.color.font_secondary")
+      Text("Debug日志").fontSize(11).fontColor($r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
       // 自定义开关：Toggle 的 onChange 在部分设备上不可靠，用 Text 点击切换
       Text(this.debugLogOn ? "ON" : "OFF")
@@ -908,10 +911,10 @@ export struct HdcDebugPage {
       Blank()
       Text(this.capturing ? "停止" : "抓取")
         .fontSize(12)
-        .fontColor(this.capturing ? Color.White : "sys.color.font_secondary")
+        .fontColor(this.capturing ? Color.White : $r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
         .padding({ top: 4, bottom: 4, left: 10, right: 10 })
-        .backgroundColor(this.capturing ? "#E53935" : "sys.color.comp_background_gray")
+        .backgroundColor(this.capturing ? "#E53935" : $r('sys.color.comp_background_gray'))
         .borderRadius(6)
         .onClick(() => {
           if (this.capturing) {
@@ -920,10 +923,10 @@ export struct HdcDebugPage {
             this.captureLog();
           }
         })
-      Text("管理").fontSize(12).fontColor("sys.color.font_secondary")
+      Text("管理").fontSize(12).fontColor($r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
         .padding({ top: 4, bottom: 4, left: 10, right: 10 })
-        .backgroundColor("sys.color.comp_background_gray").borderRadius(6)
+        .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(6)
         .onClick(() => { this.openLogManager(); })
     }.width("100%").padding({ top: 6, bottom: 2 })
   }
@@ -935,9 +938,9 @@ export struct HdcDebugPage {
         Row({ space: 6 }) {
           ForEach(this.quickGroups, (g: QuickGroup) => {
             Text(g.title)
-              .fontSize(11).fontColor(this.quickCategory === g.title ? Color.White : "sys.color.font_secondary")
+              .fontSize(11).fontColor(this.quickCategory === g.title ? Color.White : $r('sys.color.font_secondary'))
               .textShadow(ImmersiveStyles.textShadow(this.isDark))
-              .backgroundColor(this.quickCategory === g.title ? "#007AFF" : "sys.color.comp_background_gray")
+              .backgroundColor(this.quickCategory === g.title ? "#007AFF" : $r('sys.color.comp_background_gray'))
               .padding({ top: 4, bottom: 4, left: 10, right: 10 }).borderRadius(12)
               .onClick(() => { this.quickCategory = g.title; })
           }, (g: QuickGroup): string => g.title)
@@ -948,10 +951,10 @@ export struct HdcDebugPage {
       Scroll() {
         Row({ space: 6 }) {
           ForEach(this.currentQuickCmds(), (c: QuickCmd) => {
-            Text(c.label).fontSize(11).fontColor("sys.color.font_secondary").fontFamily("monospace")
+            Text(c.label).fontSize(11).fontColor($r('sys.color.font_secondary')).fontFamily("monospace")
               .textShadow(ImmersiveStyles.textShadow(this.isDark))
               .padding({ top: 5, bottom: 5, left: 10, right: 10 })
-              .backgroundColor("sys.color.comp_background_gray").borderRadius(12)
+              .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(12)
               .opacity(this.isRunning ? 0.5 : 1)
               .onClick(() => { this.executeQuick(c.cmd); })
           }, (c: QuickCmd): string => c.label)
@@ -972,16 +975,16 @@ export struct HdcDebugPage {
   historyRow() {
     if (this.cmdHistory.length > 0) {
       Row({ space: 6 }) {
-        Text("最近:").fontSize(10).fontColor("sys.color.font_secondary")
+        Text("最近:").fontSize(10).fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
         Scroll() {
           Row({ space: 6 }) {
             ForEach(this.cmdHistory.slice(0, 8), (c: string, i: number) => {
-              Text(c).fontSize(10).fontColor("sys.color.font_secondary").fontFamily("monospace")
+              Text(c).fontSize(10).fontColor($r('sys.color.font_secondary')).fontFamily("monospace")
                 .textShadow(ImmersiveStyles.textShadow(this.isDark))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                 .padding({ top: 4, bottom: 4, left: 8, right: 8 })
-                .backgroundColor("sys.color.comp_background_gray").borderRadius(10)
+                .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(10)
                 .opacity(this.isRunning ? 0.5 : 1)
                 .onClick(() => { this.executeQuick(c); })
             }, (c: string, i: number): string => i.toString())
@@ -1004,8 +1007,8 @@ export struct HdcDebugPage {
         }
       })
       .fontSize(14).fontFamily("monospace").layoutWeight(1).height(40)
-      .backgroundColor("sys.color.background_primary").borderRadius(8)
-      .border({ width: 1, color: "sys.color.comp_background_emphasize" })
+      .backgroundColor($r('sys.color.background_primary')).borderRadius(8)
+      .border({ width: 1, color: $r('sys.color.comp_background_emphasize') })
       .padding({ left: 10, right: 10 })
   }
 
@@ -1013,12 +1016,12 @@ export struct HdcDebugPage {
   historyStepBtn(symbol: string, action: () => void, hint: string) {
     Column() {
       Text(symbol).fontSize(16).fontWeight(FontWeight.Bold)
-        .fontColor(this.cmdHistory.length > 0 ? "sys.color.font_primary" : "sys.color.font_secondary")
+        .fontColor(this.cmdHistory.length > 0 ? $r('sys.color.font_primary') : $r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
     }
     .width(36).height(40)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor("sys.color.comp_background_gray")
+    .backgroundColor($r('sys.color.comp_background_gray'))
     .borderRadius(8)
     .enabled(this.cmdHistory.length > 0)
     .onClick(action)
@@ -1069,13 +1072,19 @@ export struct HdcDebugPage {
     Stack() {
       WallpaperHost() {
         Column() {
-          this.headerRow()
+          if (!this.scrollHeader.hidden) {
+            Column() {
+              this.headerRow()
+            }
+            .width('100%')
+            .transition(ScrollHeader.transition())
+          }
           this.statusLine()
 
           Column() { this.terminalColumns() }
-            .layoutWeight(1).width("100%").padding({ left: 12, right: 12 })
-            .backgroundColor("sys.color.background_primary").borderRadius(12)
-            .border({ width: 1, color: "sys.color.comp_background_emphasize" })
+            .layoutWeight(1).width("100%")
+            .backgroundColor($r('sys.color.background_primary')).borderRadius(ImmersiveStyles.cardRadius())
+            .border({ width: 1, color: $r('sys.color.comp_background_emphasize') })
             // 终端区双指捏合 = 缩放输出字号（手写 TouchEvent：只吃双指，单指放行给列表滚动）
             .onTouch((event: TouchEvent) => {
               this.handleTerminalTouch(event);
@@ -1087,14 +1096,14 @@ export struct HdcDebugPage {
             this.quickPanel()
             this.historyRow()
             this.inputArea()
-          }.width("100%").padding({ left: 12, right: 12, bottom: 12 })
+          }.width("100%").padding({ bottom: ToolLayout.gap })
         }
         .width("100%").height("100%")
         .backgroundColor(Color.Transparent)
         // 顶部状态栏由 Index 根级 HMNavigation 容器统一避让（见 Index.ets），
         // 这里若再加一次会整页下移一个状态栏高度；底部则需自行避让系统手势条，
         // 否则底部输入区会被手势条压住
-        .padding({ bottom: this.safeBottom })
+        .padding(ToolLayout.fixedArea(this.safeBottom))
         // 已抓取日志管理面板
         .bindSheet(this.showLogManager, this.logManagerSheet(), {
           height: 520,
