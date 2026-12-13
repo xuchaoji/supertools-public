@@ -10,7 +10,7 @@
 |---|---|
 | 项目名 | supertools-public |
 | 应用 ID | `com.xuchaoji.hmos.supertools` |
-| 版本 | 3.0.2 (versionCode: 3000002) |
+| 版本 | 3.0.5 (versionCode: 3000005)，2026-12-13 核对至 `494535f` |
 | 平台 | HarmonyOS 5.0+（targetSdkVersion 26.0.0，兼容 5.0.5） |
 | SDK 版本 | 编译/目标 API 26.0.0(26)；compatibleSdkVersion 5.0.5(17) |
 | 目标设备 | phone, tablet, 2in1 |
@@ -21,8 +21,8 @@
 
 **主要功能模块：**
 - 设备高负载模拟器 / 压测工具 (CPU 多 Worker 线程斐波那契计算 + StressWorker 百分比强度控制)
-- **Markdown 笔记**（`notes_hsp` HSP：本地文件存储 + `@luvi/lv-markdown-in` 原生渲染，见 §16）
-- 屏幕录制 (H.264/H.265 编码，可选麦克风，后台保活，自动保存到图库)
+- **Markdown 笔记**（`notes_hsp` HSP：编辑与预览、全文检索、标签与置顶、回收站、导入导出及备份恢复，见 §16）
+- 屏幕录制（H.264/H.265 编码，可选麦克风，后台保活；支持截取 GIF 和实况图保存到图库，见 §17）
 - 悬浮时钟 (`capabilities/floatingclock/`，毫秒级实时显示)
 - 悬浮压测小窗 (`capabilities/floatingstress/`，CPU/MEM 实时圆环监控 + 强度滑动调节)
 - 本地 Web 服务 (TCP Socket HTTP Server，目录列表、文件/文件夹拖拽上传、MIME 类型识别、频控限速)
@@ -43,6 +43,7 @@
 | 工具库 | `@pura/harmony-utils` (AppUtil, PreferencesUtil, ToastUtil, DialogUtil, DateUtil, FileUtil) |
 | 文件/图片选择 | `@pura/picker_utils` (PhotoHelper) |
 | 路由转场 | `@hadss/hmrouter-transitions` |
+| 广告 SDK | `@hw-ads/ads`（根 `oh-package.json5` 固定为 `8.4.91-313`） |
 | Markdown 渲染 | `@luvi/lv-markdown-in`（3.4.6，MIT；仅在 `notes_hsp` 中依赖） |
 | 测试 (声明但无测试) | `@ohos/hypium` (1.0.21), `@ohos/hamock` (1.0.0) |
 | 运行时 | HarmonyOS only, 严格模式 |
@@ -164,7 +165,7 @@ supertools-public/
 | `pages/GameDemoPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 模拟游戏（原生 GL 三消 + 游戏广告测试宿主，见 §6.16） |
 | `pages/MarkdownNotesPage.ets` | `@ComponentV2` + `@HMRouter` | 路由装饰器 | Markdown 笔记宿主壳（功能在 `notes_hsp`，见 §16） |
 | `pages/CalcPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | CPU 压测工具页 |
-| `pages/ScreenRecordPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 屏幕录制页 |
+| `pages/ScreenRecordPage.ets` | `@ComponentV2` + `@HMRouter` | 路由装饰器 | 屏幕录制与剪辑导出（§17） |
 | `pages/LocalWebPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 本地 Web 服务管理 |
 | `pages/StringConverter.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 字符串编解码 |
 | `pages/DeviceInfoPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 设备信息监控 |
@@ -444,25 +445,23 @@ hdc shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元素 bounds 是�
 
 > 上表中 `GlassCard` / `GlassButton` / `PageHeader` / `ImmersiveStyles` 的玻璃层都属于**内容区兜底**，不是系统材质；新页面不得把它们描述为“沉浸式系统材质”，也不得再复制其自绘渐变/rim/点光源配方。  
 
-标准骨架（以 `pages/StringConverter.ets` 为参考实现）：
+**普通滚动工具页（3.0.4 起）**：参考 `pages/StringConverter.ets`。`components/ToolScroll.ets` 内置 `PageHeader`，标题与滚动区是兄弟节点，内容里不要再放标题或重复加底部安全区。间距复用 `utils/ToolLayout.ets`。
+
+自带列表或滚动容器的页面可独立持有 `@Local header: ScrollHeader = new ScrollHeader()`。在 `onDidScroll` 中调用 `header.update(this.getUIContext(), dy, state, yOffset)`，到顶时调用 `header.reset(this.getUIContext())`。`utils/ScrollHeader.ets` 只累计 `ScrollState.Scroll` 的位移：向后浏览累计 10 vp 隐藏，反向累计 10 vp 即显示，无需滚回首行。
 
 ```typescript
 build() {
   WallpaperHost() {
-    Scroll() {
-      Column({ space: 12 }) {
-        PageHeader({ title: '页面标题', subtitle: '一句话说明' })
+    ToolScroll({ title: '页面标题', subtitle: '一句话说明', safeBottom: this.safeBottom, maxWidth: 800 }) {
+      Column({ space: ToolLayout.gap }) {
         GlassCard() {
-          Column({ space: 10 }) { /* ... */ }.width('100%').padding(12)
+          Column({ space: ToolLayout.controlGap }) { /* ... */ }.width('100%').padding(ToolLayout.card)
         }
       }
       .width('100%').alignItems(HorizontalAlign.Start)
       .constraintSize({ maxWidth: 800 })
-      .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+      .padding(ToolLayout.scrollArea(0))
     }
-    .width('100%').height('100%')
-    .align(Alignment.Top)
-    .padding({ bottom: this.safeBottom })
   }
 }
 ```
@@ -1919,14 +1918,14 @@ export class SpKeys {
 
 ---
 
-## 16. Markdown 笔记 HSP（2026-11-22）
+## 16. Markdown 笔记 HSP（3.0.5）
 
-> 完整设计与验证记录：`docs/superpowers/specs/2026-11-22-markdown-notes-hsp.md`
+> [初版设计](superpowers/specs/2026-11-22-markdown-notes-hsp.md) · [M1–M3 计划](superpowers/specs/2026-12-13-markdown-notes-roadmap.md) · [开发版验证记录](superpowers/specs/2026-12-13-markdown-notes-verification.md)
 
 ### 16.1 模块与边界
 
 - `notes_hsp` 是 `type: "shared"` 的 HSP，导出 `NotesFeature`（完整功能组件）与 `NotesSdk`（门面）。
-- 宿主 `pages/MarkdownNotesPage.ets` 只做：HMRouter 注册、`WallpaperHost`、传 `SafeArea.bottom()`、`HMRouterMgr.pop()`。
+- 宿主 `pages/MarkdownNotesPage.ets` 负责 HMRouter 路由、壁纸、安全区、光感和 `ScrollHeader`；向编辑器转发 `onBackPressed`、`onHidden`，销毁时移除观察者。系统返回应先交给编辑器处理，避免直接弹出整个笔记页。
 - 没有做“HSP 页面跳转”：HMRouter 跨 HSP 路由有版本/路由表风险；组件导出方案更稳，功能 UI 仍全在 HSP。
 - HAP 首页入口：`HomePage` 的「Markdown」工具卡；`PageNames.MARKDOWN_NOTES_PAGE = 'markdownNotesPage'`。
 
@@ -1934,13 +1933,16 @@ export class SpKeys {
 
 ```
 <filesDir>/markdown_notes/
-  index.json      // NoteMeta[]：id/title/createdAt/updatedAt/chars/snippet
-  <id>.md         // 原始 Markdown
-  .seeded         // 首次示例已写标记，避免删空后反复 seed
+  index.json         // 活动笔记的列表索引
+  <id>.md            // 原始 Markdown
+  <id>.meta.json     // 标题模式、标签、置顶等元数据副本
+  <id>.trash         // 回收站正文
+  <id>.trash.json    // 回收站元数据，含 deletedAt
+  .seeded            // 首次示例已写标记，避免删空后反复 seed
 ```
 
-- 一篇一文件；index 只存元数据；保存时先写 `.tmp`，再 `unlink + rename`。
-- `index.json` 损坏时扫描 `.md` 重建。
+- `data/NotesRepository.ets` 初始化时先调用 `NotesTransaction.recover()`，再扫描 `.md` 和 `.trash`。活动索引缺项时优先读取同 ID 的元数据副本，缺失时从正文和文件时间重建。仅复制 `.md` 会丢失标签等信息。
+- 保存、移入回收站、还原和批量导入走 `data/NotesTransaction.ets`。临时文件写入时检查 UTF-8 字节数并执行 `fsyncSync`；不要绕过事务单独修改索引。
 - 自动保存：编辑停止 1.2s；保存按钮/返回列表/组件销毁时也会 flush。
 - 首次启动 seed 一篇欢迎笔记，覆盖标题/列表/任务/引用/代码块/表格/LaTeX，作为渲染自检。
 
@@ -1963,11 +1965,22 @@ export class SpKeys {
 - `tools/verify_build.ps1` 也已补 HSP 构建与联合安装；真机冒烟前会断言 `notes_hsp/build/dev/.../notes_hsp-default-signed.hsp` 存在。
 - 构建 HAP 本身不会自动产出 HSP；单独构建某个 product 时，记得先跑 `notes_hsp` 的 `assembleHsp`，否则安装会缺包。
 
-### 16.5 已知限制
+### 16.5 编辑、检索与文件交换
 
-- 没有导入/导出、图片插入、标签/置顶、加密、云同步。
-- 大文本/大量笔记未做性能压测；HSP 体积优化（ABI/Mermaid/轻量 SDK）未做。
-- 深色模式已验收（含光感关闭）；平板/2in1 布局未逐项验收。
+- **编辑**：`ui/MarkdownEditor.ets` 同步输入法正文和选区，`model/MarkdownEditing.ets` 处理快捷格式命令。输入法组词、预览或恢复选区期间忽略选区回调，防止连续插入时使用旧光标。回归时覆盖连续插入、撤销重做、文内查找和标题大纲。
+- **预览**：超过 16000 个 UTF-16 码元时由 `model/PreviewPages.ets` 按块分页，超大单块显示原文。预览滚动通过 `onPreviewScroll` 回传位移、状态和当前位置；翻页回顶并复位标题栏。分页不改变导出正文。
+- **列表**：支持按修改时间、创建时间或标题排序。`data/SearchService.ets` 检索元数据和正文（含代码），可叠加标签和置顶筛选。移入回收站后 5 秒内可撤销，超时仍可还原；彻底删除另需确认。
+
+文件入口见 `api/NoteTransferService.ets`，校验逻辑见 `model/TransferCore.ets`：
+
+| 操作 | 格式与约束 |
+|---|---|
+| 单篇导出 | 编辑器菜单导出 Markdown 原文，不包含管理元数据 |
+| 批量导入 | UTF-8 `.md` / `.txt`；最多 100 个文件，单个 ≤4 MiB、整批 ≤32 MiB；任一文件不合格即停止整批 |
+| 整库备份 | **明文 JSON**，包含回收站、标题模式、标签、置顶和时间；最多 10000 篇、32 MiB。SHA-256 只检查损坏，不加密也不认证来源 |
+| 恢复 | 校验后预览冲突，确认后以新 ID 合并，不覆盖已有笔记 |
+
+Node 24 回归：`node --test notes_hsp/tests/*.test.mjs`。千篇检索基准在主机运行；真机千篇列表、100 KB 长文首屏、跨设备整库恢复及大批量同步事务耗时仍待验证。
 
 ### 16.6 沉浸光感与深色模式（2026-11-22 修复）
 
@@ -1981,3 +1994,14 @@ export class SpKeys {
 - `NotesTheme` 只剩兜底浓度/模糊档位/圆角/文字色；全局光感档位仍由 HAP 的 `LightSense.getLevel()` 传给 `NotesFeature`。
 - Markdown 深色适配要同时改：代码块主题、LaTeX 颜色、引用文字/边框、表格背景/表头/隔行/边框、行内代码背景；只改 `setTextColor` 不够。
 - V2 嵌套 `@Builder` 不建立 `@Local` 响应式依赖：`编辑/预览` 分段控件已拆成独立 `EditorToolbar` 组件，避免“内容切到预览、高亮还在编辑”。
+
+---
+
+## 17. 录屏剪辑与导出（3.0.3 起）
+
+- `pages/ScreenRecordPage.ets` 从录屏列表打开 `widgets/RecordClipEditor.ets`。起止时间单位为毫秒，默认选前 3 秒（短片取实际时长），选段上限由 `utils/RecordGifPlan.ets` 的 `MAX_CLIP_MS` 控制，当前为 9000 ms。
+- **GIF**：`gifExportArgs` 生成编码参数，支持长边 540/720/1080/1440 px 或原尺寸、10/15/20/25/30 FPS、64/128/256 色。默认长边上限 1080 px、20 FPS、256 色。
+- **实况图**：`utils/RecordExport.ets` 先截取并转码视频，再从成片提取首帧 JPEG。保存时在同一个 `MOVING_PHOTO` 请求中添加图片和视频资源。
+- **生成与保存分开**：`render()` 在缓存目录生成预览文件；用户点击剪辑面板的「保存至图库」后，`save()` 等待 `applyChanges()` 完成。`dispose()` 清理临时图片和视频。预览成功不代表已写入图库。
+
+主机回归：将 `FFMPEG` 指向 ffmpeg 可执行文件，用 Node 24 执行 `node --test tools/record-gif.test.mjs`。设备端按[录屏导出真机验收](record-export-device-tests.md)复核非零起点、默认参数和实况图保存；图库内长按回放需单独验证。
