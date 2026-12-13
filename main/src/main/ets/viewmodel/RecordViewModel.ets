@@ -1,3 +1,4 @@
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { RecordModel } from "../model/RecordModel";
 import { PersistenceV2, Type } from "@ohos.arkui.StateManagement";
 import { media } from "@kit.MediaKit";
@@ -26,6 +27,18 @@ export class RecordViewModel {
       RecordViewModel.instance = new RecordViewModel();
     }
     return RecordViewModel.instance;
+  }
+
+  @Trace transitioning: boolean = false;
+
+  async removeRecord(uri: string): Promise<void> {
+    const path = uri.replace('file://', '');
+    if (await fs.access(path)) await fs.unlink(path);
+    const index = this.recordings.findIndex(item => item.filePath === uri);
+    if (index >= 0) {
+      this.recordings.splice(index, 1);
+      PersistenceV2.save(RecordingCache);
+    }
   }
 
   // 手动点击按钮停止

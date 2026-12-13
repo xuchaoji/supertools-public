@@ -6,6 +6,7 @@
   "author": "",
   "license": "",
   "dependencies": {
+    "@prq/ffmpeg-tools": "2.2.7",
     "libhdc_z.so": "file:./src/main/cpp/types/libhdc_z",
     "notes_hsp": "file:../notes_hsp"
   }
