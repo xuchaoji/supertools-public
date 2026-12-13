@@ -7,16 +7,28 @@
 export class Note {
   id: string = '';
   title: string = '';
+  /** 读取时标明标题来源；保存时用空标题请求自动推导。旧数据默认保留手动标题。 */
+  autoTitle: boolean = false;
   content: string = '';
   createdAt: number = 0;
   updatedAt: number = 0;
+  /** 管理状态独立于内容修改时间；0 表示未置顶 / 未删除。 */
+  pinnedAt: number = 0;
+  tags: string[] = [];
+  deletedAt: number = 0;
 }
 
 export class NoteMeta {
   id: string = '';
   title: string = '';
+  /** 读取时标明标题来源；保存时用空标题请求自动推导。旧数据默认保留手动标题。 */
+  autoTitle: boolean = false;
   createdAt: number = 0;
   updatedAt: number = 0;
+  /** 管理状态独立于内容修改时间；0 表示未置顶 / 未删除。 */
+  pinnedAt: number = 0;
+  tags: string[] = [];
+  deletedAt: number = 0;
   chars: number = 0;
   snippet: string = '';
 }

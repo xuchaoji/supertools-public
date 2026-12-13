@@ -1,5 +1,6 @@
 import { Markdown, MarkdownController } from '@luvi/lv-markdown-in';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { PreviewPage, previewPages } from '../model/PreviewPages';
 
 /**
  * Markdown 预览。
@@ -14,8 +15,38 @@ export struct NotesMarkdownPreview {
   @Param isDark: boolean = false;
   private controller: MarkdownController = new MarkdownController();
 
+  @Event onPageChange: () => void = () => {};
+  @Local pages: PreviewPage[] = [new PreviewPage(0, 0, 16000)];
+  @Local page: number = 0;
+
   aboutToAppear(): void {
+    this.paginate();
     this.applyStyle();
+  }
+
+  @Monitor('text')
+  paginate(): void {
+    this.page = 0;
+    this.pages = previewPages(this.text);
+  }
+
+  private portion(): string {
+    const part = this.pages[this.page];
+    return this.text.substring(part.start, part.end);
+  }
+
+  private move(delta: number): void {
+    this.page = Math.max(0, Math.min(this.pages.length - 1, this.page + delta));
+    this.onPageChange();
+  }
+
+  @Builder
+  pager() {
+    Row() {
+      Button('上一段').height(40).enabled(this.page > 0).onClick(() => this.move(-1))
+      Text(`${this.page + 1} / ${this.pages.length}`).fontSize(14)
+      Button('下一段').height(40).enabled(this.page + 1 < this.pages.length).onClick(() => this.move(1))
+    }.width('100%').justifyContent(FlexAlign.SpaceBetween).padding({ top: 6, bottom: 12 })
   }
 
   @Monitor('isDark')
@@ -76,8 +107,18 @@ export struct NotesMarkdownPreview {
 
   build() {
     Column() {
-      Markdown({ text: this.text, controller: this.controller })
-        .width('100%')
+      if (this.pages.length > 1) {
+        this.pager()
+      }
+      if (this.pages[this.page].plain) {
+        Text('此段较长，显示 Markdown 原文').fontSize(13).fontColor($r('sys.color.font_secondary'))
+        Text(this.portion()).fontSize(15).lineHeight(23).copyOption(CopyOptions.LocalDevice)
+      } else {
+        Markdown({ text: this.portion(), controller: this.controller }).width('100%')
+      }
+      if (this.pages.length > 1) {
+        this.pager()
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)

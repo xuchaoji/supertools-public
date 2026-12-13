@@ -1,76 +1,42 @@
 import { NotesTheme } from './NotesTheme';
 
-/**
- * 编辑器工具栏（编辑/预览切换、字数、删除）。
- *
- * 独立成 @ComponentV2 而不是 NotesFeature 内部的嵌套 @Builder：
- * V2 的嵌套 @Builder 不会建立父组件 @Local -> 子树的响应式依赖，
- * 曾出现“内容已经是预览、但高亮还停在编辑”的假状态。
- */
+/** 顶部只保留模式切换，文件操作收在菜单中。 */
 @ComponentV2
 export struct EditorToolbar {
   @Param showPreview: boolean = false;
   @Param isDark: boolean = false;
   @Param lightSense: number = NotesTheme.LEVEL_EXQUISITE;
-  @Param charCount: number = 0;
-  @Event onTogglePreview: (preview: boolean) => void = (_preview: boolean) => {};
+  @Event onTogglePreview: (preview: boolean) => void = () => {};
+  @Event onSave: () => void = () => {};
+  @Event onExport: () => void = () => {};
   @Event onDelete: () => void = () => {};
+  @Event onPanel: (panel: string) => void = () => {};
+
+  @Builder
+  actions() {
+    Menu() {
+      MenuItem({ content: '文内查找' }).onClick(() => this.onPanel('find'))
+      MenuItem({ content: '标题大纲' }).onClick(() => this.onPanel('outline'))
+      MenuItem({ content: '立即保存' }).onClick(() => this.onSave())
+      MenuItem({ content: '导出 Markdown' }).onClick(() => this.onExport())
+      MenuItemGroup() {
+        MenuItem({ content: '删除笔记' }).contentFontColor(NotesTheme.DANGER).onClick(() => this.onDelete())
+      }
+    }
+  }
 
   build() {
-    Row({ space: 8 }) {
-      Row({ space: 2 }) {
-        Text('编辑')
-          .fontSize(13)
-          .fontWeight(!this.showPreview ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(!this.showPreview ? $r('sys.color.font_on_primary') : $r('sys.color.font_secondary'))
-          .textAlign(TextAlign.Center)
-          .height(30)
-          .padding({ left: 16, right: 16 })
-          .borderRadius(8)
-          .backgroundColor(!this.showPreview ? NotesTheme.ACCENT : Color.Transparent)
-          .onClick(() => {
-            this.onTogglePreview(false);
-          })
-
-        Text('预览')
-          .fontSize(13)
-          .fontWeight(this.showPreview ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(this.showPreview ? $r('sys.color.font_on_primary') : $r('sys.color.font_secondary'))
-          .textAlign(TextAlign.Center)
-          .height(30)
-          .padding({ left: 16, right: 16 })
-          .borderRadius(8)
-          .backgroundColor(this.showPreview ? NotesTheme.ACCENT : Color.Transparent)
-          .onClick(() => {
-            this.onTogglePreview(true);
-          })
-      }
-      .padding(3)
-      .borderRadius(10)
-      .backgroundColor(NotesTheme.chipBase(this.isDark, this.lightSense))
-      .backdropBlur(NotesTheme.inputBlur(this.lightSense))
-      .border({
-        width: 1,
-        color: NotesTheme.inputBorder(this.isDark)
-      })
-
-      Blank()
-
-      Text(`${this.charCount} 字`)
-        .fontSize(11)
-        .fontColor(NotesTheme.secondaryText(this.isDark))
-        .textShadow(NotesTheme.textShadow(this.isDark))
-
-      Text('删除')
-        .fontSize(12)
-        .fontColor(NotesTheme.DANGER)
-        .textShadow(NotesTheme.textShadow(this.isDark))
-        .padding({ left: 8, right: 4, top: 6, bottom: 6 })
-        .onClick(() => {
-          this.onDelete();
-        })
+    Row({ space: 6 }) {
+      Button(this.showPreview ? '编辑' : '预览')
+        .fontSize(15).fontWeight(FontWeight.Medium).fontColor(Color.White)
+        .height(44).padding({ left: 16, right: 16 })
+        .backgroundColor(NotesTheme.ACCENT)
+        .onClick(() => this.onTogglePreview(!this.showPreview))
+      Button('•••', { type: ButtonType.Circle })
+        .width(44).height(44).fontSize(14).fontColor($r('sys.color.font_primary'))
+        .backgroundColor(NotesTheme.cardBase(this.isDark, this.lightSense))
+        .accessibilityText('更多笔记操作')
+        .bindMenu(this.actions())
     }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
   }
 }

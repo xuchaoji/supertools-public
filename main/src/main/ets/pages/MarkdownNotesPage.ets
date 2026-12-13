@@ -1,5 +1,5 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
-import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
+import { HMRouter, HMRouterMgr, HMLifecycleState, IHMLifecycleOwner } from '@hadss/hmrouter';
 import { NotesFeature } from 'notes_hsp';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperHost } from '../components/WallpaperHost';
@@ -20,7 +20,22 @@ export struct MarkdownNotesPage {
   /** 宿主全局光感档位：HSP 不能 import HAP 的 LightSense，由壳显式传入。 */
   @Local lightSense: number = LightSense.LEVEL_EXQUISITE;
 
+  private owner: IHMLifecycleOwner | null = null;
+  private editorBack: () => boolean = () => false;
+  private editorHide: () => void = () => {};
+  private backObserver: () => boolean = () => this.editorBack();
+  private hideObserver: () => void = () => this.editorHide();
+
+  aboutToDisappear(): void {
+    this.owner?.removeObserver(HMLifecycleState.onBackPressed, this.backObserver);
+    this.owner?.removeObserver(HMLifecycleState.onHidden, this.hideObserver);
+    this.owner = null;
+  }
+
   aboutToAppear(): void {
+    this.owner = HMRouterMgr.getCurrentLifecycleOwner(this);
+    this.owner?.addObserver(HMLifecycleState.onBackPressed, this.backObserver);
+    this.owner?.addObserver(HMLifecycleState.onHidden, this.hideObserver);
     this.safeBottom = SafeArea.bottom();
     this.lightSense = LightSense.getLevel();
   }
@@ -29,6 +44,10 @@ export struct MarkdownNotesPage {
     WallpaperHost() {
       NotesFeature({
         safeBottom: this.safeBottom,
+        bindNavigation: (back: () => boolean, hide: () => void): void => {
+          this.editorBack = back;
+          this.editorHide = hide;
+        },
         lightSense: this.lightSense,
         headerHidden: this.scrollHeader.hidden,
         onListScroll: (dy: number, state: ScrollState, position: number) => {
