@@ -50,7 +50,7 @@ export struct H5Page {
   @Local webTitle: string = '';
   /** 沉浸光感：跟随系统深/浅色模式 */
   @Local isDark: boolean = false;
-  /** 扫码解析开关（与 AppLinkingTool 同一 SpKey，设置页彩蛋开启后显示按钮） */
+  /** 扫码解析开关（与 AppLinkingTool 同一 SpKey，隐藏入口组合开启后显示按钮） */
   @Local isScanVisible: boolean = false;
   /** 是否正在扫码（全屏扫码浮层） */
   @Local isScanning: boolean = false;

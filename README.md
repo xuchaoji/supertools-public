@@ -16,39 +16,46 @@ target选择dev，登录账号签名并申请ACL权限，可以使用部分依�
 >
 > DevEco Studio 的 Run 会自动带上依赖模块，不需要手动处理。
 
-## 首次拉取与构建说明
+## 首次拉取、打包与签名
 
-代码库已预置标准的 `build-profile.json5` 工程架构配置，**clone 下来即可被 DevEco Studio 直接识别为鸿蒙工程**。仓库里的 `build-profile.json5` 是**无签名版本**（`signingConfigs: []`），但 `modules` 已包含 `main` 与 `notes_hsp`，所以其他机器拉取后不会出现“不认识 notes_hsp 模块”的编译错误。
+三个产品对应三种场景，签名来源不同：
 
-签名仍然只配置在本机。首次拉取后建议执行一次保护命令（或运行初始化脚本）：
+| 场景 | 命令 | 产品 / 包名 | 签名来源 | 产物 |
+|---|---|---|---|---|
+| 日常开发（含悬浮工具） | `build-dev.bat <设备target>` | `dev` / `com.xuchaoji.hmos.supertools.dev` | DevEco 自动签名（`~/.ohos/config/dev_*`） | `main/build/dev/outputs/dev/main-dev-signed.hap` |
+| AG 版本地验证 | `build-ag-debug.bat <设备target>` | `default` / `com.xuchaoji.hmos.supertools` | DevEco 自动签名（`~/.ohos/config/default_*`） | `main/build/default/outputs/product/main-product-signed.hap` |
+| 上架打包 | `build-ag-release.bat` | `release` / `com.xuchaoji.hmos.supertools` | 工程内 `sign/` 正式发布材料 | `build/outputs/release/supertools-public-release-signed.app` |
 
-```bash
-# 方式一：直接使用 Git 忽略本地对 build-profile.json5 的修改（推荐）
-git update-index --skip-worktree build-profile.json5
+- **调试签名**（`dev` / `default`）由 DevEco 登录华为账号后生成，绑定当前设备 UDID 与 ACL，材料在本机 `~/.ohos/config/`；换设备、换电脑或改权限后要重新自动签名。
+- **发布签名**（`release`）使用 `sign/supertools.p12`、`sign/supertools.cer`、`sign/supertoolsRelease.p7b`，不绑设备、不依赖账号登录。
+- 三个 product 必须各自绑定同名 `signingConfig`（本机 `build-profile.json5` 已配好）。**不要对 `release` 配置勾选 DevEco 自动签名**，否则会覆盖 `sign/` 里的正式发布材料，并可能把当前选中的产品（例如 Dev）的包名写进 `release` 配置。
+- 改版本号：编辑 `AppScope/app.json5` 的 `versionName` 与 `versionCode`（当前规则 3.0.5 → 3000005）。
 
-# 方式二：使用跨平台辅助脚本（自动设置保护 / 迁移备份）
-node tools/setup_signing.js
-# 或 Windows PowerShell:
-pwsh -File tools/setup_signing.ps1
-```
+### 调试签名：首次配置或换设备后
 
-> **签名说明**：
-> - 在 DevEco Studio 打开工程后，进入 **File → Project Structure → Signing Configs** 勾选自动签名即可完成本机调试签名配置。
-> - 配合 `git skip-worktree`，本地签名修改永远不会污染代码库。如需迁移换机，可使用 `node tools/setup_signing.js --from <备份路径>`。
-> - 如果旧机器上已经有 `skip-worktree` 的旧版 `build-profile.json5`，拉取本版后需要先执行：
->   ```bash
->   git update-index --no-skip-worktree build-profile.json5
->   git checkout -- build-profile.json5
->   ```
->   再重新配置本机签名；否则旧文件仍不会包含 `notes_hsp` 模块注册。
+1. 用 DevEco Studio 打开工程并登录华为账号，连接要调试的设备；
+2. 打开 **File → Project Structure → Signing Configs**；
+3. 选中对应 product 的配置（`dev` 或 `default`），勾选 **Automatically generate signature**，按提示完成，点击应用；
+4. 之后在 DevEco 里直接选对应 target 运行，或执行上面的 `.bat` 脚本，即可产出并安装签名 HAP。
 
-构建脚本依赖 `DEVECO_HOME`（首次执行一次 `setx DEVECO_HOME "C:\Program Files\Huawei\DevEco Studio"`）：
+> 如果 product 没有绑定 `signingConfig`，hvigor 只产出 `-unsigned.hap`（日志 `No signingConfig found for product dev`）；此时在 DevEco 勾自动签名可能误改其他已有配置（例如把 `release` 覆盖成 `.dev` 的 debug 描述文件）。先确认 `products[].signingConfig` 已绑定同名配置。
 
-```bash
-build-dev.bat 192.168.3.144:12345   # dev 包（含悬浮工具）+ notes_hsp → 构建并安装
-build-ag-debug.bat 192.168.3.144:12345  # AG 版本地验证
-build-ag-release.bat               # 提审打包 .app（HSP 会一起进包）
-```
+### 首次拉取 / 换电脑
+
+1. clone 后执行 `node tools/setup_signing.js`（或 `git update-index --skip-worktree build-profile.json5`），让带本机签名口令的 `build-profile.json5` 不被 Git 跟踪；
+2. DevEco 登录账号，对 `dev`、`default` 配置各完成一次自动签名；
+3. 发布签名：把 `sign/` 三件套复制到工程 `sign/`（该目录已 gitignore），在 DevEco 的 Signing Configs 中为 `release` 配置填写 keystore/key 口令（DevEco 会生成本机可解密的加密串）；`build-profile.json5` 里现在的加密口令**不能跨电脑直接复用**；
+4. 仓库里的 `build-profile.json5` 保持无签名骨架（`signingConfigs: []`），不要提交本机签名配置。
+
+> 本机误改后可从备份恢复：`node tools/setup_signing.js --from <备份路径>`。
+> 如果旧工作区曾对 `build-profile.json5` 设置过 skip-worktree，拉取新版前先执行
+> `git update-index --no-skip-worktree build-profile.json5 && git checkout -- build-profile.json5`，
+> 避免旧文件缺少 `notes_hsp` 模块注册，再按上面步骤重新配置本机签名。
+
+### 构建脚本与环境
+
+`build-ag-release.bat` 会优先使用有效的 `DEVECO_HOME`，否则从 `DEVECO_SDK_HOME`、`PATH`、`%ProgramFiles%\Huawei\DevEco Studio`、`%ProgramFiles%\Huawei\DS-*` 自动查找 DevEco Studio。
+`build-dev.bat` / `build-ag-debug.bat` 仍需要先设置 `DEVECO_HOME`（例如 `setx DEVECO_HOME "C:\Program Files\Huawei\DevEco Studio"` 后新开终端），或者直接在 DevEco 里选 target 运行。
 
 改完代码建议跑一次自检（dev / default / release 三条构建链 + 发布卫生 + 可选真机冒烟）：
 

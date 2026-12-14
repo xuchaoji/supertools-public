@@ -37,6 +37,19 @@ const TOOLS_TAB_INDEX = 0;
 const SETTING_TAB_INDEX = 1;
 
 /**
+ * 隐藏开发者入口的解锁组合：设置 ×3 → 工具箱 ×2 → 设置 ×3。
+ * 需在 HIDDEN_ENTRY_COMBO_WINDOW_MS 内按顺序点完；中途点错会重置进度。
+ * 当前已显示时，再次完成同一组合会把隐藏入口重新隐藏（可逆）。
+ */
+const HIDDEN_ENTRY_COMBO: number[] = [
+  SETTING_TAB_INDEX, SETTING_TAB_INDEX, SETTING_TAB_INDEX,
+  TOOLS_TAB_INDEX, TOOLS_TAB_INDEX,
+  SETTING_TAB_INDEX, SETTING_TAB_INDEX, SETTING_TAB_INDEX
+];
+/** 组合点击总时间窗（ms） */
+const HIDDEN_ENTRY_COMBO_WINDOW_MS: number = 8000;
+
+/**
  * 底部悬浮 Tab 栏尺寸（vp）。
  * 设计目标：始终保持「单手可及」的短宽度，不随握持姿态变宽变窄；
  * 单手握持时整体平移到握持侧，双手/未知握持时居中。
@@ -65,13 +78,14 @@ interface CropCanvasSize {
 @ComponentV2
 export struct HomePage {
   @Local currentIndex: number = 0;
-  @Local settingsClickCount: number = 0;
   @Local isHdcVisible: boolean = false;
-  /** AdsKit 广告测试入口：设置页连点彩蛋解锁后持久显示 */
+  /** H5 页面打开入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
+  @Local isH5Visible: boolean = false;
+  /** AdsKit 广告测试入口：底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isAdsKitVisible: boolean = false;
-  /** Router 测试入口：默认隐藏，设置页连点彩蛋解锁后持久显示 */
+  /** Router 测试入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isRouterDemoVisible: boolean = false;
-  /** 模拟游戏入口：默认隐藏，设置页连点彩蛋解锁后持久显示 */
+  /** 模拟游戏入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isGameVisible: boolean = false;
   private adsKitPushInProgress: boolean = false;
   /** 模拟游戏页跳转中：防止快速连点把同一个页面压入多次 */
@@ -96,9 +110,9 @@ export struct HomePage {
   /** 握持姿态防抖：等姿态稳定后再移动胶囊，避免双手切换时左右跳变 */
   private gripDebounceTimer: number = -1;
   private pendingGripSide: number = 0;
-  private lastSettingsClickTime: number = 0;
-  private readonly REQUIRED_CLICKS: number = 8;
-  private readonly CLICK_WINDOW_MS: number = 5000;
+  /** 隐藏入口组合：上一次点击时间与当前进度 */
+  private lastEntryTapTime: number = 0;
+  private entryComboStep: number = 0;
   private msgNum: number = 9999;
   private tabsController: TabsController = new TabsController();
   /** 仅用于底部官方悬浮栏的 Tabs（只显示 TabBar，内容为空） */
@@ -267,26 +281,31 @@ export struct HomePage {
   private wallpaperLayerY: number = 0;
 
   aboutToAppear(): void {
-    // 开发者入口显隐策略版本 2：Router / AdsKit / Ads Hsp / 模拟游戏默认隐藏。
+    // 开发者入口显隐策略版本 3：H5 页面打开 / Router / AdsKit / Ads Hsp / 模拟游戏默认隐藏。
     // 一次性清理历史版本遗留的解锁标记，避免老用户升级后仍然看到这些入口；
-    // 清理后用户仍可通过「设置页 5 秒内连点 8 次」重新解锁，解锁状态会继续持久化。
-    if (PreferencesUtil.getNumberSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 0) < 2) {
+    // 清理后用户仍可通过底部 Tab 组合点击（设置×3 → 工具箱×2 → 设置×3）重新解锁，解锁状态会继续持久化。
+    if (PreferencesUtil.getNumberSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 0) < 3) {
+      PreferencesUtil.putSync(SpKeys.ENABLE_SCAN_PARSE, false);
+      PreferencesUtil.putSync(SpKeys.ENABLE_HDC_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_ADS_KIT_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_GAME_DEMO_VISIBLE, false);
-      PreferencesUtil.putSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 2);
+      PreferencesUtil.putSync(SpKeys.ENABLE_H5_VISIBLE, false);
+      PreferencesUtil.putSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 3);
     }
     // HDC 调试入口可见性：
     //   dev  —— 默认可见
-    //   AG   —— 默认隐藏，需「设置页连点彩蛋」写入 ENABLE_HDC_VISIBLE 后出现
+    //   AG   —— 默认隐藏，需底部 Tab 组合点击写入 ENABLE_HDC_VISIBLE 后出现
     // HDC_DEBUG_ENABLED 只作为显式总闸（默认 true），不参与 AG 的隐藏规则。
     this.isHdcVisible = TargetConstants.HDC_DEBUG_ENABLED &&
       (!TargetConstants.IS_AG_TARGET ||
         PreferencesUtil.getBooleanSync(SpKeys.ENABLE_HDC_VISIBLE, false));
+    // H5 页面打开入口：所有 target 默认隐藏，靠底部 Tab 组合点击解锁
+    this.isH5Visible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_H5_VISIBLE, false);
     this.isAdsKitVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_ADS_KIT_VISIBLE, false);
-    // Router 测试入口同样默认隐藏，需要通过设置页连点彩蛋手动解锁
+    // Router 测试入口同样默认隐藏，需要通过底部 Tab 组合点击手动解锁
     this.isRouterDemoVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, false);
-    // 模拟游戏入口：所有 target 默认隐藏，靠设置页连点彩蛋解锁
+    // 模拟游戏入口：所有 target 默认隐藏，靠底部 Tab 组合点击解锁
     this.isGameVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_GAME_DEMO_VISIBLE, false);
     // 设备信息：default / dev 两个 target 均默认可见
     this.listData.push({
@@ -803,41 +822,66 @@ export struct HomePage {
     return TAB_BAR_CONTENT_INSET;
   }
 
-  /** Tab 点击统一处理：切换 + 设置页连点彩蛋（用于手绘兜底胶囊；官方 Tabs 分支由 onChange 同步） */
+  /** Tab 点击统一处理：切换 + 隐藏入口组合点击检测（手绘兜底胶囊与官方悬浮栏共用） */
   private handleTabClick(index: number): void {
     this.currentIndex = index;
-    this.handleSettingsEasterEgg(index);
+    this.handleHiddenEntryCombo(index);
   }
 
-  /** 设置页连点彩蛋：不修改 currentIndex（供 HDS 分支的 onTabBarClick 单独调用，避免映射竞态） */
-  private handleSettingsEasterEgg(index: number): void {
-    if (index !== SETTING_TAB_INDEX) {
-      return;
+  /**
+   * 隐藏入口组合点击：8 秒内按「设置×3 → 工具箱×2 → 设置×3」顺序点击底部 Tab。
+   * 中途点错会重置进度；当前入口已显示时，再次完成同一组合会重新隐藏（可逆）。
+   */
+  private handleHiddenEntryCombo(index: number): void {
+    const now: number = Date.now();
+    if (now - this.lastEntryTapTime > HIDDEN_ENTRY_COMBO_WINDOW_MS) {
+      this.entryComboStep = 0;
     }
-    let now: number = Date.now();
-    if (now - this.lastSettingsClickTime > this.CLICK_WINDOW_MS) {
-      this.settingsClickCount = 0;
+    this.lastEntryTapTime = now;
+    if (index === HIDDEN_ENTRY_COMBO[this.entryComboStep]) {
+      this.entryComboStep++;
+    } else {
+      // 点错后，如果本次点击恰好是组合开头，则作为新一轮的第一步重新计数
+      this.entryComboStep = index === HIDDEN_ENTRY_COMBO[0] ? 1 : 0;
     }
-    this.lastSettingsClickTime = now;
-    this.settingsClickCount++;
-    if (this.settingsClickCount >= this.REQUIRED_CLICKS) {
-      PreferencesUtil.put(SpKeys.ENABLE_SCAN_PARSE, true);
-      PreferencesUtil.put(SpKeys.ENABLE_HDC_VISIBLE, true);
-      PreferencesUtil.put(SpKeys.ENABLE_ADS_KIT_VISIBLE, true);
-      PreferencesUtil.put(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, true);
-      PreferencesUtil.put(SpKeys.ENABLE_GAME_DEMO_VISIBLE, true);
-      this.isHdcVisible = true;
-      this.isAdsKitVisible = true;
-      this.isRouterDemoVisible = true;
-      this.isGameVisible = true;
-      promptAction.showToast({ message: '扫码解析 + HDC调试 + AdsKit + Router + 模拟游戏已启用', duration: 1500 });
-      this.settingsClickCount = 0;
+    if (this.entryComboStep >= HIDDEN_ENTRY_COMBO.length) {
+      this.entryComboStep = 0;
+      const visible: boolean = !this.isDevEntriesVisible();
+      this.setDevEntriesVisible(visible);
+      promptAction.showToast({
+        message: visible ? '隐藏的开发者入口已显示' : '隐藏的开发者入口已隐藏',
+        duration: 1500
+      });
     }
+  }
+
+  /** 隐藏入口当前是否处于显示状态（设置页据此渲染「开发者入口」分组，并支持一键隐藏） */
+  private isDevEntriesVisible(): boolean {
+    return this.isH5Visible || this.isAdsKitVisible || this.isRouterDemoVisible || this.isGameVisible ||
+      (TargetConstants.IS_AG_TARGET && this.isHdcVisible);
+  }
+
+  /** 统一切换所有隐藏入口的显隐并持久化，可反复开启/隐藏 */
+  private setDevEntriesVisible(visible: boolean): void {
+    PreferencesUtil.put(SpKeys.ENABLE_SCAN_PARSE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_HDC_VISIBLE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_H5_VISIBLE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_ADS_KIT_VISIBLE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_GAME_DEMO_VISIBLE, visible);
+    // dev target 的 HDC 入口默认可见，不受该开关影响；AG target 跟随开关
+    this.isHdcVisible = TargetConstants.HDC_DEBUG_ENABLED &&
+      (!TargetConstants.IS_AG_TARGET || visible);
+    this.isH5Visible = visible;
+    this.isAdsKitVisible = visible;
+    this.isRouterDemoVisible = visible;
+    this.isGameVisible = visible;
   }
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
   private visibleTools(): ToolCardItem[] {
     return this.listData.filter((item: ToolCardItem) =>
+      !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
@@ -1212,6 +1256,36 @@ export struct HomePage {
   settingPage() {
     Scroll() {
       Column({ space: '12vp' }) {
+        // 隐藏的开发者入口已解锁时才显示本分组；关闭开关可立即重新隐藏（可逆）。
+        // 放在设置页最顶部：解锁组合完成后当前就在设置页，可直接看到并再次隐藏。
+        Text('开发者入口:')
+          .margin({ left: '8vp', top: '16vp' })
+          .fontSize($r('sys.float.Body_L'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('sys.color.font_secondary'))
+          // 深色/浅色模式可读性：阴影颜色与文字相反
+          .textShadow(ImmersiveStyles.textShadow(this.isDark))
+          .visibility(this.isDevEntriesVisible() ? Visibility.Visible : Visibility.None)
+
+        SettingGroup({ vis: this.isDevEntriesVisible() }) {
+          SettingSwitchItem({
+            title: '显示隐藏的开发者入口',
+            isOn: this.isDevEntriesVisible(),
+            vis: this.isDevEntriesVisible(),
+            onChange: (isOn: boolean) => {
+              // 状态未变化（例如组合点击由外部同步 isOn）时不重复处理
+              if (isOn === this.isDevEntriesVisible()) {
+                return;
+              }
+              this.setDevEntriesVisible(isOn);
+              promptAction.showToast({
+                message: isOn ? '隐藏的开发者入口已显示' : '隐藏的开发者入口已隐藏',
+                duration: 1500
+              });
+            }
+          })
+        }
+
         Text('工具箱设置项:')
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))

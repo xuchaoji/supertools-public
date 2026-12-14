@@ -147,7 +147,7 @@ supertools-public/
 > **重要**: 通过 `@HMRouter` 注册的页面**不需要**在 `main_pages.json` 中额外注册。仅系统浮窗页面（TYPE_FLOAT window）与**系统 `router` 页面**必须在此注册。
 >
 > `pages/RouterDemoPage` / `pages/RouterDemoDetailPage` / `pages/RouterSplashPage` / `pages/RouterMainPage` 是故意保留的**系统 router 演示页**：工具箱「Router 页面跳转」入口用 `router.pushUrl` 进入，与 HMRouter 的 NavPathStack 互不影响，用于演示两套路由栈共存。其中「模拟应用打开」会进入开屏页，实际请求 `@hw-ads/ads` 开屏广告（按 `SPLASH_AD_IDS` 顺序尝试 6 个候选广告位），收到 `onAdClose` 回调后 `router.replaceUrl` 到模拟主页（开屏页不留在栈内）；全部广告位都没有填充时用 5 秒默认开屏兜底。
-> **开发者入口默认隐藏**：`Router 页面跳转`、`AdsKit广告测试`、`Ads Hsp广告`、`模拟游戏`四个入口默认不展示；需要「设置页连点彩蛋」（5 秒内在设置 tab 连点 8 次）才会出现。彩蛋解锁状态会持久化，但 `DEV_ENTRY_VISIBILITY_VERSION` 首次升级到 2 时会一次性清理旧版本遗留的解锁标记。
+> **开发者入口默认隐藏**：`H5 页面打开`、`Router 页面跳转`、`AdsKit广告测试`、`Ads Hsp广告`、`模拟游戏`五个入口默认不展示；需要 8 秒内按「设置×3 → 工具箱×2 → 设置×3」顺序点击底部 Tab 才会出现。解锁状态会持久化；解锁后设置页顶部出现「开发者入口」分组，可用「显示隐藏的开发者入口」开关立即重新隐藏，再次完成同一组合也可隐藏/显示。`DEV_ENTRY_VISIBILITY_VERSION` 首次升级到 3 时会一次性清理旧版本遗留的解锁标记（含 `ENABLE_H5_VISIBLE`）。
 
 **页面清单 (完整)：**
 
@@ -1088,9 +1088,10 @@ native 的 `cmd()` **不可重入**——它重定向进程级 stdout/stderr（`
 **target 门控与懒启动**：
 
 - 入口可见性**沿用原有规则**（`HomePage.aboutToAppear`）：
-  - `dev` / `default` 目标：默认可见；
-  - AG 上架版（`IS_AG_TARGET = true`）：**默认隐藏**，需要「设置页连点彩蛋」
-    （`handleSettingsEasterEgg`，5 秒内在设置 tab 连点 8 次）写入 `ENABLE_HDC_VISIBLE` 后才出现。
+  - `dev` 目标（`IS_AG_TARGET = false`）：默认可见；
+  - `default` / `release`（AG 上架版，`IS_AG_TARGET = true`）：**默认隐藏**，需要底部 Tab 组合点击
+    （`handleHiddenEntryCombo`，8 秒内依次「设置×3 → 工具箱×2 → 设置×3」）写入 `ENABLE_HDC_VISIBLE` 后才出现；
+    解锁后可在设置页「开发者入口」分组用开关重新隐藏（可逆），再次完成组合也可切换显隐。
     > AG 包**保留**该能力，不要用常量把它硬关掉。
 - `TargetConstants.HDC_DEBUG_ENABLED` 是**显式总闸**（三个 target 均为 `true`）；
   只有确实要在某个 target 上彻底移除该能力时才改成 `false`。
@@ -1216,7 +1217,8 @@ Surface，HUD、按钮、弹窗、调试面板都不能是 ArkUI 控件。
    另配 8s 兜底定时器防广告不回调。
 
 **入口可见性**：所有 target 默认隐藏（dev 也不再默认展示），与 AdsKit/Router 一样
-靠「设置页 5 秒内连点 8 次」解锁（`SpKeys.ENABLE_GAME_DEMO_VISIBLE`）；升级到显隐策略版本 2 时会一次性清掉历史解锁标记。
+靠底部 Tab 组合点击解锁（8 秒内依次「设置×3 → 工具箱×2 → 设置×3」，写入 `SpKeys.ENABLE_GAME_DEMO_VISIBLE`）；
+解锁后可在设置页「开发者入口」分组用开关重新隐藏，再次完成同一组合也会切换显隐。升级到显隐策略版本 3 时会一次性清掉历史解锁标记。
 
 **状态栏与图标**：游戏页进入时用 `setWindowSystemBarProperties({ statusBarColor: '#07090F',
 statusBarContentColor: '#FFFFFF' })` 把状态栏切成深色 + 白图标，退出时恢复；入口图标放在
@@ -1252,6 +1254,14 @@ statusBarContentColor: '#FFFFFF' })` 把状态栏切成深色 + 白图标，退�
 > Project Structure → Signing Configs 点 **Fix** 自动重生成，无需手改密码。
 > 发布签名只在「打上架包」时用，平时不要碰。旧文件 `build-profile-pad-release.json5` 已废弃，
 > 其内容已并入本文件 `release` 签名/产品。
+
+> **坑：product 必须显式绑定 `signingConfig`，自动签名才会生效。**
+> `products[].signingConfig` 为空时，hvigor 不会给该产品签名（只产出 `-unsigned.hap`，日志报
+> `No signingConfig found for product dev`）。此时在 DevEco 里勾选自动签名，可能只会作用于文件中
+> 已存在的那个 signingConfig（并可能用当前选中的产品包名生成 debug 描述文件覆盖它，例如选 `dev`
+> 却改写了名为 `release` 的配置）。因此 `default` / `dev` / `release` 三个 product 都要有同名
+> signingConfig 条目并绑定；换设备后对**对应 product 绑定的调试配置**重新自动签名，
+> **不要对 `release` 勾自动签名**，否则会覆盖 `sign/` 里的正式发布证书与描述文件。
 
 **`build-profile.json5` 的版本控制与签名隔离**：
 
@@ -1458,7 +1468,7 @@ export class TargetConstants {
 | `HAS_FLOATING_PERM` | 悬浮窗相关入口 |
 | `IS_AG_TARGET` | AG 上架版逻辑分支（悬浮/压测卡片等） |
 | `WEB_SERVER_AUTO_START` | 未手动设置过时，Web 服务是否默认自动启动 |
-| `HDC_DEBUG_ENABLED` | 内置 HDC 终端的**显式总闸**（三个 target 均 `true`）。入口的日常显隐规则见 §6.14：dev 默认可见、AG 默认隐藏靠连点彩蛋解锁 |
+| `HDC_DEBUG_ENABLED` | 内置 HDC 终端的**显式总闸**（三个 target 均 `true`）。入口的日常显隐规则见 §6.14：dev 默认可见、AG 默认隐藏靠底部 Tab 组合点击解锁（设置×3 → 工具箱×2 → 设置×3，8 秒内）；解锁后可再隐藏 |
 
 > `HDC_DEBUG_ENABLED` 是上架必需项：内置 hdcd 会监听本机端口并暴露调试能力，
 > 上架包不应带有该入口。

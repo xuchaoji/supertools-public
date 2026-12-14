@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { mediaquery, uiMaterial } from '@kit.ArkUI';
 import { NotesSdk } from '../api/NotesSdk';
 import { Note, NoteMeta, countChars, deriveTitle, formatTime } from '../model/Note';
@@ -379,13 +380,17 @@ export struct NotesFeature {
   private showDeleteDialog(): void {
     let material: uiMaterial.ImmersiveMaterial | undefined = undefined;
     try {
-      if (uiMaterial.isImmersiveMaterialSupported()) {
-        material = new uiMaterial.ImmersiveMaterial({
-          style: uiMaterial.ImmersiveStyle.THICK,
-          colorInvert: true,
-          applyShadow: true,
-          interactive: true
-        });
+      // API 26 才提供 ImmersiveMaterial；旧系统直接使用普通 AlertDialog。
+      if (deviceInfo.sdkApiVersion >= 26) {
+        const materialInfo: uiMaterial.MaterialInfo = uiMaterial.getMaterialInfo();
+        if (materialInfo.state !== uiMaterial.MaterialState.DISABLE) {
+          material = new uiMaterial.ImmersiveMaterial({
+            style: uiMaterial.ImmersiveStyle.THICK,
+            colorInvert: true,
+            applyShadow: true,
+            interactive: true
+          });
+        }
       }
     } catch (e) {
       material = undefined;

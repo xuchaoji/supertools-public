@@ -39,12 +39,14 @@ export class SpKeys {
   public static readonly AD_ROLL_ID: string = 'ad_roll_id';
   /** Ads Kit 六类广告位 ID 的 JSON 备份/导入键。 */
   public static readonly ADS_KIT_IDS_JSON: string = 'ads_kit_ids_json';
-  /** AdsKit 测试入口是否已通过设置页连点解锁。 */
+  /** H5 页面打开入口是否已通过底部 Tab 组合点击解锁（默认隐藏）。 */
+  public static readonly ENABLE_H5_VISIBLE: string = 'enable_h5_visible';
+  /** AdsKit 测试入口是否已通过底部 Tab 组合点击解锁。 */
   public static readonly ENABLE_ADS_KIT_VISIBLE: string = 'enable_ads_kit_visible';
-  /** Router 测试入口是否已通过设置页连点解锁（默认隐藏）。 */
+  /** Router 测试入口是否已通过底部 Tab 组合点击解锁（默认隐藏）。 */
   public static readonly ENABLE_ROUTER_DEMO_VISIBLE: string = 'enable_router_demo_visible';
-  /** 模拟游戏入口是否已通过设置页连点解锁（默认隐藏）。 */
+  /** 模拟游戏入口是否已通过底部 Tab 组合点击解锁（默认隐藏）。 */
   public static readonly ENABLE_GAME_DEMO_VISIBLE: string = 'enable_game_demo_visible';
-  /** 开发者入口显隐策略版本：升级时一次性重置历史解锁标记，之后仍可用连点彩蛋重新解锁。 */
+  /** 开发者入口显隐策略版本：升级时一次性重置历史解锁标记，之后仍可用底部 Tab 组合点击重新解锁。 */
   public static readonly DEV_ENTRY_VISIBILITY_VERSION: string = 'dev_entry_visibility_version';
 }
