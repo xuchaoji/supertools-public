@@ -2,7 +2,7 @@ import { GlassCard } from '../components/GlassCard';
 import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from '@hadss/hmrouter';
 import { common } from '@kit.AbilityKit';
-import advertising, { AdComponent, AutoAdComponent } from '@hw-ads/ads';
+import { advertising, AdComponent, AutoAdComponent } from '@kit.AdsKit';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { ToolScroll } from '../components/ToolScroll';
@@ -208,11 +208,8 @@ export struct AdsKitPage {
     }
     if (ads.length === 0) return;
     try {
-      advertising.showAd(ads[0], { mute: true }, this.context(), {
-        onStatusChanged: (status: string, _ad: advertising.Advertisement, _data: string): void => {
-          this.setStatus(type, status);
-        }
-      });
+      // 系统 AdsKit 的 showAd 不接收 HSP 的第四个监听参数。
+      advertising.showAd(ads[0], { mute: true }, this.context());
       this.setStatus(type, '已调用展示');
     } catch (e) {
       this.setStatus(type, '展示失败');

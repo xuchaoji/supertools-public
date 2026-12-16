@@ -212,6 +212,17 @@ export struct HomePage {
   }
 ,
   {
+    name: '广告 SDK 自测',
+    desc: '切换测试模式，查看广告位检测结果与报告',
+    icon: $r('app.media.hdc_debug'),
+    onClick: () => {
+      if (this.adsKitPushInProgress) { return; }
+      this.adsKitPushInProgress = true;
+      HMRouterMgr.push({ pageUrl: PageNames.ADS_SDK_TEST_PAGE });
+      setTimeout(() => { this.adsKitPushInProgress = false; }, 500);
+    }
+  },
+  {
     name: 'Ads Hsp广告',
     desc: 'HSP 广告接入测试，复用广告位配置与加载展示',
     icon: $r('app.media.hdc_debug'),
@@ -885,7 +896,8 @@ export struct HomePage {
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
-      !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告') && !this.isAdsKitVisible));
+      !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||
+        item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
   }
 
   /** 保存当前工具卡片顺序（按 name） */
