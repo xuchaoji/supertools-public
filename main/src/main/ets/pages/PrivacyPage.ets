@@ -26,15 +26,6 @@ export struct PrivacyPage {
   @Local isLoading: boolean = true;
   @Local safeBottom: string = '0px';
 
-  @Local isControllerAttached:boolean = false;
-
-  @Monitor('isControllerAttached')
-  onControllerAttached() {
-    if (this.isControllerAttached) {
-      this.webController.loadUrl('https://echo.xuchaoji.com/supertools-privacy.html');
-    }
-  }
-
   aboutToAppear() {
     this.safeBottom = SafeArea.bottom();
   }
@@ -98,12 +89,11 @@ export struct PrivacyPage {
       // WebView内容区域
       Stack() {
         Web({
-          src: 'https://echo.xuchaoji.com/supertools-privacy.html',
+          src: $rawfile('supertools-privacy.html'),
           controller: this.webController
         })
-          .onControllerAttached(() => {
-            this.isControllerAttached = true;
-          })
+          .blockNetwork(true)
+          .javaScriptAccess(false)
           .onProgressChange((event) => {
             CommonViewModel.getInstance().privacyLoadingProgress = event.newProgress;
           })

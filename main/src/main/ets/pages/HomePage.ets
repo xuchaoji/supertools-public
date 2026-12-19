@@ -891,7 +891,9 @@ export struct HomePage {
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
   private visibleTools(): ToolCardItem[] {
+    const showAppLinking = !TargetConstants.IS_AG_TARGET || this.isDevEntriesVisible();
     return this.listData.filter((item: ToolCardItem) =>
+      (showAppLinking || item.name !== 'App Linking 解析') &&
       !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
