@@ -47,8 +47,7 @@ export default class MainAbility extends UIAbility {
     }
 
     if (!PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
-      console.info(`${TAG} auto-start disabled, using defaults`);
-      this.restoreDefaults(TAG);
+      console.info(`${TAG} auto-start disabled, skip all restore`);
       return;
     }
 
@@ -83,9 +82,8 @@ export default class MainAbility extends UIAbility {
     }
 
     try {
-      // 没有手动设置过 Web 服务开关时，用 target 的默认值：
-      // AG 上架版默认不启动，dev 默认自动启动；手动设置过则以持久化值为准
-      const wsOn = PreferencesUtil.getBooleanSync(SpKeys.WEB_SERVER_ON, TargetConstants.WEB_SERVER_AUTO_START);
+      // 只恢复用户主动开启过的服务，首次启动保持关闭。
+      const wsOn = PreferencesUtil.getBooleanSync(SpKeys.WEB_SERVER_ON, false);
       console.info(`${TAG} reading WEB_SERVER_ON = ${wsOn}`);
       if (wsOn && ctx) {
         WebServerUtil.getInstance().init(ctx.filesDir + '/wwwroot', 8088);
@@ -104,30 +102,6 @@ export default class MainAbility extends UIAbility {
       }
     } catch (e) {
       console.error(`${TAG} restore web server failed: ${JSON.stringify(e)}`);
-    }
-  }
-
-  restoreDefaults(TAG: string): void {
-    // 总开关关闭时各服务回到「默认状态」，Web 服务的默认值随 target 变化：
-    // AG 上架版默认不自动启动，dev 默认自动启动
-    if (!TargetConstants.WEB_SERVER_AUTO_START) {
-      console.info(`${TAG} web server default is OFF for this target, skip`);
-      return;
-    }
-    try {
-      WebServerUtil.getInstance().init(this.context.filesDir + '/wwwroot', 8088);
-      WebServerUtil.getInstance().start().then(() => {
-        const ip: string = WebServerUtil.getInstance().getIpAddress();
-        if (TargetConstants.HAS_FLOATING_PERM) {
-          FloatWindowUtil.showFloatWindow();
-        }
-        BackgroundServiceManager.startWebServer(ip);
-        console.info(`${TAG} web server started (default)`);
-      }).catch((err: Object) => {
-        console.error(`${TAG} web server default start failed: ${JSON.stringify(err)}`);
-      });
-    } catch (e) {
-      console.error(`${TAG} restoreDefaults failed: ${JSON.stringify(e)}`);
     }
   }
 

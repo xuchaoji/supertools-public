@@ -20,6 +20,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
 import { SettingGroup } from "../components/SettingGroup";
 import { SettingSwitchItem } from "../components/SettingSwitchItem";
+import { SettingsLink } from '../components/SettingsLink';
 import { GlassButton } from "../components/GlassButton";
 import { CommonViewModel } from "../viewmodel/CommonViewModel"
 import { GlobalContextHolder } from "../utils/GlobalContextHolder";
@@ -891,7 +892,7 @@ export struct HomePage {
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
   private visibleTools(): ToolCardItem[] {
-    const showAppLinking = !TargetConstants.IS_AG_TARGET || this.isDevEntriesVisible();
+    const showAppLinking = this.isDevEntriesVisible();
     return this.listData.filter((item: ToolCardItem) =>
       (showAppLinking || item.name !== 'App Linking 解析') &&
       !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
@@ -1531,6 +1532,12 @@ export struct HomePage {
             .width('100%')
             .height('64vp')
             .padding({ left: '16vp', right: '16vp' })
+          }
+        }
+
+        SettingGroup() {
+          ListItem() {
+            SettingsLink({ title: '关于', destination: PageNames.ABOUT_PAGE })
           }
         }
       }

@@ -6,13 +6,9 @@ import { PreferencesUtil } from '@pura/harmony-utils';
 import { SpKeys } from '../constant/SpKeys';
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
-import { WebServerUtil } from '../utils/WebServerUtil';
-import { FloatWindowUtil } from '../utils/FloatWindowUtil';
-import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
-import { GlobalContextHolder } from '../utils/GlobalContextHolder';
-import { TargetConstants } from 'main/ets/TargetConstants';
 import { SafeArea } from '../utils/SafeArea';
 import { GlassButton } from '../components/GlassButton';
+import { settingsHeader } from '../components/SettingsLink';
 
 const TAG: string = 'PrivacyPage';
 
@@ -25,55 +21,27 @@ export struct PrivacyPage {
   // 状态管理
   @Local isLoading: boolean = true;
   @Local safeBottom: string = '0px';
+  @Local readOnlyMode: boolean = false;
 
   aboutToAppear() {
     this.safeBottom = SafeArea.bottom();
+    this.readOnlyMode = PreferencesUtil.getBooleanSync(SpKeys.PRIVACY_AGREE, false);
   }
 
   // 保存用户选择
   private saveUserAgreement(agreed: boolean) {
     try {
       PreferencesUtil.put(SpKeys.PRIVACY_AGREE, agreed)
-      if (agreed) {
-        this.startDefaultServices();
-      }
     } catch (err) {
       console.error('保存用户选择失败:', JSON.stringify(err));
     }
   }
 
-  private startDefaultServices() {
-    // AG 上架版默认不自动启动本地 Web 服务（由用户在「本地web服务」页手动开启），
-    // dev 版仍保持同意隐私后自动启动
-    if (!TargetConstants.WEB_SERVER_AUTO_START) {
-      console.info('[PrivacyPage] web server auto-start disabled for this target, skip');
-      return;
-    }
-    try {
-      const ctx = GlobalContextHolder.getInstance().uiAbilityContext;
-      if (!ctx) {
-        console.error('[PrivacyPage] context unavailable, skip default services');
-        return;
-      }
-      WebServerUtil.getInstance().init(ctx.filesDir + '/wwwroot', 8088);
-      WebServerUtil.getInstance().start().then(() => {
-        const ip: string = WebServerUtil.getInstance().getIpAddress();
-        if (TargetConstants.HAS_FLOATING_PERM) {
-          FloatWindowUtil.showFloatWindow();
-        }
-        BackgroundServiceManager.startWebServer(ip);
-        console.info('[PrivacyPage] web server started on privacy agreed');
-      }).catch((err: Object) => {
-        console.error('[PrivacyPage] web server start failed:', JSON.stringify(err));
-      });
-    } catch (e) {
-      console.error('[PrivacyPage] startDefaultServices failed:', JSON.stringify(e));
-    }
-  }
-
   build() {
     Column() {
-      // 顶部标题栏
+      if (this.readOnlyMode) {
+        settingsHeader('隐私声明')
+      } else {
       Row() {
         Text('隐私政策')
           .fontSize(20)
@@ -85,6 +53,7 @@ export struct PrivacyPage {
       .padding(10)
       .backgroundColor('#007DFF')
       .justifyContent(FlexAlign.Center)
+      }
 
       // WebView内容区域
       Stack() {
@@ -137,7 +106,18 @@ export struct PrivacyPage {
       .height('100%')
       .layoutWeight(1) // 占据剩余空间
 
-      // 底部按钮区域
+      if (!this.readOnlyMode) {
+        this.agreementActions()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.White)
+    .padding({ bottom: this.safeBottom })
+  }
+
+  @Builder
+  agreementActions() {
       Row() {
         GlassButton({
           label: '拒绝',
@@ -182,12 +162,6 @@ export struct PrivacyPage {
       .width('100%')
       .padding(20)
       .justifyContent(FlexAlign.Center)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(Color.White)
-    // 底部「拒绝/同意」按钮贴屏底，需避让系统手势条
-    .padding({ bottom: this.safeBottom })
   }
 
   private handleMailto(url: string) {

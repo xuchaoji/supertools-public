@@ -363,7 +363,7 @@ export struct LocalWebPage {
         if (TargetConstants.HAS_FLOATING_PERM) {
           FloatWindowUtil.showFloatWindow();
         }
-        BackgroundServiceManager.startWebServer(this.viewModel.serverIp)
+        BackgroundServiceManager.startWebServer(this.viewModel.serverIp, true);
       }).catch((err: Object) => {
       });
     }

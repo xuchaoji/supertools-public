@@ -27,10 +27,10 @@ export class BackgroundServiceManager {
     BackgroundServiceManager.context = context;
   }
 
-  static async startWebServer(info: string): Promise<void> {
+  static async startWebServer(info: string, userInitiated: boolean = false): Promise<void> {
     BackgroundServiceManager.isServerRunning = true;
     BackgroundServiceManager.currentServiceInfo = info;
-    await BackgroundServiceManager.enqueueRefresh();
+    await BackgroundServiceManager.enqueueRefresh(userInitiated);
   }
 
   static async stopWebServer(): Promise<void> {
@@ -40,7 +40,7 @@ export class BackgroundServiceManager {
 
   static async startRecordingTask(): Promise<void> {
     BackgroundServiceManager.isRecording = true;
-    await BackgroundServiceManager.enqueueRefresh();
+    await BackgroundServiceManager.enqueueRefresh(true);
   }
 
   static async stopRecordingTask(): Promise<void> {
@@ -48,9 +48,9 @@ export class BackgroundServiceManager {
     await BackgroundServiceManager.enqueueRefresh();
   }
 
-  private static enqueueRefresh(): Promise<void> {
+  private static enqueueRefresh(userInitiated: boolean = false): Promise<void> {
     const operation: Promise<void> = BackgroundServiceManager.transitionQueue.then(async () => {
-      await BackgroundServiceManager.refreshBackgroundState();
+      await BackgroundServiceManager.refreshBackgroundState(userInitiated);
     });
     // 队列本身始终恢复为 fulfilled，避免一次失败阻塞后续状态切换。
     BackgroundServiceManager.transitionQueue = operation.catch((err: Object) => {
@@ -69,7 +69,7 @@ export class BackgroundServiceManager {
     return -1;
   }
 
-  private static async refreshBackgroundState(): Promise<void> {
+  private static async refreshBackgroundState(userInitiated: boolean): Promise<void> {
     const context: common.UIAbilityContext | null = BackgroundServiceManager.context;
     if (!context) {
       throw new Error('BackgroundServiceManager 未初始化 Context');
@@ -82,7 +82,9 @@ export class BackgroundServiceManager {
       return;
     }
 
-    await BackgroundServiceManager.ensureNotificationPermission(context);
+    if (userInitiated) {
+      await BackgroundServiceManager.ensureNotificationPermission(context);
+    }
 
     // 已有任务且模式发生变化：先停止旧模式，再申请新模式。
     if (BackgroundServiceManager.taskActive && BackgroundServiceManager.currentMode !== targetMode) {
@@ -101,7 +103,9 @@ export class BackgroundServiceManager {
       console.info(`[BackgroundService] 后台任务启动成功，mode=${targetMode}`);
     }
 
-    await BackgroundServiceManager.publishNotification();
+    if (await notificationManager.isNotificationEnabled()) {
+      await BackgroundServiceManager.publishNotification();
+    }
   }
 
   private static async stopTaskIfActive(context: common.UIAbilityContext): Promise<void> {

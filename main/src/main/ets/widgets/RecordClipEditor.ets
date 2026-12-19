@@ -7,6 +7,37 @@ function timestamp(ms: number): string {
   return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
 }
 
+// 直接读取响应式选中值，避免 ForEach 复用按钮时保留旧的 Builder 参数。
+@ComponentV2
+struct GifOptionRow {
+  @Require @Param label: string;
+  @Require @Param choices: number[];
+  @Require @Param selected: number;
+  @Event onSelect: (value: number) => void = () => {};
+
+  build() {
+    Row({ space: 8 }) {
+      Text(this.label).width(44).fontSize(14).fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+      Row({ space: 2 }) {
+        ForEach(this.choices, (option: number) => {
+          Button(option === 0 ? '原图' : `${option}`, { type: ButtonType.Normal })
+            .layoutWeight(1).height(36).padding(0).borderRadius(10)
+            .fontSize(14).labelStyle({ minFontSize: 10, maxFontSize: 14, maxLines: 1 })
+            .fontWeight(this.selected === option ? FontWeight.Bold : FontWeight.Medium)
+            .fontColor(this.selected === option ? Color.White : $r('sys.color.font_secondary'))
+            .backgroundColor(this.selected === option ? $r('sys.color.comp_background_emphasize') : Color.Transparent)
+            .accessibilityText(`${this.label} ${option === 0 ? '原图' : option}`)
+            .accessibilitySelected(this.selected === option)
+            .animation({ duration: 150, curve: Curve.EaseOut })
+            .onClick(() => this.onSelect(option))
+        }, (option: number) => option.toString())
+      }.layoutWeight(1).padding(4).borderRadius(14)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
+    }.width('100%')
+  }
+}
+
 @ComponentV2
 export struct RecordClipEditor {
   @Param @Require uri: string;
@@ -121,19 +152,6 @@ export struct RecordClipEditor {
       .onClick(() => this.moving = moving)
   }
 
-  @Builder
-  setting(label: string, choices: number[], selected: number, change: (option: number) => void) {
-    Row({ space: 4 }) {
-      Text(label).fontSize(13).width(62)
-      ForEach(choices, (option: number) => {
-        Button(option === 0 ? '原图' : `${option}`)
-          .height(34).layoutWeight(1).padding(0).fontSize(13)
-          .buttonStyle(option === selected ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL)
-          .onClick(() => change(option))
-      })
-    }.width('100%')
-  }
-
   build() {
     Scroll() {
       Column({ space: 14 }) {
@@ -170,9 +188,18 @@ export struct RecordClipEditor {
               }
             }
             if (!this.moving) {
-              this.setting('长边 px', GIF_SIZES, this.gifSize, (v: number) => this.gifSize = v)
-              this.setting('帧率 FPS', GIF_RATES, this.fps, (v: number) => this.fps = v)
-              this.setting('画质 / 色', GIF_COLORS, this.colors, (v: number) => this.colors = v)
+              Row() {
+                Text('GIF 参数').fontSize(15).fontWeight(FontWeight.Bold)
+                Blank()
+                Text(`${this.gifSize ? this.gifSize + ' px' : '原图'} · ${this.fps} FPS · ${this.colors} 色`)
+                  .fontSize(13).fontColor($r('sys.color.font_secondary'))
+              }.width('100%').margin({ top: 4, bottom: 2 })
+              GifOptionRow({ label: '长边', choices: GIF_SIZES, selected: this.gifSize,
+                onSelect: (v: number) => { this.gifSize = v } })
+              GifOptionRow({ label: '帧率', choices: GIF_RATES, selected: this.fps,
+                onSelect: (v: number) => { this.fps = v } })
+              GifOptionRow({ label: '色数', choices: GIF_COLORS, selected: this.colors,
+                onSelect: (v: number) => { this.colors = v } })
               if (this.gifSize === 0 || this.gifSize > 1080 || this.fps > 20) {
                 Text('高分辨率或高帧率会增加生成时间和文件大小').fontSize(12)
                   .fontColor($r('sys.color.font_secondary'))
