@@ -1,0 +1,41 @@
+{
+  "color": [
+    { "name": "dsh_start_window_background", "value": "#F2F3F5" },
+
+    { "name": "dsh_brand", "value": "#0A59F7" },
+    { "name": "dsh_brand_soft", "value": "#E8EFFF" },
+    { "name": "dsh_hero_from", "value": "#3D6BFF" },
+    { "name": "dsh_hero_to", "value": "#0A46D6" },
+
+    { "name": "dsh_bg", "value": "#F2F3F5" },
+    { "name": "dsh_bg_top", "value": "#F8FAFF" },
+    { "name": "dsh_bg_mid", "value": "#EEF2F8" },
+    { "name": "dsh_bg_bot", "value": "#E9EEF7" },
+
+    { "name": "dsh_card", "value": "#FFFFFF" },
+    { "name": "dsh_card_alt", "value": "#F7F8FA" },
+    { "name": "dsh_glass", "value": "#8CFFFFFF" },
+    { "name": "dsh_glass_strong", "value": "#B8FFFFFF" },
+
+    { "name": "dsh_text_primary", "value": "#182431" },
+    { "name": "dsh_text_secondary", "value": "#6B7480" },
+    { "name": "dsh_text_tertiary", "value": "#9AA3AE" },
+    { "name": "dsh_text_on_brand", "value": "#FFFFFF" },
+    { "name": "dsh_text_on_brand_dim", "value": "#DCE6FF" },
+
+    { "name": "dsh_divider", "value": "#E7E9EC" },
+    { "name": "dsh_border", "value": "#E3E7EC" },
+
+    { "name": "dsh_success", "value": "#1F9D55" },
+    { "name": "dsh_success_soft", "value": "#E7F6EC" },
+    { "name": "dsh_warning", "value": "#B9790B" },
+    { "name": "dsh_warning_soft", "value": "#FFF6E5" },
+    { "name": "dsh_danger", "value": "#D93A2B" },
+    { "name": "dsh_danger_soft", "value": "#FEECEA" },
+
+    { "name": "dsh_scrim", "value": "#470A1428" },
+    { "name": "dsh_handle_bg", "value": "#6B182431" },
+    { "name": "dsh_pill_on_brand", "value": "#2F58E0" },
+    { "name": "dsh_icon_ghost", "value": "#B3FFFFFF" }
+  ]
+}

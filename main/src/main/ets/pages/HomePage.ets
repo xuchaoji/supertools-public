@@ -179,6 +179,19 @@ export struct HomePage {
     }
     ,
     {
+      name: 'DSH 面板',
+      desc: '扫码连接 DSH，查看会话、日志并处理审批',
+      icon: $r('app.media.hdc_debug'),
+      onClick: async () => {
+        try {
+          const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+          await context.startAbility({ bundleName: context.abilityInfo.bundleName, abilityName: 'DSHPanelAbility' });
+        } catch (err) {
+          Toast.show('DSH 面板启动失败');
+        }
+      }
+    },
+    {
       name: 'HDC 调试',
       desc: '本地 HDC 终端，直连 hdcd 调试本机',
       icon: $r('app.media.hdc_debug'),
@@ -897,6 +910,7 @@ export struct HomePage {
       (showAppLinking || item.name !== 'App Linking 解析') &&
       !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
+      !(item.name === 'DSH 面板' && TargetConstants.IS_AG_TARGET && !this.isDevEntriesVisible()) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
       !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||

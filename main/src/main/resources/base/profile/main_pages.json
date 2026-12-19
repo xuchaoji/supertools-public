@@ -1,6 +1,10 @@
 {
   "src": [
     "pages/Index",
+    "dsh/pages/Index",
+    "dsh/pages/Nodes",
+    "dsh/pages/PetOverlayLive",
+    "dsh/pages/PetBodyTouch",
     "pages/RouterDemoPage",
     "pages/RouterDemoDetailPage",
     "pages/RouterSplashPage",

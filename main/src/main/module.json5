@@ -36,6 +36,14 @@
           "dataTransfer",
           "audioRecording"
         ]
+      },
+      {
+        "name": "DSHPanelAbility",
+        "startWindowIcon": "$media:chaoji_bust_style",
+        "startWindowBackground": "$color:dsh_start_window_background",
+        "srcEntry": "./ets/dsh/dshpanelability/DSHPanelAbility.ets",
+        "exported": false,
+        "backgroundModes": ["dataTransfer"]
       }
     ],
     "extensionAbilities": [
@@ -101,7 +109,8 @@
         "reason": "$string:BackRunningPermissions_desc",
         "usedScene": {
           "abilities": [
-            "EntryAbility"
+            "MainAbility",
+            "DSHPanelAbility"
           ],
           "when": "always"
         },
@@ -132,4 +141,3 @@
     ]
   }
 }
-
