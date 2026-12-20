@@ -25,8 +25,8 @@ export struct ColorPickerPage {
   @Local busy: boolean = false;
   @Local x: number = -1;
   @Local y: number = 0;
-  @Local width: number = 0;
-  @Local height: number = 0;
+  @Local panelWidth: number = 0;
+  @Local panelHeight: number = 0;
   private alive: boolean = false;
   private pixels: Uint8Array = new Uint8Array(0);
   private cols: number = 0;
@@ -103,7 +103,9 @@ export struct ColorPickerPage {
     } finally {
       next?.release();
       source?.release();
-      if (file) fs.closeSync(file);
+      if (file) {
+        try { fs.closeSync(file); } catch (_) {}
+      }
       this.busy = false;
     }
   }
@@ -121,17 +123,17 @@ export struct ColorPickerPage {
   }
 
   private touch(event: TouchEvent): void {
-    if (!event.touches.length || !this.width || !this.height || (this.photo && !this.bitmap)) return;
+    if (!event.touches.length || !this.panelWidth || !this.panelHeight || (this.photo && !this.bitmap)) return;
     const point = event.touches[0];
-    let w = this.width;
-    let h = this.height;
+    let w = this.panelWidth;
+    let h = this.panelHeight;
     if (this.photo) {
       const scale = Math.min(w / this.cols, h / this.rows);
       w = this.cols * scale;
       h = this.rows * scale;
     }
-    const u = (point.x - (this.width - w) / 2) / w;
-    const v = (point.y - (this.height - h) / 2) / h;
+    const u = (point.x - (this.panelWidth - w) / 2) / w;
+    const v = (point.y - (this.panelHeight - h) / 2) / h;
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     if (this.photo) {
       this.sample(u, v);
@@ -168,17 +170,17 @@ export struct ColorPickerPage {
           colors: [['#00000000', 0], ['#FF000000', 1]] })
       }
       if (!this.photo || this.x >= 0) {
-        Circle().width(20).height(20).fill(Color.Transparent).stroke(Color.White).strokeWidth(3)
+        Column().width(20).height(20).borderRadius(10).border({ color: Color.White, width: 3 })
           .shadow({ radius: 3, color: '#AA000000' }).hitTestBehavior(HitTestMode.None)
           .position({
-            x: this.photo ? this.width / 2 + (this.x - 0.5) * Math.min(this.width, this.height * this.cols / this.rows) : this.sat * this.width,
-            y: this.photo ? this.height / 2 + (this.y - 0.5) * Math.min(this.height, this.width * this.rows / this.cols) : (1 - this.value) * this.height
+            x: this.photo ? this.panelWidth / 2 + (this.x - 0.5) * Math.min(this.panelWidth, this.panelHeight * this.cols / this.rows) : this.sat * this.panelWidth,
+            y: this.photo ? this.panelHeight / 2 + (this.y - 0.5) * Math.min(this.panelHeight, this.panelWidth * this.rows / this.cols) : (1 - this.value) * this.panelHeight
           }).translate({ x: -10, y: -10 })
       }
     }.width('100%').height(240).backgroundColor('#10000000').clip(true).borderRadius(12)
     .onAreaChange((_: Area, area: Area) => {
-      this.width = Number(area.width);
-      this.height = Number(area.height);
+      this.panelWidth = Number(area.width);
+      this.panelHeight = Number(area.height);
     })
     .onTouch((e: TouchEvent) => this.touch(e))
     .priorityGesture(PanGesture({ distance: 1 }).onActionStart(() => {}))
