@@ -27,6 +27,13 @@ export struct ColorPickerPage {
   @Local y: number = 0;
   @Local panelWidth: number = 0;
   @Local panelHeight: number = 0;
+  @Local zoom: number = 1;
+  @Local picking: boolean = false;
+  @Local shiftX: number = 0;
+  @Local shiftY: number = 0;
+  private span: number = 0;
+  private focusX: number = 0;
+  private focusY: number = 0;
   private alive: boolean = false;
   private pixels: Uint8Array = new Uint8Array(0);
   private cols: number = 0;
@@ -96,7 +103,9 @@ export struct ColorPickerPage {
       this.bitmap = next;
       next = undefined;
       old?.release();
-      this.sample(0.5, 0.5);
+      this.resetView();
+      this.picking = false;
+      this.x = -1;
       if (scale < 1) Toast.show('大图已缩放，按预览图取色');
     } catch (_) {
       if (this.alive) Toast.show('未能读取图片，请重新选择');
@@ -122,18 +131,62 @@ export struct ColorPickerPage {
     this.y = v;
   }
 
+  private resetView(): void {
+    this.zoom = 1;
+    this.shiftX = this.shiftY = 0;
+    this.span = 0;
+  }
+
+  private fit(): number {
+    return Math.min(this.panelWidth / this.cols, this.panelHeight / this.rows);
+  }
+
+  private moveView(level: number, cx: number, cy: number): void {
+    const next = Math.max(1, Math.min(32, level));
+    const ratio = next / this.zoom;
+    // 允许边缘像素移到面板中心，且图片不会被拖出视野。
+    const dx = this.cols * this.fit() * next / 2;
+    const dy = this.rows * this.fit() * next / 2;
+    this.shiftX = Math.max(-dx, Math.min(dx, cx + (this.shiftX - this.focusX) * ratio));
+    this.shiftY = Math.max(-dy, Math.min(dy, cy + (this.shiftY - this.focusY) * ratio));
+    this.zoom = next;
+  }
+
+  private stepZoom(factor: number): void {
+    this.focusX = 0;
+    this.focusY = 0;
+    this.moveView(this.zoom * factor, 0, 0);
+  }
+
   private touch(event: TouchEvent): void {
-    if (!event.touches.length || !this.panelWidth || !this.panelHeight || (this.photo && !this.bitmap)) return;
-    const point = event.touches[0];
-    let w = this.panelWidth;
-    let h = this.panelHeight;
-    if (this.photo) {
-      const scale = Math.min(w / this.cols, h / this.rows);
-      w = this.cols * scale;
-      h = this.rows * scale;
+    if (!this.panelWidth || !this.panelHeight || (this.photo && !this.bitmap)) return;
+    const points = event.touches;
+    if (event.type === TouchType.Cancel || event.type === TouchType.Up || !points.length) {
+      this.span = 0;
+      if (points.length === 1) {
+        this.focusX = points[0].x - this.panelWidth / 2;
+        this.focusY = points[0].y - this.panelHeight / 2;
+      }
+      return;
     }
-    const u = (point.x - (this.panelWidth - w) / 2) / w;
-    const v = (point.y - (this.panelHeight - h) / 2) / h;
+    if (this.photo && !this.picking) {
+      const a = points[0];
+      const b = points.length > 1 ? points[1] : a;
+      const distance = points.length > 1 ? Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) : 0;
+      const cx = (a.x + b.x - this.panelWidth) / 2;
+      const cy = (a.y + b.y - this.panelHeight) / 2;
+      if (event.type === TouchType.Move && (this.span > 0) === (distance > 0)) {
+        this.moveView(distance > 0 ? this.zoom * distance / this.span : this.zoom, cx, cy);
+      }
+      this.span = distance;
+      this.focusX = cx;
+      this.focusY = cy;
+      return;
+    }
+    if (points.length !== 1) return;
+    const point = points[0];
+    const u = this.photo ? 0.5 + (point.x - this.panelWidth / 2 - this.shiftX) / (this.cols * this.fit() * this.zoom) : point.x / this.panelWidth;
+    const v = this.photo ? 0.5 + (point.y - this.panelHeight / 2 - this.shiftY) / (this.rows * this.fit() * this.zoom) : point.y / this.panelHeight;
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     if (this.photo) {
       this.sample(u, v);
@@ -159,6 +212,8 @@ export struct ColorPickerPage {
       if (this.photo) {
         if (this.bitmap) {
           Image(this.bitmap).width('100%').height('100%').objectFit(ImageFit.Contain).backgroundColor(Color.White)
+            .interpolation(ImageInterpolation.None).scale({ x: this.zoom, y: this.zoom })
+            .position({ x: this.shiftX, y: this.shiftY }).hitTestBehavior(HitTestMode.None)
         } else {
           Button('从相册选择图片').enabled(!this.busy).onClick(() => this.pick())
             .position({ x: '50%', y: '50%' }).translate({ x: '-50%', y: '-50%' })
@@ -169,16 +224,17 @@ export struct ColorPickerPage {
         Column().width('100%').height('100%').linearGradient({ direction: GradientDirection.Bottom,
           colors: [['#00000000', 0], ['#FF000000', 1]] })
       }
-      if (!this.photo || this.x >= 0) {
+      if (!this.photo || (this.picking && this.x >= 0)) {
         Column().width(20).height(20).borderRadius(10).border({ color: Color.White, width: 3 })
           .shadow({ radius: 3, color: '#AA000000' }).hitTestBehavior(HitTestMode.None)
           .position({
-            x: this.photo ? this.panelWidth / 2 + (this.x - 0.5) * Math.min(this.panelWidth, this.panelHeight * this.cols / this.rows) : this.sat * this.panelWidth,
-            y: this.photo ? this.panelHeight / 2 + (this.y - 0.5) * Math.min(this.panelHeight, this.panelWidth * this.rows / this.cols) : (1 - this.value) * this.panelHeight
+            x: this.photo ? this.panelWidth / 2 + this.shiftX + (this.x - 0.5) * this.cols * this.fit() * this.zoom : this.sat * this.panelWidth,
+            y: this.photo ? this.panelHeight / 2 + this.shiftY + (this.y - 0.5) * this.rows * this.fit() * this.zoom : (1 - this.value) * this.panelHeight
           }).translate({ x: -10, y: -10 })
       }
     }.width('100%').height(240).backgroundColor('#10000000').clip(true).borderRadius(12)
     .onAreaChange((_: Area, area: Area) => {
+      if (this.panelWidth !== Number(area.width) || this.panelHeight !== Number(area.height)) this.resetView();
       this.panelWidth = Number(area.width);
       this.panelHeight = Number(area.height);
     })
@@ -209,12 +265,30 @@ export struct ColorPickerPage {
             Column({ space: 14 }) {
               Row({ space: 12 }) {
                 Button('图片取色').layoutWeight(1).opacity(this.photo ? 1 : 0.55).onClick(() => { this.photo = true; })
-                Button('色盘选色').layoutWeight(1).opacity(this.photo ? 0.55 : 1).onClick(() => { this.photo = false; })
+                Button('色盘选色').layoutWeight(1).opacity(this.photo ? 0.55 : 1).onClick(() => { this.photo = false; this.picking = false; })
               }.width('100%')
               this.panel()
               if (this.photo) {
                 if (this.bitmap) {
-                  Button('更换图片').enabled(!this.busy).onClick(() => this.pick())
+                  Row({ space: 10 }) {
+                    Button() {
+                      Row({ space: 5 }) {
+                        Image($r('app.media.picker_dropper')).width(20).height(20)
+                        Text(this.picking ? '退出取色' : '吸管取色').fontSize(15).fontColor(Color.White)
+                      }
+                    }.layoutWeight(1).height(40).backgroundColor(this.picking ? '#08785D' : '#2866CE')
+                    .onClick(() => { this.picking = !this.picking; this.span = 0; })
+                    Button('更换图片').layoutWeight(1).enabled(!this.busy).onClick(() => this.pick())
+                  }.width('100%')
+                  Text(this.picking ? '点按或滑动取色 · 退出后可移动图片' : '单指移动 · 双指缩放').fontSize(13).fontColor($r('sys.color.font_secondary'))
+                  if (!this.picking) {
+                    Row({ space: 8 }) {
+                      Button('−').width(44).enabled(this.zoom > 1).onClick(() => this.stepZoom(0.5))
+                      Text(`${this.zoom.toFixed(1)}×`).fontSize(14).fontColor($r('sys.color.font_primary'))
+                      Button('+').width(44).enabled(this.zoom < 32).onClick(() => this.stepZoom(2))
+                      Button('复位').enabled(this.zoom > 1 || this.shiftX !== 0 || this.shiftY !== 0).onClick(() => this.resetView())
+                    }
+                  }
                 }
               } else {
                 Stack() {
