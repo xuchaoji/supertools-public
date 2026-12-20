@@ -152,6 +152,14 @@ export struct HomePage {
       }
     },
     {
+      name: '取色器',
+      desc: '图片取色、HEX 预览与色盘选色',
+      icon: $r('app.media.color_picker'),
+      onClick: () => {
+        HMRouterMgr.push({ pageUrl: PageNames.COLOR_PICKER })
+      }
+    },
+    {
       name: '字符串转换',
       desc: 'Base64、Url编解码',
       icon: $r('app.media.string_convert'),
