@@ -23,7 +23,7 @@ function validRelativePath(path: string): boolean {
 @Component
 export struct WebEditPage {
   private cardId: string = '';
-  private size: number = 4;
+  private cardSize: number = 4;
   private active: boolean = false;
   @State safeBottom: string = '0px';
   @State pinned: boolean = false;
@@ -43,11 +43,11 @@ export struct WebEditPage {
     const params = HMRouterMgr.getCurrentParam() as WebEditParams;
     if (!params || !/^\d{1,20}$/.test(params.id) || (params.size !== 4 && params.size !== 8)) return;
     this.cardId = params.id;
-    this.size = params.size;
-    const prefs = getWebPrefs(this.cardId, this.size);
+    this.cardSize = params.size;
+    const prefs = getWebPrefs(this.cardId, this.cardSize);
     this.pinned = prefs.pinned;
     this.filter = prefs.filter;
-    this.limit = this.size === 4 ? 1 : Math.min(3, Math.max(1, prefs.limit));
+    this.limit = this.cardSize === 4 ? 1 : Math.min(3, Math.max(1, prefs.limit));
     this.selected = prefs.paths.slice(0, this.limit);
     this.refreshRecent();
     this.openFolder('');
@@ -123,7 +123,7 @@ export struct WebEditPage {
     };
     this.saving = true;
     try {
-      await saveWebPrefs(this.cardId, this.size, prefs);
+      await saveWebPrefs(this.cardId, this.cardSize, prefs);
     } catch (_) {
       if (this.active) {
         this.saving = false;
@@ -207,7 +207,7 @@ export struct WebEditPage {
             }.width('100%')
             Text(this.pinned ? '按添加顺序显示指定文件。同名文件按相对路径区分。' : '按最近成功传输时间排序，同一文件只显示一次。')
               .fontSize(14).fontColor($r('sys.color.font_secondary'))
-            if (this.size === 8) {
+            if (this.cardSize === 8) {
               Row({ space: 8 }) {
                 Text('显示条数').layoutWeight(1).fontSize(16)
                 ForEach([1, 2, 3], (n: number) => {
