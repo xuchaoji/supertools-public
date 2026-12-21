@@ -1014,8 +1014,8 @@ export struct HomePage {
         this.barAreaWidth = w;
       }
     })
-    // 胶囊之外的区域不拦截内容区触摸
-    .hitTestBehavior(HitTestMode.Transparent)
+    // 整宽容器不参与命中，让胶囊自行拦截；两侧空白仍可操作列表。
+    .hitTestBehavior(HitTestMode.None)
   }
 
   /** 是否使用官方沉浸光感悬浮栏（API 26+、设备支持、且光感未关闭） */
@@ -1076,6 +1076,12 @@ export struct HomePage {
         systemMaterial: LightSense.tabSystemMaterial(this.lightSense)
       })
 
+      // 在入口下方拦截边缘触摸，避免交给仅负责材质的 Tabs 或页面内容。
+      Row()
+        .width(TAB_BAR_WIDTH)
+        .height(TAB_BAR_AREA_HEIGHT)
+        .hitTestBehavior(HitTestMode.Block)
+
       // 与官方 bar 的标签内容区对齐：胶囊 216 宽，左右各 12，两个入口各 96
       Stack({ alignContent: Alignment.TopStart }) {
         this.selectedGlassPill(92, 2, 96)
@@ -1094,6 +1100,9 @@ export struct HomePage {
     .width(TAB_BAR_WIDTH)
     .height(TAB_BAR_AREA_HEIGHT)
     .margin({ left: this.tabBarLeftMargin() })
+    // 保留两个入口的点击，入口之外的边缘也由胶囊接住。
+    .hitTestBehavior(HitTestMode.Default)
+    .onTouch((event: TouchEvent) => event.stopPropagation())
   }
 
   /**
@@ -1212,6 +1221,8 @@ export struct HomePage {
       offsetY: 8
     })
     .margin({ left: this.tabBarLeftMargin(), top: (TAB_BAR_AREA_HEIGHT - TAB_BAR_HEIGHT) / 2 })
+    .hitTestBehavior(HitTestMode.Default)
+    .onTouch((event: TouchEvent) => event.stopPropagation())
     .animation({ duration: 260, curve: Curve.EaseInOut })
   }
 
