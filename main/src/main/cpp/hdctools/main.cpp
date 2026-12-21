@@ -5,7 +5,7 @@
 #include <sys/stat.h>
 #include <cstdio>
 #include <unistd.h>
-#include <fcntl.h>
+#include "command_output.h"
 
 #ifdef HILOG
 #include "hilog/log.h"
@@ -67,19 +67,10 @@ int cmd(int argc, const char *argv[], const char *tempPath,
     // command never clobbers the next command's output.
     string outPath = pathOr(outPathArg, string(tempPath) + "hdc.out");
     string errPath = pathOr(errPathArg, string(tempPath) + "hdc.err");
-    int outFd = open(outPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    int savedStdout = -1;
-    if (outFd >= 0) {
-        HDCZ_LOG("cmd() redirecting stdout to %{public}s fd=%{public}d", outPath.c_str(), outFd);
-        savedStdout = dup(STDOUT_FILENO);
-        dup2(outFd, STDOUT_FILENO);
-    }
-    int errFd = open(errPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    int savedStderr = -1;
-    if (errFd >= 0) {
-        HDCZ_LOG("cmd() redirecting stderr to %{public}s fd=%{public}d", errPath.c_str(), errFd);
-        savedStderr = dup(STDERR_FILENO);
-        dup2(errFd, STDERR_FILENO);
+    Hdc::CommandOutput output(outPath.c_str(), errPath.c_str());
+    if (!output.Ready()) {
+        HDCZ_LOG_ERR("Cannot open HDC command output files");
+        return -1;
     }
 
     string options, commands;
@@ -101,23 +92,8 @@ int cmd(int argc, const char *argv[], const char *tempPath,
     int ret = Hdc::RunClientMode(commands, addr, key, pull);
     HDCZ_LOG("cmd() done ret=%{public}d", ret);
 
-    if (outFd >= 0) {
-        fflush(stdout);
-        // 不用 fsync：后台子进程（如 hilog）可能仍持有 fd 持续写入，
-        // fsync 会等待文件全部落盘导致 cmd() 卡死；ArkTS 侧只读 page cache 即可。
-        if (savedStdout >= 0) {
-            dup2(savedStdout, STDOUT_FILENO);
-            close(savedStdout);
-        }
-        close(outFd);
-    }
-    if (errFd >= 0) {
-        fflush(stderr);
-        if (savedStderr >= 0) {
-            dup2(savedStderr, STDERR_FILENO);
-            close(savedStderr);
-        }
-        close(errFd);
+    if (!output.Finish() && ret == 0) {
+        ret = -1;
     }
     Hdc::Base::RemoveLogCache();
     if (ret == 0 && (outputHasFailureMarker(outPath) || outputHasFailureMarker(errPath))) {
@@ -138,5 +114,4 @@ int server(const char *tempPath)
     Hdc::RunServerMode(listenStr);
     return 0;
 }
-
 

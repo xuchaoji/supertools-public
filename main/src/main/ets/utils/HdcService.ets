@@ -35,8 +35,8 @@ class ExecState {
 /**
  * ArkTS wrapper over libhdc_z.so. This is the only owner of the native HDC
  * client: commands are serialized through one process-wide queue, because the
- * native `cmd()` mutates process-level state (stdout/stderr redirection, temp
- * dir, argv) and therefore cannot run concurrently.
+ * native `cmd()` still shares the temp dir, argv and client flags. Only explicit
+ * HDC output goes to the worker's per-command files; process stdio stays intact.
  */
 export class HdcService {
   private static instance: HdcService | undefined = undefined;

@@ -54,10 +54,8 @@ static const char** vector_to_const_argv(const std::vector<std::string>& vec) {
 
 static std::atomic<uint64_t> g_cmdSeq{0};
 
-// `cmd()` is not reentrant: it redirects the process-wide stdout/stderr, swaps
-// the temp dir and argv, and reads process env. Two concurrent commands would
-// corrupt each other's output, so the native side enforces single-flight even
-// if a caller bypasses the ArkTS queue.
+// Output is thread-local, but getopt, the temp dir and client flags remain
+// shared. Keep single-flight even when a caller bypasses the ArkTS queue.
 static std::timed_mutex g_cmdMutex;
 static constexpr int CMD_LOCK_WAIT_MS = 5000;
 /** Another command still holds the native hdc state. */

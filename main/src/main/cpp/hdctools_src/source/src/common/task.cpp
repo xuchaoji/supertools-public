@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 #include "task.h"
+#include "command_output.h"
 
 namespace Hdc {
 // -----------------------------------------------------------
@@ -99,8 +100,8 @@ void HdcTaskBase::LogMsg(MessageLevel level, const char *msg, ...)
                 break;
         }
 
-        fprintf(stdout, "%s%s\n", logInfo.c_str(), log.c_str());
-        fflush(stdout);
+        fprintf(CommandOutput::Out(), "%s%s\n", logInfo.c_str(), log.c_str());
+        fflush(CommandOutput::Out());
     } else {
         HdcSessionBase *sessionBase = reinterpret_cast<HdcSessionBase *>(clsSession);
         sessionBase->LogMsg(taskInfo->sessionId, taskInfo->channelId, level, log.c_str());

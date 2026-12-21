@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 #include "base.h"
+#include "command_output.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -708,20 +709,16 @@ static void EchoLog(string &buf)
         vsnprintf_s(buf, sizeof(buf), sizeof(buf) - 1, fmt, ap);
         va_end(ap);
         if (buf[0]) {
-            printf("%s\n", buf);
+            fprintf(CommandOutput::Out(), "%s\n", buf);
         }
-        // 这里原本还会 LogToPath(g_tempDir + "hdc.out")，而该文件是进程级共享、
-        // 只追加不清理，ArkTS 侧只读取每条命令自己的 run_<seq>/hdc.out，从不读它，
-        // 因此它只会跨命令交错并无上限增长。stdout 已由 cmd() dup2 到本次命令的
-        // 输出文件，保留这条写入属于重复且有害，故移除。
     }
 
     void PrintMessageAndWriteLog(const char *fmt, ...)
     {
         va_list ap;
         va_start(ap, fmt);
-        if (vprintf(fmt, ap) > 0) {
-            printf("\n");
+        if (vfprintf(CommandOutput::Out(), fmt, ap) > 0) {
+            fputc('\n', CommandOutput::Out());
         }
         WRITE_LOG(LOG_WARN, fmt);
         va_end(ap);

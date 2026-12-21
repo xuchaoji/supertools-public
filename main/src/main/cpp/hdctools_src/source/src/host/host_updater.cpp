@@ -14,6 +14,7 @@
  */
 
 #include "host_updater.h"
+#include "command_output.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -294,7 +295,7 @@ bool HostUpdater::ConfirmCommand(const string &commandIn, bool &closeInput)
     const size_t minLen = strlen("yes");
     int retryCount = 0;
     do {
-        printf("%s ? (Yes/No) ", tip.c_str());
+        fprintf(CommandOutput::Out(), "%s ? (Yes/No) ", tip.c_str());
         fflush(stdin);
         std::string info = {};
         size_t i = 0;

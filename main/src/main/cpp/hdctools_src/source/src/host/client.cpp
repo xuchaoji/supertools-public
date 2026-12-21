@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 #include "client.h"
+#include "command_output.h"
 #ifndef TEST_HASH
 #include "hdc_hash_gen.h"
 #endif
@@ -397,12 +398,12 @@ void HdcClient::RunCommand(const string& cmd)
     FILE *procFileInfo = nullptr;
     procFileInfo = popen(cmd.c_str(), "r");
     if (procFileInfo == nullptr) {
-        perror("popen execute failed");
+        fprintf(CommandOutput::Err(), "popen execute failed: %s\n", strerror(errno));
         return;
     }
     char resultBufShell[BUF_SIZE_DEFAULT] = {0};
     while (fgets(resultBufShell, sizeof(resultBufShell), procFileInfo) != nullptr) {
-        printf("%s", resultBufShell);
+        fputs(resultBufShell, CommandOutput::Out());
         if (memset_s(resultBufShell, sizeof(resultBufShell), 0, sizeof(resultBufShell)) != EOK) {
             break;
         }
@@ -568,7 +569,7 @@ void HdcClient::CommandWorker(uv_timer_t *handle)
         uv_timer_stop(handle);
         uv_stop(thisClass->loopMain);
         WRITE_LOG(LOG_DEBUG, "Connect server failed");
-        fprintf(stderr, "Connect server failed\n");
+        fprintf(CommandOutput::Err(), "Connect server failed\n");
         return;
     }
     if (!thisClass->channel->handshakeOK) {
@@ -883,8 +884,8 @@ int HdcClient::ReadChannel(HChannel hChannel, uint8_t *buf, const int bytesIO)
     if (cmd == CMD_CHECK_SERVER && isCheckVersionCmd) {
         WRITE_LOG(LOG_DEBUG, "recieve CMD_CHECK_VERSION command");
         string version(reinterpret_cast<char *>(buf + sizeof(uint16_t)), bytesIO - sizeof(uint16_t));
-        fprintf(stdout, "Client version:%s, server version:%s\n", Base::GetVersion().c_str(), version.c_str());
-        fflush(stdout);
+        fprintf(CommandOutput::Out(), "Client version:%s, server version:%s\n", Base::GetVersion().c_str(), version.c_str());
+        fflush(CommandOutput::Out());
         return 0;
     }
     if (hChannel->remote > RemoteType::REMOTE_NONE && bOffset) {
@@ -919,24 +920,9 @@ int HdcClient::ReadChannel(HChannel hChannel, uint8_t *buf, const int bytesIO)
     }
     s = ListTargetsAll(s);
     if (g_show) {
-#ifdef _WIN32
-        fprintf(stdout, "%s", s.c_str());
-        fflush(stdout);
-#else
-        constexpr int len = 512;
-        int size = s.size() / len;
-        int left = s.size() % len;
-        for (int i = 0; i <= size; i++) {
-            int cnt = len;
-            const char *p = reinterpret_cast<char *>(buf) + i * cnt;
-            if (i == size) {
-                cnt = left;
-            }
-            fprintf(stdout, "%.*s", cnt, p);
-            fflush(stdout);
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-#endif
+        // ListTargetsAll may change the length; never read past the original packet.
+        fwrite(s.data(), 1, s.size(), CommandOutput::Out());
+        fflush(CommandOutput::Out());
     }
     return 0;
 }

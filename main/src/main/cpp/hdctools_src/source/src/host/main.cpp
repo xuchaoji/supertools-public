@@ -15,6 +15,7 @@
 
 #include <iostream>
 #include "ext_client.h"
+#include "command_output.h"
 #include "server.h"
 #include "server_for_client.h"
 
@@ -213,7 +214,7 @@ int RunClientMode(string &commands, string &serverListenString, string &connectK
     HdcClient client(false, serverListenString, &loopMain, commands == CMDSTR_CHECK_SERVER);
     if (!commands.size()) {
         Base::PrintMessage("Unknown operation command...");
-        std::cerr << TranslateCommand::Usage();
+        fputs(TranslateCommand::Usage().c_str(), CommandOutput::Err());
         return 0;
     }
 #ifdef HOST_OHOS
@@ -374,13 +375,13 @@ bool GetCommandlineOptions(int optArgc, const char *optArgv[])
                 if (optind < optArgc && optind >= 0 && string(optArgv[optind]) == "verbose") {
                     usage = Hdc::TranslateCommand::Verbose();
                 }
-                fprintf(stderr, "%s", usage.c_str());
+                fprintf(CommandOutput::Err(), "%s", usage.c_str());
                 needExit = true;
                 return needExit;
             }
             case 'v': {
                 string ver = Base::GetVersion();
-                fprintf(stdout, "%s\n", ver.c_str());
+                fprintf(CommandOutput::Out(), "%s\n", ver.c_str());
                 needExit = true;
                 return needExit;
             }
