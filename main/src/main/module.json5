@@ -48,6 +48,18 @@
     ],
     "extensionAbilities": [
       {
+        "name": "QuickFormAbility",
+        "srcEntry": "./ets/widget/QuickFormAbility.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:quick_form_config"
+          }
+        ]
+      },
+      {
         "name": "MainBackupAbility",
         "srcEntry": "./ets/mainbackupability/MainBackupAbility.ets",
         "type": "backup",

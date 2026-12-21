@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "quick_card_name",
+      "value": "万能快捷卡片"
+    },
+    {
+      "name": "quick_card_desc",
+      "value": "从桌面打开常用工具，点底部的编辑可为每张卡片单独选择工具。"
+    }
+  ]
+}
