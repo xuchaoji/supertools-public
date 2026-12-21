@@ -80,7 +80,7 @@ interface CropCanvasSize {
 @ComponentV2
 export struct HomePage {
   @Local currentIndex: number = 0;
-  @Local independentTools: string[] = [];
+  @Local gripEnabled: boolean = false;
   @Local isHdcVisible: boolean = false;
   /** H5 页面打开入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isH5Visible: boolean = false;
@@ -352,12 +352,12 @@ export struct HomePage {
     }
     // 恢复拖拽排序后的位置记忆
     this.restoreToolOrder();
-    this.refreshLaunchModes();
     // 沉浸光感：订阅系统深/浅色模式
     this.initThemeListener();
     // Tab 栏宽度初值（vp）：首帧 onAreaChange 之前也能按“居中”正确摆放
     this.barAreaWidth = this.screenWidthVp();
     // 智感握姿：订阅握持姿态变化（宽度固定，仅左右位置跟随握持侧）
+    this.gripEnabled = PreferencesUtil.getBooleanSync(SpKeys.TAB_GRIP_ENABLED, false);
     this.initGripListener();
     // 恢复已设置的壁纸
     this.wallpaperPath = WallpaperUtil.getPath();
@@ -432,6 +432,18 @@ export struct HomePage {
     return Math.min(Math.max(centered, 0), maxLeft);
   }
 
+  private setGripEnabled(enabled: boolean): void {
+    if (enabled === this.gripEnabled) return;
+    this.gripEnabled = enabled;
+    PreferencesUtil.putSync(SpKeys.TAB_GRIP_ENABLED, enabled);
+    if (enabled) {
+      this.initGripListener();
+    } else {
+      this.releaseGripListener();
+      this.applyGripSide(0);
+    }
+  }
+
   /**
    * 订阅智感握姿（握持姿态变化）。
    *
@@ -442,6 +454,7 @@ export struct HomePage {
    *   “与当前值相同则忽略”避免胶囊左右抖动。
    */
   private initGripListener(): void {
+    if (!this.gripEnabled || this.gripSupported) return;
     try {
       // API 20 以下没有 HoldingHandStatus，直接保持居中
       if (LightSense.sdkApiVersion() < 20) {
@@ -473,7 +486,7 @@ export struct HomePage {
 
   /** 握姿防抖：姿态稳定 GRIP_DEBOUNCE_MS 后才移动胶囊 */
   private scheduleGripSide(side: number): void {
-    if (side === this.pendingGripSide) {
+    if (!this.gripEnabled || !this.gripSupported || side === this.pendingGripSide) {
       return;
     }
     this.pendingGripSide = side;
@@ -498,8 +511,9 @@ export struct HomePage {
     hilog.info(0x0000, TAG, 'grip applied -> side=%{public}d', side);
   }
 
-  /** 退订智感握姿（页面销毁时释放） */
+  /** 关闭开关或销毁页面时清空防抖状态，重新开启后允许同侧事件。 */
   private releaseGripListener(): void {
+    this.pendingGripSide = 0;
     if (this.gripDebounceTimer !== -1) {
       clearTimeout(this.gripDebounceTimer);
       this.gripDebounceTimer = -1;
@@ -906,7 +920,6 @@ export struct HomePage {
     this.isAdsKitVisible = visible;
     this.isRouterDemoVisible = visible;
     this.isGameVisible = visible;
-    this.refreshLaunchModes();
   }
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
@@ -922,13 +935,9 @@ export struct HomePage {
         item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
   }
 
-  private launchableTools(): ToolCardItem[] {
-    return this.visibleTools().filter((item: ToolCardItem) => ToolLaunch.supports(String(item.name)));
-  }
-
-  private refreshLaunchModes(): void {
-    this.independentTools = this.launchableTools().map((item: ToolCardItem) => String(item.name))
-      .filter((name: string) => ToolLaunch.isIndependent(name));
+  private launchableTools(): string[] {
+    return this.visibleTools().map((item: ToolCardItem) => String(item.name))
+      .filter((name: string) => ToolLaunch.supports(name));
   }
 
   private async openTool(name: string, independent?: boolean): Promise<void> {
@@ -1380,33 +1389,25 @@ export struct HomePage {
           })
         }
 
-        Text('工具打开方式')
+        Text('工具与导航')
           .margin({ left: '8vp', top: '8vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
           .fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-        Text('开启后在多任务中单独显示，关闭后在工具箱内打开。点卡片上的「⋯」可临时选择。')
-          .margin({ left: 8, right: 8 })
-          .fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-          .textShadow(ImmersiveStyles.textShadow(this.isDark))
-
         SettingGroup() {
-          ForEach(this.launchableTools(), (item: ToolCardItem) => {
-            SettingSwitchItem({
-              title: String(item.name),
-              isOn: this.independentTools.includes(String(item.name)),
-              onChange: (isOn: boolean) => {
-                const name = String(item.name);
-                if (isOn !== this.independentTools.includes(name)) {
-                  ToolLaunch.setIndependent(name, isOn);
-                  this.refreshLaunchModes();
-                }
-              }
+          ListItem() {
+            SettingsLink({
+              title: '工具打开方式', destination: PageNames.TOOL_LAUNCH_SETTINGS,
+              toolNames: this.launchableTools()
             })
-          }, (item: ToolCardItem) => String(item.name))
+          }
+          SettingSwitchItem({
+            title: 'Tab 栏智感握姿',
+            isOn: this.gripEnabled,
+            onChange: (enabled: boolean) => { this.setGripEnabled(enabled); }
+          })
         }
 
         Text('独立小工具:')

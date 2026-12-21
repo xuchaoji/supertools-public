@@ -1,6 +1,7 @@
 export class PageNames {
   public static readonly GUIDE_PAGE: string = 'guidePage';
   public static readonly ABOUT_PAGE: string = 'aboutPage';
+  public static readonly TOOL_LAUNCH_SETTINGS: string = 'toolLaunchSettings';
   public static readonly PRIVACY_PAGE: string = 'privacyPage';
   public static readonly SPLASH_PAGE: string = 'splashPage';
   public static readonly HOME_PAGE: string = 'HomePage';

@@ -4,6 +4,7 @@ import { HMRouterMgr } from '@hadss/hmrouter';
 export struct SettingsLink {
   @Require @Param title: string;
   @Require @Param destination: string;
+  @Param toolNames?: string[];
 
   build() {
     Row() {
@@ -20,7 +21,13 @@ export struct SettingsLink {
     .constraintSize({ minHeight: 56 })
     .padding(16)
     .accessibilityGroup(true)
-    .onClick(() => { HMRouterMgr.push({ pageUrl: this.destination }) })
+    .onClick(() => {
+      if (this.toolNames) {
+        HMRouterMgr.push({ pageUrl: this.destination, param: this.toolNames.slice() });
+      } else {
+        HMRouterMgr.push({ pageUrl: this.destination });
+      }
+    })
   }
 }
 

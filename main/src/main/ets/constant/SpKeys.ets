@@ -9,6 +9,7 @@ export class SpKeys {
   public static readonly WEB_SERVER_MAX_TRANSFER_MB: string = 'web_server_max_transfer_mb';
   public static readonly AUTO_START_ENABLED: string = 'auto_start_enabled';
   public static readonly TOOL_ORDER: string = 'tool_order';
+  public static readonly TAB_GRIP_ENABLED: string = 'tab_grip_enabled';
   public static readonly HDC_DEBUG_LOG: string = 'hdc_debug_log';
   public static readonly WALLPAPER_PATH: string = 'wallpaper_path';
   /** 壁纸模糊度（0~100，0=不模糊） */
