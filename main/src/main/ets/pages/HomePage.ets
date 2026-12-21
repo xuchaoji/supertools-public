@@ -31,6 +31,7 @@ import { WebServerUtil } from "../utils/WebServerUtil";
 import { FloatWindowUtil } from "../utils/FloatWindowUtil";
 import { RouterEntryParams } from "../model/RouterDemoParams";
 import { Toast } from "../utils/Toast";
+import { ToolLaunch } from '../utils/ToolLaunch';
 
 const TAG: string = 'HOME_PAGE';
 
@@ -79,6 +80,7 @@ interface CropCanvasSize {
 @ComponentV2
 export struct HomePage {
   @Local currentIndex: number = 0;
+  @Local independentTools: string[] = [];
   @Local isHdcVisible: boolean = false;
   /** H5 页面打开入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isH5Visible: boolean = false;
@@ -133,11 +135,9 @@ export struct HomePage {
     },
     {
       name: 'H5 页面打开',
-      desc: '应用内打开 H5 / https 链接',
+      desc: '打开 H5 / https 链接',
       icon: $r('app.media.h5_page'),
-      onClick: (event: ClickEvent) => {
-        HMRouterMgr.push({ pageUrl: PageNames.H5_PAGE })
-      }
+      onClick: () => { this.openTool('H5 页面打开'); }
     },
     {
       name: '录屏',
@@ -151,9 +151,7 @@ export struct HomePage {
       name: '本地web服务',
       desc: '构建本地静态web服务器',
       icon: $r('app.media.web_server'),
-      onClick: () => {
-        HMRouterMgr.push({ pageUrl: PageNames.LOCAL_WEB_PAGE })
-      }
+      onClick: () => { this.openTool('本地web服务'); }
     },
     {
       name: '取色器',
@@ -176,9 +174,7 @@ export struct HomePage {
       name: 'Markdown',
       desc: 'Markdown 编辑、预览与本地保存',
       icon: $r('app.media.markdown_notes'),
-      onClick: () => {
-        HMRouterMgr.push({ pageUrl: PageNames.MARKDOWN_NOTES_PAGE })
-      }
+      onClick: () => { this.openTool('Markdown'); }
     }
     ,
     {
@@ -194,22 +190,13 @@ export struct HomePage {
       name: 'DSH 面板',
       desc: '扫码连接 DSH，查看会话、日志并处理审批',
       icon: $r('app.media.hdc_debug'),
-      onClick: async () => {
-        try {
-          const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          await context.startAbility({ bundleName: context.abilityInfo.bundleName, abilityName: 'DSHPanelAbility' });
-        } catch (err) {
-          Toast.show('DSH 面板启动失败');
-        }
-      }
+      onClick: () => { this.openTool('DSH 面板'); }
     },
     {
       name: 'HDC 调试',
       desc: '本地 HDC 终端，直连 hdcd 调试本机',
       icon: $r('app.media.hdc_debug'),
-      onClick: (event: ClickEvent) => {
-        HMRouterMgr.push({ pageUrl: PageNames.HDC_DEBUG_PAGE })
-      }
+      onClick: () => { this.openTool('HDC 调试'); }
     }
   ,
   {
@@ -365,6 +352,7 @@ export struct HomePage {
     }
     // 恢复拖拽排序后的位置记忆
     this.restoreToolOrder();
+    this.refreshLaunchModes();
     // 沉浸光感：订阅系统深/浅色模式
     this.initThemeListener();
     // Tab 栏宽度初值（vp）：首帧 onAreaChange 之前也能按“居中”正确摆放
@@ -918,6 +906,7 @@ export struct HomePage {
     this.isAdsKitVisible = visible;
     this.isRouterDemoVisible = visible;
     this.isGameVisible = visible;
+    this.refreshLaunchModes();
   }
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
@@ -931,6 +920,30 @@ export struct HomePage {
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
       !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||
         item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
+  }
+
+  private launchableTools(): ToolCardItem[] {
+    return this.visibleTools().filter((item: ToolCardItem) => ToolLaunch.supports(String(item.name)));
+  }
+
+  private refreshLaunchModes(): void {
+    this.independentTools = this.launchableTools().map((item: ToolCardItem) => String(item.name))
+      .filter((name: string) => ToolLaunch.isIndependent(name));
+  }
+
+  private async openTool(name: string, independent?: boolean): Promise<void> {
+    try {
+      await ToolLaunch.open(this.getUIContext(), name, independent);
+    } catch (err) {
+      Toast.show(`${name}启动失败`);
+    }
+  }
+
+  private launchMenu(name: string): MenuElement[] {
+    return [
+      { value: '在应用内打开', action: () => { this.openTool(name, false); } },
+      { value: '在独立任务中打开', action: () => { this.openTool(name, true); } }
+    ];
   }
 
   /** 保存当前工具卡片顺序（按 name） */
@@ -1367,6 +1380,35 @@ export struct HomePage {
           })
         }
 
+        Text('工具打开方式')
+          .margin({ left: '8vp', top: '8vp' })
+          .fontSize($r('sys.float.Body_L'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('sys.color.font_secondary'))
+          .textShadow(ImmersiveStyles.textShadow(this.isDark))
+
+        Text('开启后在多任务中单独显示，关闭后在工具箱内打开。点卡片上的「⋯」可临时选择。')
+          .margin({ left: 8, right: 8 })
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .textShadow(ImmersiveStyles.textShadow(this.isDark))
+
+        SettingGroup() {
+          ForEach(this.launchableTools(), (item: ToolCardItem) => {
+            SettingSwitchItem({
+              title: String(item.name),
+              isOn: this.independentTools.includes(String(item.name)),
+              onChange: (isOn: boolean) => {
+                const name = String(item.name);
+                if (isOn !== this.independentTools.includes(name)) {
+                  ToolLaunch.setIndependent(name, isOn);
+                  this.refreshLaunchModes();
+                }
+              }
+            })
+          }, (item: ToolCardItem) => String(item.name))
+        }
+
         Text('独立小工具:')
           .margin({ left: '8vp', top: '8vp' })
           .fontSize($r('sys.float.Body_L'))
@@ -1772,6 +1814,21 @@ export struct HomePage {
                 .width('100%')
                 .height('100%')
                 .padding({ left: 6, right: 6, top: 10, bottom: 10 })
+                .onClick((event: ClickEvent) => { item.onClick(event); })
+
+                // 长按留给 Grid 拖拽；菜单与卡片点击区域为兄弟节点，避免同时触发启动。
+                if (ToolLaunch.supports(String(item.name))) {
+                  Text('⋯')
+                    .fontSize(18)
+                    .fontColor($r('sys.color.font_secondary'))
+                    .textAlign(TextAlign.Center)
+                    .width(28)
+                    .height(32)
+                    .position({ right: 0, top: 0 })
+                    .hitTestBehavior(HitTestMode.Block)
+                    .accessibilityText(`${String(item.name)}，选择本次打开方式`)
+                    .bindMenu(this.launchMenu(String(item.name)))
+                }
               }
               .width('100%')
               .height('100%')
@@ -1789,9 +1846,6 @@ export struct HomePage {
                 offsetY: 4
               })
             }
-            .onClick((event) => {
-              item.onClick(event);
-            })
             .height(112)
             .onAreaChange((oldValue: Area, newValue: Area) => {
               this.itemData.width = (newValue.width as number) * 1.1;

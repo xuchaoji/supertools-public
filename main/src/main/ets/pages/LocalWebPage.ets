@@ -72,6 +72,8 @@ class WebViewModel {
 @HMRouter({ pageUrl: PageNames.LOCAL_WEB_PAGE })
 @ComponentV2
 export struct LocalWebPage {
+  @Event onExit: () => void = () => { HMRouterMgr.pop(); };
+  @Event onHistory: () => void = () => { HMRouterMgr.push({ pageUrl: 'WebHistoryPage' }); };
   @Local viewModel: WebViewModel = new WebViewModel();
   private context = getContext(this) as common.UIAbilityContext;
   private newFolderDialogController: CustomDialogController | null = null;
@@ -637,7 +639,7 @@ export struct LocalWebPage {
           .fontSize(13).height(36).padding({ left: 10, right: 10 })
           .backgroundColor('#180A59F7').fontColor($r('sys.color.font_emphasize'))
           .margin({ right: 8 })
-          .onClick(() => { HMRouterMgr.push({ pageUrl: 'WebHistoryPage' }); })
+          .onClick(() => { this.onHistory(); })
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.isServerRunning }).onChange(() => this.toggleServer())
       }
       // 光感状态卡片：通透玻璃 + 边缘折射（非磨砂），壁纸透出
@@ -865,7 +867,7 @@ export struct LocalWebPage {
             // ---------- 标题栏 ----------
             if (!this.scrollHeader.hidden) {
               Column() {
-                PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传' })
+                PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传', onBack: this.onExit })
                   .padding(ToolLayout.headerArea())
               }
               .width('100%')

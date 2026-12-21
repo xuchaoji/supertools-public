@@ -6,6 +6,7 @@ import { AppUtil } from '@pura/harmony-utils';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperUtil } from '../utils/WallpaperUtil';
 import { getQuickRoute } from '../widget/QuickData';
+import { ToolLaunch } from '../utils/ToolLaunch';
 import { GlobalContextHolder } from '../utils/GlobalContextHolder';
 
 interface QuickEditParams {
@@ -51,6 +52,13 @@ struct Index {
     this.pendingAction = '';
     const pageUrl = getQuickRoute(parts[0]);
     if (!pageUrl) return;
+    const tool = ToolLaunch.independentName(pageUrl);
+    if (tool) {
+      ToolLaunch.open(this.getUIContext(), tool, true).catch(() => {
+        HMRouterMgr.push({ navigationId: 'MainNavigation', pageUrl: pageUrl });
+      });
+      return;
+    }
     if (pageUrl === PageNames.HOME_PAGE) {
       GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.emit('quickShowTools');
     }

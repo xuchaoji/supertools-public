@@ -179,6 +179,9 @@ struct Index {
 
   aboutToAppear(): void {
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    if (context.abilityInfo.name === 'MainAbility') {
+      this.darkMode = this.getUIContext().getMediaQuery().matchMediaSync('(dark-mode: true)').matches;
+    }
     this.store = new PanelStore(context);
     this.disposed = false;
     this.pet = new FloatPetPresenter(context);

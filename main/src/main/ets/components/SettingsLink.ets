@@ -25,7 +25,7 @@ export struct SettingsLink {
 }
 
 @Builder
-export function settingsHeader(title: string) {
+export function settingsHeader(title: string, onExit?: () => void) {
   Row({ space: 12 }) {
     Button({ type: ButtonType.Circle }) {
       SymbolGlyph($r('sys.symbol.chevron_left'))
@@ -36,7 +36,10 @@ export function settingsHeader(title: string) {
     .height(44)
     .backgroundColor(Color.Transparent)
     .accessibilityText('返回')
-    .onClick(() => { HMRouterMgr.pop() })
+    .onClick(() => {
+      if (onExit) onExit();
+      else HMRouterMgr.pop();
+    })
     Text(title)
       .fontSize(22)
       .fontWeight(FontWeight.Bold)

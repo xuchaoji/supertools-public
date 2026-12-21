@@ -19,6 +19,7 @@ function transferSize(bytes: number): string {
 @HMRouter({ pageUrl: 'WebHistoryPage' })
 @Component
 export struct WebHistoryPage {
+  onExit?: () => void;
   @StorageProp('WebHistoryVersion') @Watch('reload') version: number = 0;
   @State hits: WebHit[] = [];
   @State safeBottom: string = '0px';
@@ -63,7 +64,7 @@ export struct WebHistoryPage {
 
   build() {
     Column() {
-      settingsHeader('访问记录')
+      settingsHeader('访问记录', this.onExit)
       Row({ space: 8 }) {
         Text('仅保留最近 200 次成功的文件传输').fontSize(13)
           .fontColor($r('sys.color.font_secondary')).layoutWeight(1)

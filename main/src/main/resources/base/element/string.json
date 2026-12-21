@@ -1,5 +1,10 @@
 {
   "string": [
+    { "name": "task_panel", "value": "DSH 面板" },
+    { "name": "task_terminal", "value": "HDC 调试" },
+    { "name": "task_notes", "value": "Markdown 笔记" },
+    { "name": "task_web", "value": "本地 Web 服务" },
+    { "name": "task_browser", "value": "H5 页面打开" },
     {
       "name": "module_desc",
       "value": "SuperTools"

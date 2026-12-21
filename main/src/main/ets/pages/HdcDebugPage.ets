@@ -1,7 +1,7 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { PageHeader } from '../components/PageHeader';
 import { ToolLayout } from '../utils/ToolLayout';
-import { HMRouter } from "@hadss/hmrouter";
+import { HMRouter, HMRouterMgr } from "@hadss/hmrouter";
 import hilog from "@ohos.hilog";
 import { PreferencesUtil } from "@pura/harmony-utils";
 import { HdcService, HdcShellResult, HDC_BUSY_EXIT_CODE } from "../utils/HdcService";
@@ -57,6 +57,7 @@ const TERM_FONT_DEFAULT: number = 13;
 @Entry
 @ComponentV2
 export struct HdcDebugPage {
+  @Event onExit: () => void = () => { HMRouterMgr.pop(); };
   @Local entries: TerminalEntry[] = [];
   @Local inputText: string = "";
   @Local isRunning: boolean = false;
@@ -669,7 +670,7 @@ export struct HdcDebugPage {
   @Builder
   headerRow() {
     Row({ space: 8 }) {
-      PageHeader({ title: 'HDC Debug', subtitle: '设备连接与命令终端' }).layoutWeight(1)
+      PageHeader({ title: 'HDC Debug', subtitle: '设备连接与命令终端', onBack: this.onExit }).layoutWeight(1)
       Text("Copy").fontSize(12).fontColor($r('sys.color.font_secondary'))
         .textShadow(ImmersiveStyles.textShadow(this.isDark))
         .padding({ left: 10, right: 10, top: 5, bottom: 5 })

@@ -39,11 +39,41 @@
       },
       {
         "name": "DSHPanelAbility",
+        "label": "$string:task_panel",
         "startWindowIcon": "$media:chaoji_bust_style",
         "startWindowBackground": "$color:dsh_start_window_background",
         "srcEntry": "./ets/dsh/dshpanelability/DSHPanelAbility.ets",
         "exported": false,
         "backgroundModes": ["dataTransfer"]
+      },
+      {
+        "name": "HdcAbility",
+        "label": "$string:task_terminal",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "launchType": "singleton",
+        "exported": false
+      },
+      {
+        "name": "MarkdownAbility",
+        "label": "$string:task_notes",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "launchType": "singleton",
+        "exported": false
+      },
+      {
+        "name": "LocalWebAbility",
+        "label": "$string:task_web",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "launchType": "singleton",
+        "backgroundModes": ["dataTransfer"],
+        "exported": false
+      },
+      {
+        "name": "BrowserAbility",
+        "label": "$string:task_browser",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "launchType": "multiton",
+        "exported": false
       }
     ],
     "extensionAbilities": [
@@ -134,7 +164,8 @@
         "usedScene": {
           "abilities": [
             "MainAbility",
-            "DSHPanelAbility"
+            "DSHPanelAbility",
+            "LocalWebAbility"
           ],
           "when": "always"
         },
@@ -154,7 +185,8 @@
         "reason": "$string:CameraPermissions_desc",
         "usedScene": {
           "abilities": [
-            "EntryAbility"
+            "MainAbility",
+            "BrowserAbility"
           ],
           "when": "inuse"
         }

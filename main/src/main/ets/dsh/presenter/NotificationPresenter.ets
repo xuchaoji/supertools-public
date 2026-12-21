@@ -58,7 +58,8 @@ export class NotificationPresenter {
     try {
       const want: Want = {
         bundleName: this.context.abilityInfo.bundleName,
-        abilityName: this.context.abilityInfo.name
+        // 带操作参数的通知始终交给非导出的面板入口，主入口不接收审批指令。
+        abilityName: extra === undefined ? this.context.abilityInfo.name : 'DSHPanelAbility'
       };
       if (extra !== undefined) {
         want.parameters = extra;

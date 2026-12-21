@@ -2,7 +2,7 @@ import { ScrollHeader } from '../utils/ScrollHeader';
 import { SafeArea } from '../utils/SafeArea';
 import { PageHeader } from '../components/PageHeader';
 import { ToolLayout } from '../utils/ToolLayout';
-import { HMRouter } from '@hadss/hmrouter';
+import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import promptAction from '@ohos.promptAction';
 import pasteboard from '@ohos.pasteboard';
 import { common, Want } from '@kit.AbilityKit';
@@ -11,7 +11,6 @@ import { mediaquery } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { PreferencesUtil } from '@pura/harmony-utils';
 import { URLParserUtil, ParsedQueryParam, ParsedURLResult } from '../utils/URLParserUtil';
-import { GlobalContextHolder } from '../utils/GlobalContextHolder';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { ScanQrOverlay } from '../components/ScanQrOverlay';
 import { GlassButton } from '../components/GlassButton';
@@ -37,6 +36,8 @@ interface MenuElement {
 @HMRouter({ pageUrl: 'h5Page' })
 @ComponentV2
 export struct H5Page {
+  @Event onExit: () => void = () => { HMRouterMgr.pop(); };
+  @Event bindBack: (back: () => boolean) => void = () => {};
   @Local safeBottom: string = '0px';
   @Local scrollHeader: ScrollHeader = new ScrollHeader();
   private bodyScroller: Scroller = new Scroller();
@@ -61,6 +62,16 @@ export struct H5Page {
 
   aboutToAppear(): void {
     this.safeBottom = SafeArea.bottom();
+    this.bindBack(() => {
+      if (this.isScanning) {
+        this.isScanning = false;
+      } else if (this.openedUrl.length > 0) {
+        this.exitViewer();
+      } else {
+        return false;
+      }
+      return true;
+    });
     this.initThemeListener();
     this.isScanVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_SCAN_PARSE, false);
     this.historyList = LinkHistoryUtil.load(SpKeys.H5_HISTORY);
@@ -214,7 +225,7 @@ export struct H5Page {
       return;
     }
     try {
-      const context: common.UIAbilityContext | undefined = GlobalContextHolder.getInstance().uiAbilityContext;
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       if (!context) {
         promptAction.showToast({ message: '无法获取应用上下文', duration: 1500 });
         return;
@@ -306,7 +317,7 @@ export struct H5Page {
       Column({ space: ToolLayout.gap }) {
         if (!this.scrollHeader.hidden) {
           Column() {
-            PageHeader({ title: 'H5 页面打开', subtitle: '输入链接，应用内打开 H5 网页' })
+            PageHeader({ title: 'H5 页面打开', subtitle: '输入链接，应用内打开 H5 网页', onBack: this.onExit })
           }
           .width('100%')
           .transition(ScrollHeader.transition())

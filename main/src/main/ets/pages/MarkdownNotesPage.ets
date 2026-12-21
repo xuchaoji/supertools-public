@@ -15,6 +15,9 @@ import { LightSense } from '../utils/LightSense';
 @HMRouter({ pageUrl: PageNames.MARKDOWN_NOTES_PAGE })
 @ComponentV2
 export struct MarkdownNotesPage {
+  @Param standalone: boolean = false;
+  @Event onExit: () => void = () => { HMRouterMgr.pop(); };
+  @Event bindTask: (back: () => boolean, hide: () => void) => void = () => {};
   @Local safeBottom: string = '0px';
   @Local scrollHeader: ScrollHeader = new ScrollHeader();
   /** 宿主全局光感档位：HSP 不能 import HAP 的 LightSense，由壳显式传入。 */
@@ -33,7 +36,11 @@ export struct MarkdownNotesPage {
   }
 
   aboutToAppear(): void {
-    this.owner = HMRouterMgr.getCurrentLifecycleOwner(this);
+    if (this.standalone) {
+      this.bindTask(this.backObserver, this.hideObserver);
+    } else {
+      this.owner = HMRouterMgr.getCurrentLifecycleOwner(this);
+    }
     this.owner?.addObserver(HMLifecycleState.onBackPressed, this.backObserver);
     this.owner?.addObserver(HMLifecycleState.onHidden, this.hideObserver);
     this.safeBottom = SafeArea.bottom();
@@ -54,7 +61,7 @@ export struct MarkdownNotesPage {
           this.scrollHeader.update(this.getUIContext(), dy, state, position);
         },
         onBack: (): void => {
-          HMRouterMgr.pop();
+          this.onExit();
         }
       })
     }

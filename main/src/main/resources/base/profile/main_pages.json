@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/ToolTask",
     "dsh/pages/Index",
     "dsh/pages/Nodes",
     "dsh/pages/PetOverlayLive",
