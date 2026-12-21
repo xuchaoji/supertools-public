@@ -55,13 +55,14 @@ struct Index {
       GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.emit('quickShowTools');
     }
     // 已打开的工具直接回到原实例；编辑页则始终使用本次点击的卡片参数。
-    if (parts[0] !== 'edit' && paths.includes(pageUrl)) {
+    const editing = parts[0] === 'edit' || parts[0] === 'webEdit';
+    if (!editing && paths.includes(pageUrl)) {
       if (paths[paths.length - 1] !== pageUrl) {
         HMRouterMgr.pop({ navigationId: 'MainNavigation', pageUrl: pageUrl });
       }
       return;
     }
-    if (parts[0] === 'edit') {
+    if (editing) {
       const param: QuickEditParams = { id: parts[1], size: Number(parts[2]) };
       HMRouterMgr.push({ navigationId: 'MainNavigation', pageUrl: pageUrl, param: param });
     } else {

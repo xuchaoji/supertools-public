@@ -23,6 +23,7 @@ export const QUICK_ITEMS: QuickItem[] = [
 ];
 
 export function getQuickRoute(key: string): string {
+  if (key === 'webEdit') return 'WebEditPage';
   if (key === 'edit') return 'QuickEditPage';
   const item = QUICK_ITEMS.find((entry: QuickItem) => entry.key === key);
   return item ? item.route : '';

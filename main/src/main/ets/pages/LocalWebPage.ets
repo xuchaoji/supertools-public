@@ -1,6 +1,6 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { ToolLayout } from '../utils/ToolLayout';
-import { HMRouter } from '@hadss/hmrouter';
+import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { PageNames } from '../constant/PageNames';
 import { SpKeys } from '../constant/SpKeys';
 import { WebServerUtil } from '../utils/WebServerUtil';
@@ -633,6 +633,11 @@ export struct LocalWebPage {
           }
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
+        Button('访问记录')
+          .fontSize(13).height(36).padding({ left: 10, right: 10 })
+          .backgroundColor('#180A59F7').fontColor($r('sys.color.font_emphasize'))
+          .margin({ right: 8 })
+          .onClick(() => { HMRouterMgr.push({ pageUrl: 'WebHistoryPage' }); })
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.isServerRunning }).onChange(() => this.toggleServer())
       }
       // 光感状态卡片：通透玻璃 + 边缘折射（非磨砂），壁纸透出

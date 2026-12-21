@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "WebCard",
+      "displayName": "$string:web_card_name",
+      "description": "$string:web_card_desc",
+      "src": "./ets/widget/WebCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": false,
+      "isDynamic": true,
+      "colorMode": "auto",
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*2", "2*4"]
+    }
+  ]
+}

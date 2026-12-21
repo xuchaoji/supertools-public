@@ -3,6 +3,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { wifiManager } from '@kit.ConnectivityKit';
 import { util } from '@kit.ArkTS';
+import { recordTransfer, setWebRunning } from '../widget/WebMonitor';
 
 const HEADER_LIMIT_BYTES: number = 16 * 1024;
 const DEFAULT_MAX_TRANSFER_BYTES: number = 200 * 1024 * 1024;
@@ -125,6 +126,25 @@ export class WebServerUtil {
     AppStorage.setOrCreate('RecentAccessFile', parts[parts.length - 1]);
   }
 
+  private reportTransfer(filePath: string, direction: string, bytes: number): void {
+    // resolveSafePath 已逐段解码；直接取实际文件相对路径，避免再次解码文件名。
+    const prefix = this.rootDir + '/';
+    if (!filePath.startsWith(prefix)) return;
+    try {
+      recordTransfer(filePath.substring(prefix.length), direction, bytes);
+    } catch (_) {
+      console.warn('[WebServer] 更新传输记录失败');
+    }
+  }
+
+  private notifyRunning(): void {
+    try {
+      setWebRunning(this._isRunning);
+    } catch (_) {
+      console.warn('[WebServer] 更新服务状态失败');
+    }
+  }
+
   private normalizeRoot(path: string): string {
     let normalized: string = path.replace(/\\/g, '/');
     while (normalized.endsWith('/') && normalized.length > 1) {
@@ -193,6 +213,7 @@ export class WebServerUtil {
             }
           });
         });
+        this.notifyRunning();
         resolve('Success');
       });
     });
@@ -209,6 +230,7 @@ export class WebServerUtil {
       console.error(`[WebServer] stop failed: ${JSON.stringify(e)}`);
     }
     this._isRunning = false;
+    this.notifyRunning();
   }
 
   /**
@@ -270,8 +292,12 @@ export class WebServerUtil {
       if (usable.length > 0) {
         if (state.uploadFile) {
           // 顺序写入：writeSync 省略 offset 时从 filePointer 继续，不传绝对偏移。
-          fs.writeSync(state.uploadFile.fd,
+          const written = fs.writeSync(state.uploadFile.fd,
             usable.buffer.slice(usable.byteOffset, usable.byteOffset + usable.byteLength));
+          if (written !== usable.byteLength) {
+            this.failConnection(clientSocket, state, 500, 'Write Failed');
+            return;
+          }
         } else if (state.echoLength < ECHO_LIMIT_BYTES) {
           const room: number = ECHO_LIMIT_BYTES - state.echoLength;
           const take: number = Math.min(room, usable.length);
@@ -297,8 +323,12 @@ export class WebServerUtil {
     }
     if (state.uploadFile) {
       const uploadPath: string = state.uploadPath;
-      this.closeUpload(state);
+      if (!this.closeUpload(state)) {
+        this.failConnection(clientSocket, state, 500, 'Write Failed');
+        return;
+      }
       this.recordAccess(uploadPath);
+      this.reportTransfer(uploadPath, 'up', meta.contentLength);
       this.sendResponse(clientSocket, 200, 'OK', 'application/json',
         this.encoder.encodeInto('{"code":200,"msg":"Success"}'));
       state.closed = true;
@@ -314,15 +344,18 @@ export class WebServerUtil {
     }
   }
 
-  private closeUpload(state: ConnState): void {
+  private closeUpload(state: ConnState): boolean {
     if (state.uploadFile) {
       try {
         fs.closeSync(state.uploadFile);
       } catch (e) {
         console.error(`[WebServer] 关闭上传文件失败: ${JSON.stringify(e)}`);
+        return false;
+      } finally {
+        state.uploadFile = null;
       }
-      state.uploadFile = null;
     }
+    return true;
   }
 
   private failConnection(clientSocket: socket.TCPSocketConnection, state: ConnState,
@@ -488,7 +521,8 @@ export class WebServerUtil {
     }
     try {
       if (fs.accessSync(fullPath) && !fs.statSync(fullPath).isDirectory()) {
-        this.sendFile(clientSocket, fullPath);
+        // 通用 POST 可返回同名静态文件，保留原限流行为，但不作为 GET 下载统计。
+        this.sendFile(clientSocket, fullPath, false);
         return;
       }
     } catch (e) {}
@@ -576,8 +610,8 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
     }
   }
 
-  private sendFile(clientSocket: socket.TCPSocketConnection, filePath: string): void {
-    this.sendFileAsync(clientSocket, filePath).catch((err: Object) => {
+  private sendFile(clientSocket: socket.TCPSocketConnection, filePath: string, trackDownload: boolean = true): void {
+    this.sendFileAsync(clientSocket, filePath, trackDownload).catch((err: Object) => {
       console.error(`[WebServer] 发送文件异常: ${JSON.stringify(err)}`);
       try {
         clientSocket.close();
@@ -586,7 +620,8 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
   }
 
   /** 分片流式发送：峰值内存 O(64KB)，而不是把整个文件读进内存。 */
-  private async sendFileAsync(clientSocket: socket.TCPSocketConnection, filePath: string): Promise<void> {
+  private async sendFileAsync(clientSocket: socket.TCPSocketConnection, filePath: string,
+    trackDownload: boolean): Promise<void> {
     if (!this.checkRateLimit(filePath)) {
       this.sendErrorResponse(clientSocket, 429, 'Too Many Requests (Rate Limited)');
       return;
@@ -616,7 +651,10 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
         await clientSocket.send({ data: read === want ? buffer : buffer.slice(0, read) });
         sent += read;
       }
-      this.recordAccess(filePath);
+      if (sent === total) {
+        this.recordAccess(filePath);
+        if (trackDownload) this.reportTransfer(filePath, 'down', sent);
+      }
     } catch (e) {
       console.error(`[WebServer] Read File Error: ${JSON.stringify(e)}`);
       if (!headerSent) {

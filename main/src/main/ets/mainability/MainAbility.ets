@@ -15,6 +15,7 @@ import { WindowStageHolder } from '../utils/WindowStageHolder';
 import advertising from '@hw-ads/ads';
 import { TargetConstants } from 'main/ets/TargetConstants';
 import { getQuickRoute } from '../widget/QuickData';
+import { setWebRunning } from '../widget/WebMonitor';
 
 const DOMAIN = 0x0000;
 
@@ -33,6 +34,7 @@ export default class MainAbility extends UIAbility {
     BackgroundServiceManager.init(this.context);
     FloatWindowUtil.init(this.context);
     GlobalContextHolder.getInstance().uiAbilityContext = this.context;
+    setWebRunning(WebServerUtil.getInstance().isRunning);
     HMRouterMgr.openLog("INFO")
     HMRouterMgr.init({ context: this.context })
     AppStorage.setOrCreate<string>('PendingQuickAction', '');

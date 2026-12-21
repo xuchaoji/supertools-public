@@ -60,6 +60,18 @@
         ]
       },
       {
+        "name": "WebFormAbility",
+        "srcEntry": "./ets/widget/WebFormAbility.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:web_form_config"
+          }
+        ]
+      },
+      {
         "name": "MainBackupAbility",
         "srcEntry": "./ets/mainbackupability/MainBackupAbility.ets",
         "type": "backup",
