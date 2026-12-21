@@ -861,7 +861,7 @@ export struct HomePage {
 
   /** 内容底部避让（vp）：盖住悬浮 Tab 栏 + 呼吸间距，保证最后一行能滚到胶囊上方 */
   private getContentBottomInset(): number {
-    return TAB_BAR_CONTENT_INSET;
+    return TAB_BAR_CONTENT_INSET + this.getUIContext().px2vp(AppUtil.getNavigationIndicatorHeight());
   }
 
   /** Tab 点击统一处理：切换 + 隐藏入口组合点击检测（手绘兜底胶囊与官方悬浮栏共用） */
@@ -1006,6 +1006,8 @@ export struct HomePage {
     }
     .width('100%')
     .height(TAB_BAR_AREA_HEIGHT)
+    // 只有胶囊避开手势区，底下的滚动视口保持全高。
+    .margin({ bottom: `${AppUtil.getNavigationIndicatorHeight()}px` })
     .onAreaChange((_oldValue: Area, newValue: Area) => {
       const w = newValue.width as number;
       if (w > 0 && Math.abs(w - this.barAreaWidth) > 1) {
@@ -1249,7 +1251,7 @@ export struct HomePage {
    * 主 Tab 容器：
    * - 内容 Tabs 隐藏系统 TabBar，负责页面内容与左右滑动；
    * - 底部叠加一条独立的小宽度 Tabs/胶囊，负责沉浸光感与点击；
-   * - 内容底部留 96vp，最后一行可以滚到胶囊上方。
+   * - 只在滚动内容末尾避让，视口延伸到胶囊下方。
    */
   @Builder
   mainTabs() {
@@ -1289,12 +1291,8 @@ export struct HomePage {
     }
     .width('100%')
     .height('100%')
-    // 页面底色必须一直铺到系统手势条上沿：否则 Stack 的底部 padding 区域会
-    // 露出 NavDestination 的白色底，形成一条“底部没有沉浸”的白条。
     // 有壁纸时透明让壁纸透出，无壁纸时与内容区同一灰底。
     .backgroundColor(this.wallpaperPath === '' ? $r('sys.color.background_secondary') : Color.Transparent)
-    // 给系统手势条留出区域，悬浮胶囊悬浮在其上方
-    .padding({ bottom: `${AppUtil.getNavigationIndicatorHeight()}px` })
   }
 
   @Builder
@@ -1573,12 +1571,12 @@ export struct HomePage {
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
+      .padding({ bottom: this.getContentBottomInset() })
       // [Pad大屏适配] 限制最大宽度
       .constraintSize({ maxWidth: 800 })
     }
     .scrollBar(BarState.Auto)
     .padding({
-      bottom: this.getContentBottomInset(), // 悬浮 Tab 栏避让，避免列表被遮挡
       left: '16vp',
       right: '16vp'
     })
@@ -1789,6 +1787,16 @@ export struct HomePage {
               this.itemData.height = (newValue.height as number) * 1.1;
             })
         }, (item: ToolCardItem) => JSON.stringify(item))
+        // 跨整行的尾部占位随卡片滚动，不缩短 Grid 视口；拖拽索引仍只接受真实工具。
+        GridItem() {
+          Row().width('100%').height('100%')
+        }
+        .columnStart(0)
+        .columnEnd(2)
+        .height(this.getContentBottomInset())
+        .selectable(false)
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel('no-hide-descendants')
       }
       .scrollBar(BarState.Off)
       .editMode(true)
@@ -1824,12 +1832,10 @@ export struct HomePage {
       .columnsGap(8)
       .rowsGap(8)
       .columnsTemplate('1fr 1fr 1fr')
-      // 底部预留悬浮 Tab 栏避让空间，最后一排卡片可滚动到悬浮栏上方
       .padding({
         left: 12,
         right: 12,
-        top: 12,
-        bottom: 12
+        top: 12
       })
       .edgeEffect(EdgeEffect.Spring)
       // [Pad大屏适配]
@@ -1837,8 +1843,6 @@ export struct HomePage {
     }
     .height('100%')
     .width('100%')
-    // 悬浮 Tab 栏避让，保证最后一排卡片可滚动到悬浮栏上方
-    .padding({ bottom: this.getContentBottomInset() })
     .align(Alignment.Center)
   }
 }
