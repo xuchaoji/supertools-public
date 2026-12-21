@@ -1,7 +1,7 @@
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { SettingGroup } from '../components/SettingGroup';
 import { SettingSwitchItem } from '../components/SettingSwitchItem';
-import { settingsHeader } from '../components/SettingsLink';
+import { SettingsPage } from '../components/SettingsLink';
 import { PageNames } from '../constant/PageNames';
 import { SafeArea } from '../utils/SafeArea';
 import { ToolLaunch } from '../utils/ToolLaunch';
@@ -26,13 +26,14 @@ export struct ToolLaunchSettingsPage {
   }
 
   build() {
-    Column() {
-      settingsHeader('工具打开方式')
+    SettingsPage({ title: '工具打开方式', bottom: SafeArea.bottom() }) {
       Scroll() {
         Column({ space: 12 }) {
-          Text('开启后，工具会在多任务中单独显示。关闭后，在工具箱内打开。')
-            .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
           SettingGroup() {
+            ListItem() {
+              Text('开启后，工具会在多任务中单独显示。关闭后，在工具箱内打开。')
+                .fontSize(14).fontColor($r('sys.color.font_primary')).width('100%').padding(16)
+            }
             ForEach(this.names, (name: string) => {
               SettingSwitchItem({
                 title: name,
@@ -44,12 +45,13 @@ export struct ToolLaunchSettingsPage {
                 }
               })
             }, (name: string) => name)
+            ListItem() {
+              Text('点工具卡片上的「⋯」可临时选择，不会更改这里的设置。')
+                .fontSize(13).fontColor($r('sys.color.font_primary')).width('100%').padding(16)
+            }
           }
-          Text('点工具卡片上的「⋯」可临时选择，不会更改这里的设置。')
-            .fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
-        }.width('100%').padding(16)
+        }.width('100%').constraintSize({ maxWidth: 600 }).padding(16)
       }.layoutWeight(1).align(Alignment.Top).width('100%')
-    }.width('100%').height('100%').padding({ bottom: SafeArea.bottom() })
-    .backgroundColor($r('sys.color.background_secondary'))
+    }
   }
 }

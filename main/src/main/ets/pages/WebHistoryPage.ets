@@ -1,5 +1,5 @@
-import { HMRouter } from '@hadss/hmrouter';
-import { settingsHeader } from '../components/SettingsLink';
+import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
+import { SettingsPage } from '../components/SettingsLink';
 import { SafeArea } from '../utils/SafeArea';
 import { WebHit, getHistory, clearHistory } from '../widget/WebMonitor';
 
@@ -63,17 +63,20 @@ export struct WebHistoryPage {
   }
 
   build() {
-    Column() {
-      settingsHeader('访问记录', this.onExit)
+    SettingsPage({ title: '访问记录', bottom: this.safeBottom, onBack: () => {
+      if (this.onExit) this.onExit();
+      else HMRouterMgr.pop();
+    } }) {
       Row({ space: 8 }) {
         Text('仅保留最近 200 次成功的文件传输').fontSize(13)
           .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
         Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
           .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
           .onClick(() => { this.confirmClear(); })
-      }.padding({ left: 16, right: 16, bottom: 12 }).width('100%')
+      }.padding(12).width('92%').backgroundBlurStyle(BlurStyle.Thick).borderRadius(16).margin({ bottom: 12 })
       if (this.hits.length === 0) {
-        Text('暂无访问记录').fontSize(16).margin({ top: 64 }).fontColor($r('sys.color.font_secondary'))
+        Text('暂无访问记录').fontSize(16).margin({ top: 64 }).fontColor($r('sys.color.font_primary'))
+          .padding(16).backgroundBlurStyle(BlurStyle.Thick).borderRadius(16)
       } else {
         List({ space: 8 }) {
           ForEach(this.hits, (hit: WebHit, index: number) => {
@@ -81,7 +84,6 @@ export struct WebHistoryPage {
           }, (hit: WebHit, index: number) => `${hit.at}:${hit.direction}:${hit.path}:${hit.bytes}:${index}`)
         }.layoutWeight(1).width('100%').padding({ left: 16, right: 16, bottom: 12 })
       }
-    }.width('100%').height('100%').padding({ bottom: this.safeBottom })
-    .backgroundColor($r('sys.color.background_secondary'))
+    }
   }
 }

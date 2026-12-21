@@ -61,6 +61,7 @@ export struct PageHeader {
         .width(38)
         .height(38)
         .borderRadius(19)
+        .accessibilityText('返回')
         // 返回按钮玻璃圆底：任意壁纸背景下都清晰可见
         .backgroundColor(this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)')
         .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })

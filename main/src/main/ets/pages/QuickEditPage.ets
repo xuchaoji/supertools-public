@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
-import { settingsHeader } from '../components/SettingsLink';
+import { SettingsPage } from '../components/SettingsLink';
 import { SafeArea } from '../utils/SafeArea';
 import { QuickItem, QUICK_ITEMS, getKeys, defaultKeys, saveCard } from '../widget/QuickData';
 
@@ -129,8 +129,7 @@ export struct QuickEditPage {
   }
 
   build() {
-    Column() {
-      settingsHeader('自定义快捷卡片')
+    SettingsPage({ title: '自定义快捷卡片', bottom: this.safeBottom }) {
       if (this.keys.length > 0) {
         Scroll() {
           Column({ space: 12 }) {
@@ -155,8 +154,8 @@ export struct QuickEditPage {
               }, (item: QuickItem) => item.key)
             }
           }
-          .alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 600 })
-          .padding({ left: 16, right: 16, top: 8, bottom: 20 })
+          .alignItems(HorizontalAlign.Start).width('92%').constraintSize({ maxWidth: 600 })
+          .padding(12).backgroundBlurStyle(BlurStyle.Thick).borderRadius(20)
           .enabled(!this.saving)
         }
         .align(Alignment.Top).width('100%').layoutWeight(1).scrollBar(BarState.Off)
@@ -180,7 +179,5 @@ export struct QuickEditPage {
           .fontColor($r('sys.color.font_secondary')).margin({ top: 48 })
       }
     }
-    .width('100%').height('100%').padding({ bottom: this.safeBottom })
-    .backgroundColor($r('sys.color.background_secondary'))
   }
 }

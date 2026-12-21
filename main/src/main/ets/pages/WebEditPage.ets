@@ -1,6 +1,6 @@
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { settingsHeader } from '../components/SettingsLink';
+import { SettingsPage } from '../components/SettingsLink';
 import { SafeArea } from '../utils/SafeArea';
 import { WebPrefs, WebHit, getHistory, getWebPrefs, saveWebPrefs } from '../widget/WebMonitor';
 
@@ -196,8 +196,7 @@ export struct WebEditPage {
   }
 
   build() {
-    Column() {
-      settingsHeader('Web 服务卡片')
+    SettingsPage({ title: 'Web 服务卡片', bottom: this.safeBottom }) {
       if (this.cardId) {
         Scroll() {
           Column({ space: 10 }) {
@@ -237,7 +236,8 @@ export struct WebEditPage {
                 Toggle({ type: ToggleType.Switch, isOn: this.filter }).onChange((on: boolean) => { this.filter = on; })
               }.padding(14).width('100%').borderRadius(16).backgroundColor($r('sys.color.background_primary'))
             }
-          }.width('100%').constraintSize({ maxWidth: 600 }).alignItems(HorizontalAlign.Start)
+          }.width('92%').constraintSize({ maxWidth: 600 }).alignItems(HorizontalAlign.Start)
+          .backgroundBlurStyle(BlurStyle.Thick).borderRadius(20)
           .padding(16).enabled(!this.saving)
         }.layoutWeight(1).width('100%').align(Alignment.Top)
         Button(this.saving ? '保存中…' : '保存').height(48).width('90%').constraintSize({ maxWidth: 560 })
@@ -245,7 +245,6 @@ export struct WebEditPage {
       } else {
         Text('未找到卡片，请从桌面卡片重新进入。').margin({ top: 48 })
       }
-    }.width('100%').height('100%').padding({ bottom: this.safeBottom })
-    .backgroundColor($r('sys.color.background_secondary'))
+    }
   }
 }

@@ -8,7 +8,7 @@ import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { SafeArea } from '../utils/SafeArea';
 import { GlassButton } from '../components/GlassButton';
-import { settingsHeader } from '../components/SettingsLink';
+import { SettingsPage } from '../components/SettingsLink';
 
 const TAG: string = 'PrivacyPage';
 
@@ -38,10 +38,18 @@ export struct PrivacyPage {
   }
 
   build() {
+    if (this.readOnlyMode) {
+      SettingsPage({ title: '隐私声明', bottom: this.safeBottom }) {
+        this.policyBody()
+      }
+    } else {
+      this.firstLaunch()
+    }
+  }
+
+  @Builder
+  firstLaunch() {
     Column() {
-      if (this.readOnlyMode) {
-        settingsHeader('隐私声明')
-      } else {
       Row() {
         Text('隐私政策')
           .fontSize(20)
@@ -53,8 +61,15 @@ export struct PrivacyPage {
       .padding(10)
       .backgroundColor('#007DFF')
       .justifyContent(FlexAlign.Center)
-      }
+      this.policyBody()
+      this.agreementActions()
+    }
+    .width('100%').height('100%').backgroundColor(Color.White)
+    .padding({ bottom: this.safeBottom })
+  }
 
+  @Builder
+  policyBody() {
       // WebView内容区域
       Stack() {
         Web({
@@ -87,7 +102,6 @@ export struct PrivacyPage {
           })
           .width('100%')
           .height('100%')
-          .margin(10)
 
         // 加载指示器
         if (this.isLoading) {
@@ -102,18 +116,10 @@ export struct PrivacyPage {
             .align(Alignment.Center)
         }
       }
-      .width('100%')
-      .height('100%')
+      .width(this.readOnlyMode ? '92%' : '100%')
+      .borderRadius(this.readOnlyMode ? 18 : 0).clip(true)
+      .backgroundColor(Color.White).margin({ bottom: 12 })
       .layoutWeight(1) // 占据剩余空间
-
-      if (!this.readOnlyMode) {
-        this.agreementActions()
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(Color.White)
-    .padding({ bottom: this.safeBottom })
   }
 
   @Builder
