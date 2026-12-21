@@ -4,7 +4,7 @@ import { HMRouterMgr } from '@hadss/hmrouter';
 export struct SettingsLink {
   @Require @Param title: string;
   @Require @Param destination: string;
-  @Param toolNames?: string[];
+  @Param toolNames: string[] | undefined = undefined;
 
   build() {
     Row() {
