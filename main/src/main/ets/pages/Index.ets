@@ -1,15 +1,73 @@
-import { HMDefaultGlobalAnimator, HMNavigation } from '@hadss/hmrouter';
+import { HMDefaultGlobalAnimator, HMNavigation, HMRouterMgr } from '@hadss/hmrouter';
 import { AttributeUpdater, display } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppUtil } from '@pura/harmony-utils';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperUtil } from '../utils/WallpaperUtil';
+import { getQuickRoute } from '../widget/QuickData';
+import { GlobalContextHolder } from '../utils/GlobalContextHolder';
+
+interface QuickEditParams {
+  id: string;
+  size: number;
+}
 
 @Entry
 @Component
 struct Index {
-  @State message: string = 'Hello World';
+  @StorageLink('PendingQuickAction') @Watch('scheduleQuickAction') pendingAction: string = '';
+  @StorageProp('QuickHomeReady') @Watch('scheduleQuickAction') homeReady: boolean = false;
+  private quickTimer: number = -1;
+
+  onPageShow(): void {
+    this.scheduleQuickAction();
+  }
+
+  aboutToDisappear(): void {
+    clearTimeout(this.quickTimer);
+  }
+
+  private scheduleQuickAction(): void {
+    if (!this.pendingAction || !this.homeReady || this.quickTimer !== -1) return;
+    // 等 HomePage 初次构建完成，也避免在 @Watch 回调中同步改写被观察的键。
+    this.quickTimer = setTimeout(() => {
+      this.quickTimer = -1;
+      this.consumeQuickAction();
+    }, 0);
+  }
+
+  private consumeQuickAction(): void {
+    if (!this.pendingAction || !this.homeReady) return;
+    const router = this.getUIContext().getRouter();
+    if (Number(router.getLength()) > 1) {
+      // 系统 router 演示页覆盖 Index 时，先出栈，再由 onPageShow 处理。
+      router.back({ url: 'pages/Index' });
+      return;
+    }
+    const paths = HMRouterMgr.getPathStack('MainNavigation')?.getAllPathName();
+    if (!paths || !paths.includes(PageNames.HOME_PAGE)) return;
+    const parts = this.pendingAction.split(':');
+    this.pendingAction = '';
+    const pageUrl = getQuickRoute(parts[0]);
+    if (!pageUrl) return;
+    if (pageUrl === PageNames.HOME_PAGE) {
+      GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.emit('quickShowTools');
+    }
+    // 已打开的工具直接回到原实例；编辑页则始终使用本次点击的卡片参数。
+    if (parts[0] !== 'edit' && paths.includes(pageUrl)) {
+      if (paths[paths.length - 1] !== pageUrl) {
+        HMRouterMgr.pop({ navigationId: 'MainNavigation', pageUrl: pageUrl });
+      }
+      return;
+    }
+    if (parts[0] === 'edit') {
+      const param: QuickEditParams = { id: parts[1], size: Number(parts[2]) };
+      HMRouterMgr.push({ navigationId: 'MainNavigation', pageUrl: pageUrl, param: param });
+    } else {
+      HMRouterMgr.push({ navigationId: 'MainNavigation', pageUrl: pageUrl });
+    }
+  }
   // 主页壁纸（沉浸光感背景）：通过 AppStorage 与设置页同步。
   // 壁纸解码为 PixelMap 后在根级全屏渲染，天然覆盖状态栏区域，
   // 冷启动也稳定生效（不依赖 Image 的沙箱路径解析，也不依赖安全区延伸）。

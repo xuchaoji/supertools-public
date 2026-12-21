@@ -116,6 +116,10 @@ export struct HomePage {
   private entryComboStep: number = 0;
   private msgNum: number = 9999;
   private tabsController: TabsController = new TabsController();
+  private quickShowTools: () => void = () => {
+    this.currentIndex = TOOLS_TAB_INDEX;
+    this.tabsController.changeIndex(TOOLS_TAB_INDEX);
+  };
   /** 仅用于底部官方悬浮栏的 Tabs（只显示 TabBar，内容为空） */
   private barTabsController: TabsController = new TabsController();
   @Local listData: ToolCardItem[] = [
@@ -372,6 +376,9 @@ export struct HomePage {
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.lightSense = LightSense.getLevel();
     this.loadWallpaperPm();
+    // 首次隐私同意后才会来到首页；卡片冷启动也必须经过原有引导。
+    GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.on('quickShowTools', this.quickShowTools);
+    AppStorage.setOrCreate<boolean>('QuickHomeReady', true);
   }
 
   /** 当前屏幕宽度（vp，异常时按 360 兜底） */
@@ -521,6 +528,8 @@ export struct HomePage {
   }
 
   aboutToDisappear(): void {
+    AppStorage.setOrCreate<boolean>('QuickHomeReady', false);
+    GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.off('quickShowTools', this.quickShowTools);
     this.themeMq?.off('change');
     this.themeMq = null;
     this.releaseGripListener();
@@ -913,12 +922,11 @@ export struct HomePage {
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
   private visibleTools(): ToolCardItem[] {
-    const showAppLinking = this.isDevEntriesVisible();
+    const showDevEntries = this.isDevEntriesVisible();
     return this.listData.filter((item: ToolCardItem) =>
-      (showAppLinking || item.name !== 'App Linking 解析') &&
+      (showDevEntries || (item.name !== 'App Linking 解析' && item.name !== 'DSH 面板')) &&
       !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
-      !(item.name === 'DSH 面板' && TargetConstants.IS_AG_TARGET && !this.isDevEntriesVisible()) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
       !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||

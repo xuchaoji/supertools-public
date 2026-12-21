@@ -14,6 +14,7 @@ import { WebServerUtil } from '../utils/WebServerUtil';
 import { WindowStageHolder } from '../utils/WindowStageHolder';
 import advertising from '@hw-ads/ads';
 import { TargetConstants } from 'main/ets/TargetConstants';
+import { getQuickRoute } from '../widget/QuickData';
 
 const DOMAIN = 0x0000;
 
@@ -34,7 +35,35 @@ export default class MainAbility extends UIAbility {
     GlobalContextHolder.getInstance().uiAbilityContext = this.context;
     HMRouterMgr.openLog("INFO")
     HMRouterMgr.init({ context: this.context })
+    AppStorage.setOrCreate<string>('PendingQuickAction', '');
+    this.receiveQuickAction(want);
     this.restoreSavedState();
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.receiveQuickAction(want);
+  }
+
+  private receiveQuickAction(want: Want): void {
+    if (!want.parameters) return;
+    let params: Record<string, Object> = want.parameters;
+    const nested = params['params'];
+    if (!params['quickTool'] && nested) {
+      try {
+        params = typeof nested === 'string' ? JSON.parse(nested) as Record<string, Object> :
+          nested as Record<string, Object>;
+      } catch (_) {
+        return;
+      }
+    }
+    if (!params) return;
+    const key = params['quickTool'];
+    const id = params['quickFormId'];
+    const size = params['quickSize'];
+    if (typeof key !== 'string' || !getQuickRoute(key) || typeof id !== 'string' ||
+      !/^\d{1,20}$/.test(id) || (size !== '4' && size !== '8')) return;
+    // 一次写入完整请求。保留十进制字符串，避免长卡片 ID 转 number 后丢精度。
+    AppStorage.setOrCreate<string>('PendingQuickAction', `${key}:${id}:${size}`);
   }
 
   restoreSavedState(): void {
