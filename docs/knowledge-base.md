@@ -299,7 +299,7 @@ capabilities/
 - 每个文件只包含一个主类/结构体（子组件、Builder 函数可以共存）
 - **不导出 barrel**：直接从源文件导入
 - 导入顺序：HarmonyOS SDK Kit → 第三方库 → 本地相对路径 → 跨源集路径 (`"main/ets/TargetConstants"`)
-- 全局 Builder 函数导出：`export function pixelMapBuilder(...)` — 用于拖拽预览
+- 首页工具长按直接缩放并移动原卡，尺寸和排序见[材质专题](immersive-material.md)。
 
 ### 5.3 装饰器使用准则
 

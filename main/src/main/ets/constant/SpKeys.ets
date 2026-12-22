@@ -8,6 +8,7 @@ export class SpKeys {
   /** Web 服务单次上传/下载上限（MB），默认 200MB。 */
   public static readonly WEB_SERVER_MAX_TRANSFER_MB: string = 'web_server_max_transfer_mb';
   public static readonly AUTO_START_ENABLED: string = 'auto_start_enabled';
+  public static readonly TOOL_COLUMNS: string = 'tool_columns';
   public static readonly TOOL_ORDER: string = 'tool_order';
   public static readonly TAB_GRIP_ENABLED: string = 'tab_grip_enabled';
   public static readonly HDC_DEBUG_LOG: string = 'hdc_debug_log';

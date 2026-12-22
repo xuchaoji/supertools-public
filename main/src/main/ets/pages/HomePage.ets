@@ -1,7 +1,7 @@
 import { HMRouter, HMRouterMgr } from "@hadss/hmrouter";
 import { PageNames } from "../constant/PageNames";
 import { SpKeys } from "../constant/SpKeys";
-import { DragCardModel, ToolCardItem } from "../model/HomePageModel";
+import { ToolCardItem } from "../model/HomePageModel";
 import hilog from "@ohos.hilog";
 import { JSON } from "@kit.ArkTS";
 import { AppUtil, PreferencesUtil } from "@pura/harmony-utils";
@@ -267,7 +267,25 @@ export struct HomePage {
     }
   }
   ];
-  @Local itemData: DragCardModel = new DragCardModel();
+  // 选项值就是列数：小 3、中 2、大 1。
+  @Local toolColumns: number = 3;
+  @Local draggingTool: string = '';
+  @Local dragX: number = 0;
+  @Local dragY: number = 0;
+  private downX: number = 0;
+  private downY: number = 0;
+  private cellWidth: number = 0;
+  private toolScroller: Scroller = new Scroller();
+
+  @Computed
+  get toolHeight(): number {
+    return this.toolColumns === 1 ? 156 : (this.toolColumns === 2 ? 132 : 112);
+  }
+
+  @Computed
+  get toolIconSize(): number {
+    return this.toolColumns === 1 ? 64 : (this.toolColumns === 2 ? 52 : 44);
+  }
   // 内容区壁纸 PixelMap：盖住 NavDestination 的白底（Index 根级壁纸负责状态栏区域）
   @Local wallpaperPm: image.PixelMap | undefined = undefined;
 
@@ -360,6 +378,8 @@ export struct HomePage {
     }
     // 恢复拖拽排序后的位置记忆
     this.restoreToolOrder();
+    const columns = PreferencesUtil.getNumberSync(SpKeys.TOOL_COLUMNS, 3);
+    this.toolColumns = columns === 2 || columns === 1 ? columns : 3;
     // 沉浸光感：订阅系统深/浅色模式
     this.initThemeListener();
     // Tab 栏宽度初值（vp）：首帧 onAreaChange 之前也能按“居中”正确摆放
@@ -964,6 +984,50 @@ export struct HomePage {
     ];
   }
 
+  private resetToolDrag(): void {
+    this.draggingTool = '';
+    this.dragX = 0;
+    this.dragY = 0;
+  }
+
+  // 用窗口坐标取位移，避免原卡移动后局部坐标跟着变化而抖动。
+  private toolTouch(item: ToolCardItem, event: TouchEvent): void {
+    if (event.type === TouchType.Cancel || event.touches.length > 1) {
+      this.resetToolDrag();
+      return;
+    }
+    const point = event.changedTouches[0] ?? event.touches[0];
+    if (event.type === TouchType.Down && point) {
+      this.downX = point.windowX;
+      this.downY = point.windowY;
+      return;
+    }
+    if (this.draggingTool !== String(item.name)) { return; }
+    if (point) {
+      this.dragX = point.windowX - this.downX;
+      this.dragY = point.windowY - this.downY;
+    }
+    if (event.type !== TouchType.Up) { return; }
+    const dx = this.dragX;
+    const dy = this.dragY;
+    this.resetToolDrag();
+    if (this.cellWidth <= 0) { return; }
+    const visible = this.visibleTools();
+    const from = visible.indexOf(item);
+    const col = from % this.toolColumns + Math.round(dx / (this.cellWidth + 8));
+    const row = Math.floor(from / this.toolColumns) + Math.round(dy / (this.toolHeight + 8));
+    const to = row * this.toolColumns + col;
+    if (from < 0 || col < 0 || col >= this.toolColumns || row < 0 || to >= visible.length || from === to) { return; }
+    const source = this.listData.indexOf(item);
+    const target = this.listData.indexOf(visible[to]);
+    if (source < 0 || target < 0) { return; }
+    const next = this.listData.slice();
+    next[source] = visible[to];
+    next[target] = item;
+    animateTo({ duration: 200, curve: Curve.Friction }, () => { this.listData = next; });
+    this.saveToolOrder();
+  }
+
   /** 保存当前工具卡片顺序（按 name） */
   private saveToolOrder(): void {
     try {
@@ -1315,6 +1379,7 @@ export struct HomePage {
       .width('100%')
       .height('100%')
       .barHeight(0)
+      .scrollable(this.draggingTool === '')
       .barMode(BarMode.Fixed)
       // 手势滑动一开始就切换胶囊选中态，让“页面滑动”和“胶囊滑动”同时发生
       .onAnimationStart((_index: number, targetIndex: number) => {
@@ -1411,6 +1476,27 @@ export struct HomePage {
               title: '工具打开方式', destination: PageNames.TOOL_LAUNCH_SETTINGS,
               toolNames: this.launchableTools()
             })
+          }
+          ListItem() {
+            Row({ space: 4 }) {
+              Text('工具卡片大小')
+                .layoutWeight(1)
+                .fontSize(16)
+                .fontColor($r('sys.color.font_primary'))
+              ForEach([3, 2, 1], (columns: number) => {
+                Button(columns === 3 ? '小' : (columns === 2 ? '中' : '大'))
+                  .width(40).height(36).fontSize(14).padding(0)
+                  .backgroundColor(this.toolColumns === columns ? $r('sys.color.comp_background_emphasize') : Color.Transparent)
+                  .fontColor(this.toolColumns === columns ? Color.White : $r('sys.color.font_primary'))
+                  .accessibilityText(`${columns}列${this.toolColumns === columns ? '，已选择' : ''}`)
+                  .onClick(() => {
+                    if (this.toolColumns === columns) { return; }
+                    this.resetToolDrag();
+                    this.toolColumns = columns;
+                    PreferencesUtil.putSync(SpKeys.TOOL_COLUMNS, columns);
+                  })
+              })
+            }.width('100%').padding({ left: 16, right: 12, top: 10, bottom: 10 })
           }
           SettingSwitchItem({
             title: 'Tab 栏智感握姿',
@@ -1778,13 +1864,13 @@ export struct HomePage {
   @Builder
   toolList() {
     Column() {
-      Grid(new Scroller()) {
+      Grid(this.toolScroller) {
         ForEach(this.visibleTools(), (item: ToolCardItem) => {
           GridItem() {
               // 沉浸光感多层结构：毛玻璃基底 -> 光感渐变 -> 内容
               Stack() {
                 if (this.panelLevel > 0) {
-                  PanelTabs({ level: this.panelLevel, panelHeight: 112 })
+                  PanelTabs({ level: this.panelLevel, panelHeight: this.toolHeight })
                 } else {
                   // 图层1：与设置分组共用通透基底
                   Stack()
@@ -1808,13 +1894,13 @@ export struct HomePage {
                 // 图层3：实际内容
                 Column({ space: 4 }) {
                   Image(item.icon)
-                    .width('44vp')
-                    .height('44vp')
+                    .width(this.toolIconSize)
+                    .height(this.toolIconSize)
                     .interpolation(ImageInterpolation.None)
                     .draggable(false)
 
                   Text(item.name)
-                    .fontSize(14)
+                    .fontSize(this.toolColumns === 1 ? 18 : (this.toolColumns === 2 ? 16 : 14))
                     .fontColor($r('sys.color.font_primary'))
                     .fontWeight(FontWeight.Medium)
                     .maxLines(1)
@@ -1825,7 +1911,7 @@ export struct HomePage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
                   Text(item.desc)
-                    .fontSize(10)
+                    .fontSize(this.toolColumns === 1 ? 14 : (this.toolColumns === 2 ? 12 : 10))
                     .fontColor($r('sys.color.font_secondary'))
                     .maxLines(2)
                     .ellipsisMode(EllipsisMode.END)
@@ -1841,7 +1927,7 @@ export struct HomePage {
                 .padding({ left: 6, right: 6, top: 10, bottom: 10 })
                 .onClick((event: ClickEvent) => { item.onClick(event); })
 
-                // 长按留给 Grid 拖拽；菜单与卡片点击区域为兄弟节点，避免同时触发启动。
+                // 长按直接移动原卡；菜单与卡片点击区域为兄弟节点，避免同时触发启动。
                 if (ToolLaunch.supports(String(item.name))) {
                   Text('⋯')
                     .fontSize(18)
@@ -1871,57 +1957,36 @@ export struct HomePage {
                 offsetY: 4
               })
             }
-            .height(112)
-            .onAreaChange((oldValue: Area, newValue: Area) => {
-              this.itemData.width = (newValue.width as number) * 1.1;
-              this.itemData.height = (newValue.height as number) * 1.1;
-            })
+            .height(this.toolHeight)
+            .onAreaChange((_old: Area, area: Area) => { this.cellWidth = Number(area.width); })
+            .zIndex(this.draggingTool === String(item.name) ? 1 : 0)
+            .scale({ x: this.draggingTool === String(item.name) ? 1.1 : 1,
+              y: this.draggingTool === String(item.name) ? 1.1 : 1 })
+            .translate({ x: this.draggingTool === String(item.name) ? this.dragX : 0,
+              y: this.draggingTool === String(item.name) ? this.dragY : 0 })
+            .onTouch((event: TouchEvent) => { this.toolTouch(item, event); })
+            .gesture(LongPressGesture({ repeat: false, duration: 400 })
+              .onAction(() => { this.draggingTool = String(item.name); })
+              .onActionCancel(() => { this.resetToolDrag(); }))
         }, (item: ToolCardItem) => JSON.stringify(item))
         // 跨整行的尾部占位随卡片滚动，不缩短 Grid 视口；拖拽索引仍只接受真实工具。
         GridItem() {
           Row().width('100%').height('100%')
         }
         .columnStart(0)
-        .columnEnd(2)
+        .columnEnd(this.toolColumns - 1)
         .height(this.getContentBottomInset())
         .selectable(false)
         .hitTestBehavior(HitTestMode.None)
         .accessibilityLevel('no-hide-descendants')
       }
       .scrollBar(BarState.Off)
-      .editMode(true)
-      .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
-        const visible: ToolCardItem[] = this.visibleTools();
-        if (itemIndex < 0 || itemIndex >= visible.length) {
-          return pixelMapBuilder(this.itemData, this.isDark);
-        }
-        this.itemData.toolCardItem = visible[itemIndex];
-        return pixelMapBuilder(this.itemData, this.isDark);
-      })
-      .onItemDrop((_event: ItemDragInfo, itemIndex: number, insertIndex: number, isSuccess: boolean): void => {
-        const visible: ToolCardItem[] = this.visibleTools();
-        if (!isSuccess || itemIndex < 0 || insertIndex < 0 ||
-          itemIndex >= visible.length || insertIndex >= visible.length || itemIndex === insertIndex) {
-          return;
-        }
-        const sourceIndex: number = this.listData.indexOf(visible[itemIndex]);
-        const targetIndex: number = this.listData.indexOf(visible[insertIndex]);
-        if (sourceIndex < 0 || targetIndex < 0) {
-          return;
-        }
-        animateTo(
-          { duration: 200, curve: Curve.Friction },
-          () => {
-            const temp: ToolCardItem = this.listData[sourceIndex];
-            this.listData[sourceIndex] = this.listData[targetIndex];
-            this.listData[targetIndex] = temp;
-          })
-        // 持久化拖拽后的顺序，重启后保持
-        this.saveToolOrder();
-      })
+      .clip(this.draggingTool === '')
+      .enableScrollInteraction(this.draggingTool === '')
+      .onDisAppear(() => { this.resetToolDrag(); })
       .columnsGap(8)
       .rowsGap(8)
-      .columnsTemplate('1fr 1fr 1fr')
+      .columnsTemplate(this.toolColumns === 1 ? '1fr' : (this.toolColumns === 2 ? '1fr 1fr' : '1fr 1fr 1fr'))
       .padding({
         left: 12,
         right: 12,
@@ -1935,62 +2000,4 @@ export struct HomePage {
     .width('100%')
     .align(Alignment.Center)
   }
-}
-
-@Builder
-export function pixelMapBuilder(dragModel: DragCardModel, isDark: boolean) {
-  // 沉浸光感四层结构：与网格卡片一致的毛玻璃 + 光感渐变 + 边缘高光
-  Stack() {
-    // 图层1：与网格卡片共用通透基底
-    Stack()
-      .width('100%')
-      .height('100%')
-      .borderRadius(ImmersiveStyles.cardRadius())
-      .backgroundColor(ImmersiveStyles.panelBase(isDark))
-      .backdropBlur(ImmersiveStyles.panelBlur())
-
-    // 图层2：表面光感渐变（左上光源 -> 右下微暗角）
-    Stack()
-      .width('100%')
-      .height('100%')
-      .borderRadius(ImmersiveStyles.cardRadius())
-      .linearGradient({
-        angle: 135,
-        colors: ImmersiveStyles.panelSurface(isDark)
-      })
-
-    // 图层3：图标 + 名称
-    Column({ space: 4 }) {
-      Image(dragModel.toolCardItem.icon)
-        .width(32)
-        .height(32)
-        .objectFit(ImageFit.Contain)
-
-      Text(dragModel.toolCardItem.name)
-        .fontSize($r('sys.float.Body_L'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.icon_emphasize'))
-        .textAlign(TextAlign.Center)
-        .maxLines(1)
-        .ellipsisMode(EllipsisMode.END)
-        .width('90%')
-    }
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .width('100%')
-    .height('100%')
-    .padding({ left: 8, right: 8, top: 12, bottom: 12 })
-  }
-  .size({ width: dragModel.width, height: dragModel.height })
-  .clip(true)
-  .borderRadius(ImmersiveStyles.cardRadius())
-  // 外边缘受光（非对称 rim light，模拟折射衰减）
-  .border({ width: 1, color: ImmersiveStyles.cardOuterRim(isDark) })
-  // 拖拽抬升态：悬浮越高阴影越深越扩散
-  .shadow({
-    radius: 24,
-    color: isDark ? 'rgba(0, 0, 0, 0.5)' : 'rgba(0, 0, 0, 0.18)',
-    offsetX: 0,
-    offsetY: 10
-  })
 }
