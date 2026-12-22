@@ -1,3 +1,4 @@
+import { GlassCard } from '../components/GlassCard';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { SettingsPage } from '../components/SettingsLink';
@@ -147,20 +148,22 @@ export struct WebEditPage {
 
   @Builder
   fileRow(path: string, folder: boolean, remove: boolean) {
-    Row({ space: 8 }) {
-      Text(path).layoutWeight(1).fontSize(14).fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
-      Text(folder ? '打开 ›' : (remove ? '移除' : (this.selected.includes(path) ? '已选' : '添加')))
-        .fontSize(14).fontColor($r('sys.color.font_emphasize'))
-    }.padding(14).width('100%').borderRadius(14).backgroundColor($r('sys.color.background_primary'))
-    .accessibilityGroup(true).onClick(() => {
-      if (folder) {
-        this.openFolder(path);
-      } else if (remove) {
-        this.selected = this.selected.filter((item: string) => item !== path);
-      } else {
-        this.addPath(path);
-      }
-    })
+    GlassCard() {
+      Row({ space: 8 }) {
+        Text(path).layoutWeight(1).fontSize(14).fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
+        Text(folder ? '打开 ›' : (remove ? '移除' : (this.selected.includes(path) ? '已选' : '添加')))
+          .fontSize(14).fontColor($r('sys.color.font_emphasize'))
+      }.padding(14).width('100%').borderRadius(14)
+      .accessibilityGroup(true).onClick(() => {
+        if (folder) {
+          this.openFolder(path);
+        } else if (remove) {
+          this.selected = this.selected.filter((item: string) => item !== path);
+        } else {
+          this.addPath(path);
+        }
+      })
+    }
   }
 
   @Builder
@@ -200,10 +203,12 @@ export struct WebEditPage {
       if (this.cardId) {
         Scroll() {
           Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              this.modeButton('最近访问', false)
-              this.modeButton('指定文件', true)
-            }.width('100%')
+            GlassCard() {
+              Row({ space: 8 }) {
+                this.modeButton('最近访问', false)
+                this.modeButton('指定文件', true)
+              }.width('100%')
+            }
             Text(this.pinned ? '按添加顺序显示指定文件。同名文件按相对路径区分。' : '按最近成功传输时间排序，同一文件只显示一次。')
               .fontSize(14).fontColor($r('sys.color.font_secondary'))
             if (this.cardSize === 8) {
@@ -227,17 +232,19 @@ export struct WebEditPage {
             if (this.pinned) {
               this.files()
             } else {
-              Row({ space: 12 }) {
-                Column({ space: 6 }) {
-                  Text('忽略常见网页资源').fontSize(16)
-                  Text('过滤下载的样式、脚本、字体及站点图标等，不影响上传和访问历史。')
-                    .fontSize(13).fontColor($r('sys.color.font_secondary'))
-                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Toggle({ type: ToggleType.Switch, isOn: this.filter }).onChange((on: boolean) => { this.filter = on; })
-              }.padding(14).width('100%').borderRadius(16).backgroundColor($r('sys.color.background_primary'))
+              GlassCard() {
+                Row({ space: 12 }) {
+                  Column({ space: 6 }) {
+                    Text('忽略常见网页资源').fontSize(16)
+                    Text('过滤下载的样式、脚本、字体及站点图标等，不影响上传和访问历史。')
+                      .fontSize(13).fontColor($r('sys.color.font_secondary'))
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                  Toggle({ type: ToggleType.Switch, isOn: this.filter }).onChange((on: boolean) => { this.filter = on; })
+                }.padding(14).width('100%').borderRadius(16)
+              }
             }
           }.width('92%').constraintSize({ maxWidth: 600 }).alignItems(HorizontalAlign.Start)
-          .backgroundBlurStyle(BlurStyle.Thick).borderRadius(20)
+
           .padding(16).enabled(!this.saving)
         }.layoutWeight(1).width('100%').align(Alignment.Top)
         Button(this.saving ? '保存中…' : '保存').height(48).width('90%').constraintSize({ maxWidth: 560 })

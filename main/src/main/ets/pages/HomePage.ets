@@ -371,7 +371,7 @@ export struct HomePage {
     this.wallpaperPath = WallpaperUtil.getPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.lightSense = LightSense.getLevel();
-    this.panelExperiment = PreferencesUtil.getBooleanSync('devPanelTabs13', true);
+    this.panelExperiment = LightSense.panelsEnabled();
     this.loadWallpaperPm();
     // 首次隐私同意后才会来到首页；卡片冷启动也必须经过原有引导。
     GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.on('quickShowTools', this.quickShowTools);
@@ -1422,7 +1422,7 @@ export struct HomePage {
             isOn: this.panelExperiment,
             onChange: (enabled: boolean) => {
               this.panelExperiment = enabled;
-              PreferencesUtil.putSync('devPanelTabs13', enabled);
+              LightSense.setPanelsEnabled(enabled);
               if (enabled && !this.useOfficialBar()) {
                 promptAction.showToast({ message: this.lightSense === 0 ? '请先开启光感' : '当前材质不可用，保留原背景' });
               }

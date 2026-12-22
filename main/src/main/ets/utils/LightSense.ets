@@ -14,6 +14,7 @@ import { SpKeys } from '../constant/SpKeys';
  */
 @ObservedV2
 export class LightSenseState {
+  @Trace panelsEnabled: boolean = true;
   @Trace level: number = 3;
 }
 
@@ -51,6 +52,33 @@ export class LightSense {
   private static uiMaterialSupported: boolean = false;
   /** 是否已从持久化恢复过档位 */
   private static restored: boolean = false;
+
+  private static panelsRestored: boolean = false;
+  // 保留实验版的偏好键，升级时尊重已有选择。
+  private static readonly PANEL_KEY: string = 'devPanelTabs13';
+
+  static panelsEnabled(): boolean {
+    if (!LightSense.panelsRestored) {
+      try {
+        lightSenseState.panelsEnabled = PreferencesUtil.getBooleanSync(LightSense.PANEL_KEY, true);
+        LightSense.panelsRestored = true;
+      } catch (e) {
+        return true;
+      }
+    }
+    return lightSenseState.panelsEnabled;
+  }
+
+  static setPanelsEnabled(enabled: boolean): void {
+    lightSenseState.panelsEnabled = enabled;
+    LightSense.panelsRestored = true;
+    PreferencesUtil.putSync(LightSense.PANEL_KEY, enabled);
+  }
+
+  static panelLevel(): number {
+    const level = LightSense.getLevel();
+    return LightSense.panelsEnabled() && level > 0 && LightSense.supportsSystemMaterial() ? level : 0;
+  }
 
   /** 当前系统 SDK API 版本（异常时返回 0，保证后续判断全部走兜底） */
   static sdkApiVersion(): number {

@@ -1,3 +1,4 @@
+import { GlassCard } from '../components/GlassCard';
 import { common } from '@kit.AbilityKit';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { SettingsPage } from '../components/SettingsLink';
@@ -102,30 +103,32 @@ export struct QuickEditPage {
 
   @Builder
   choice(item: QuickItem) {
-    Row({ space: 8 }) {
-      Text(item.icon)
-        .fontSize(17).fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_emphasize'))
-        .width(32).height(32).textAlign(TextAlign.Center)
-        .backgroundColor('#140A59F7').borderRadius(10)
-      Column({ space: 2 }) {
-        Text(item.label)
-          .fontSize(15).fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-        if (this.keys[this.selected] === item.key) {
-          Text('当前工具').fontSize(12).fontColor($r('sys.color.font_emphasize'))
-        } else if (this.keys.includes(item.key)) {
-          Text(`与位置 ${this.keys.indexOf(item.key) + 1} 交换`)
-            .fontSize(12).fontColor($r('sys.color.font_secondary'))
+    GlassCard() {
+      Row({ space: 8 }) {
+        Text(item.icon)
+          .fontSize(17).fontWeight(FontWeight.Bold)
+          .fontColor($r('sys.color.font_emphasize'))
+          .width(32).height(32).textAlign(TextAlign.Center)
+          .backgroundColor('#140A59F7').borderRadius(10)
+        Column({ space: 2 }) {
+          Text(item.label)
+            .fontSize(15).fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+          if (this.keys[this.selected] === item.key) {
+            Text('当前工具').fontSize(12).fontColor($r('sys.color.font_emphasize'))
+          } else if (this.keys.includes(item.key)) {
+            Text(`与位置 ${this.keys.indexOf(item.key) + 1} 交换`)
+              .fontSize(12).fontColor($r('sys.color.font_secondary'))
+          }
         }
+        .alignItems(HorizontalAlign.Start).layoutWeight(1)
       }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1)
+      .padding(10).width('100%').constraintSize({ minHeight: 64 })
+      .borderRadius(16)
+      .border({ width: 1.5, color: this.keys[this.selected] === item.key ? $r('sys.color.comp_background_emphasize') : Color.Transparent })
+      .accessibilityGroup(true)
+      .onClick(() => { this.choose(item.key); })
     }
-    .padding(10).width('100%').constraintSize({ minHeight: 64 })
-    .backgroundColor($r('sys.color.background_primary')).borderRadius(16)
-    .border({ width: 1.5, color: this.keys[this.selected] === item.key ? $r('sys.color.comp_background_emphasize') : Color.Transparent })
-    .accessibilityGroup(true)
-    .onClick(() => { this.choose(item.key); })
   }
 
   build() {
@@ -135,14 +138,16 @@ export struct QuickEditPage {
           Column({ space: 12 }) {
             Text('点击卡片上的位置，再从下方选择工具。')
               .fontSize(14).fontColor($r('sys.color.font_secondary'))
-            GridRow({ columns: this.keys.length <= 4 ? 2 : 4, gutter: 4 }) {
-              ForEach(this.keys, (key: string, index: number) => {
-                GridCol() {
-                  this.slot(this.itemFor(key), index)
-                }
-              }, (key: string, index: number) => `${index}:${key}`)
+            GlassCard() {
+              GridRow({ columns: this.keys.length <= 4 ? 2 : 4, gutter: 4 }) {
+                ForEach(this.keys, (key: string, index: number) => {
+                  GridCol() {
+                    this.slot(this.itemFor(key), index)
+                  }
+                }, (key: string, index: number) => `${index}:${key}`)
+              }
+              .padding(10).borderRadius(24)
             }
-            .padding(10).borderRadius(24).backgroundColor($r('sys.color.background_primary'))
             Text(`位置 ${this.selected + 1} · 选择工具`)
               .fontSize(18).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
               .margin({ top: 10 })
@@ -155,7 +160,7 @@ export struct QuickEditPage {
             }
           }
           .alignItems(HorizontalAlign.Start).width('92%').constraintSize({ maxWidth: 600 })
-          .padding(12).backgroundBlurStyle(BlurStyle.Thick).borderRadius(20)
+          .padding(12)
           .enabled(!this.saving)
         }
         .align(Alignment.Top).width('100%').layoutWeight(1).scrollBar(BarState.Off)

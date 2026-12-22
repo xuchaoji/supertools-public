@@ -1,3 +1,4 @@
+import { GlassCard } from '../components/GlassCard';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import { SettingsPage } from '../components/SettingsLink';
 import { SafeArea } from '../utils/SafeArea';
@@ -48,18 +49,20 @@ export struct WebHistoryPage {
 
   @Builder
   record(hit: WebHit) {
-    Column({ space: 8 }) {
-      Text(hit.path).fontSize(16).fontWeight(FontWeight.Medium)
-        .fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
-      Row({ space: 8 }) {
-        Text(hit.direction === 'up' ? '↑ 上传' : '↓ 下载').fontSize(13)
-          .fontColor($r('sys.color.font_emphasize'))
-        Text(transferSize(hit.bytes)).fontSize(12).fontColor($r('sys.color.font_secondary'))
-        Blank()
-        Text(transferTime(hit.at)).fontSize(12).fontColor($r('sys.color.font_secondary'))
-      }.width('100%')
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(14).borderRadius(16)
-    .backgroundColor($r('sys.color.background_primary')).accessibilityGroup(true)
+    GlassCard() {
+      Column({ space: 8 }) {
+        Text(hit.path).fontSize(16).fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
+        Row({ space: 8 }) {
+          Text(hit.direction === 'up' ? '↑ 上传' : '↓ 下载').fontSize(13)
+            .fontColor($r('sys.color.font_emphasize'))
+          Text(transferSize(hit.bytes)).fontSize(12).fontColor($r('sys.color.font_secondary'))
+          Blank()
+          Text(transferTime(hit.at)).fontSize(12).fontColor($r('sys.color.font_secondary'))
+        }.width('100%')
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(14).borderRadius(16)
+      .accessibilityGroup(true)
+    }
   }
 
   build() {
@@ -67,16 +70,20 @@ export struct WebHistoryPage {
       if (this.onExit) this.onExit();
       else HMRouterMgr.pop();
     } }) {
-      Row({ space: 8 }) {
-        Text('仅保留最近 200 次成功的文件传输').fontSize(13)
-          .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
-        Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
-          .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
-          .onClick(() => { this.confirmClear(); })
-      }.padding(12).width('92%').backgroundBlurStyle(BlurStyle.Thick).borderRadius(16).margin({ bottom: 12 })
+      GlassCard({ cardWidth: '92%' }) {
+        Row({ space: 8 }) {
+          Text('仅保留最近 200 次成功的文件传输').fontSize(13)
+            .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
+          Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
+            .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
+            .onClick(() => { this.confirmClear(); })
+        }.padding(12).width('100%')
+      }.margin({ bottom: 12 })
       if (this.hits.length === 0) {
-        Text('暂无访问记录').fontSize(16).margin({ top: 64 }).fontColor($r('sys.color.font_primary'))
-          .padding(16).backgroundBlurStyle(BlurStyle.Thick).borderRadius(16)
+        GlassCard({ cardWidth: 'auto' }) {
+          Text('暂无访问记录').fontSize(16).fontColor($r('sys.color.font_primary'))
+            .padding(16)
+        }.margin({ top: 64 })
       } else {
         List({ space: 8 }) {
           ForEach(this.hits, (hit: WebHit, index: number) => {

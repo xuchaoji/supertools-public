@@ -7,7 +7,7 @@ import { LightSense } from '../utils/LightSense';
 export struct SettingGroup {
   // 接受子组件内容
   @BuilderParam content: () => void;
-  @Param panelLevel: number = 0;
+  @Param panelLevel: number = LightSense.panelLevel();
   @Local panelHeight: number = 0;
   @Param vis:boolean = true;
   // 沉浸光感：跟随系统深/浅色模式

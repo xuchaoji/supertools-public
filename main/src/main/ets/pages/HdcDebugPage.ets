@@ -1,3 +1,4 @@
+import { GlassCard } from '../components/GlassCard';
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { PageHeader } from '../components/PageHeader';
 import { ToolLayout } from '../utils/ToolLayout';
@@ -844,31 +845,33 @@ export struct HdcDebugPage {
         List({ space: 4 }) {
           ForEach(this.logFiles, (f: LogFileInfo) => {
             ListItem() {
-              Row({ space: 8 }) {
-                Column({ space: 2 }) {
-                  Text(f.name).fontSize(12).fontFamily("monospace")
+              GlassCard() {
+                Row({ space: 8 }) {
+                  Column({ space: 2 }) {
+                    Text(f.name).fontSize(12).fontFamily("monospace")
+                      .textShadow(ImmersiveStyles.textShadow(this.isDark))
+                      .maxLines(1).ellipsisMode(EllipsisMode.END)
+                    Text(f.sizeKB + ' KB · ' + this.formatLogTime(f.mtime))
+                      .fontSize(10).fontColor($r('sys.color.font_secondary'))
+                      .textShadow(ImmersiveStyles.textShadow(this.isDark))
+                  }
+                  .layoutWeight(1).alignItems(HorizontalAlign.Start)
+
+                  Text("导出").fontSize(11).fontColor("#007AFF")
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
-                    .maxLines(1).ellipsisMode(EllipsisMode.END)
-                  Text(f.sizeKB + ' KB · ' + this.formatLogTime(f.mtime))
-                    .fontSize(10).fontColor($r('sys.color.font_secondary'))
+                    .padding({ top: 3, bottom: 3, left: 8, right: 8 })
+                    .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
+                    .onClick(() => { this.exportFiles([f.name]); })
+
+                  Text("删除").fontSize(11).fontColor("#F44336")
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
+                    .padding({ top: 3, bottom: 3, left: 8, right: 8 })
+                    .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
+                    .onClick(() => { this.deleteLogFile(f.name); })
                 }
-                .layoutWeight(1).alignItems(HorizontalAlign.Start)
-
-                Text("导出").fontSize(11).fontColor("#007AFF")
-                  .textShadow(ImmersiveStyles.textShadow(this.isDark))
-                  .padding({ top: 3, bottom: 3, left: 8, right: 8 })
-                  .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
-                  .onClick(() => { this.exportFiles([f.name]); })
-
-                Text("删除").fontSize(11).fontColor("#F44336")
-                  .textShadow(ImmersiveStyles.textShadow(this.isDark))
-                  .padding({ top: 3, bottom: 3, left: 8, right: 8 })
-                  .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
-                  .onClick(() => { this.deleteLogFile(f.name); })
+                .width("100%").padding({ left: 12, right: 12, top: 6, bottom: 6 })
               }
-              .width("100%").padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .backgroundColor($r('sys.color.background_primary')).borderRadius(8)
+
             }
           }, (f: LogFileInfo): string => f.name)
         }
@@ -1082,14 +1085,14 @@ export struct HdcDebugPage {
           }
           this.statusLine()
 
-          Column() { this.terminalColumns() }
-            .layoutWeight(1).width("100%")
-            .backgroundColor($r('sys.color.background_primary')).borderRadius(ImmersiveStyles.cardRadius())
-            .border({ width: 1, color: $r('sys.color.comp_background_emphasize') })
-            // 终端区双指捏合 = 缩放输出字号（手写 TouchEvent：只吃双指，单指放行给列表滚动）
-            .onTouch((event: TouchEvent) => {
-              this.handleTerminalTouch(event);
-            })
+          GlassCard({ fillHeight: true }) {
+            Column() { this.terminalColumns() }
+              .height("100%").width("100%")
+              // 终端区双指捏合 = 缩放输出字号（手写 TouchEvent：只吃双指，单指放行给列表滚动）
+              .onTouch((event: TouchEvent) => {
+                this.handleTerminalTouch(event);
+              })
+          }.layoutWeight(1)
 
           Column() {
             this.connectBar()

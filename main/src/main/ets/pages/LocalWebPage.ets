@@ -712,56 +712,51 @@ export struct LocalWebPage {
     List({ scroller: this.bodyScroller }) {
       ForEach(this.viewModel.fileList, (item: FileItem) => {
         ListItem() {
-          Row() {
+          GlassCard() {
             Row() {
-              Text(item.isDir ? "📂" : (item.name.endsWith('.json') ? "{ }" : "📄")).fontSize(24).margin({ right: 12 })
-              Column() {
-                Text(item.name).fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Row() {
+                Text(item.isDir ? "📂" : (item.name.endsWith('.json') ? "{ }" : "📄")).fontSize(24).margin({ right: 12 })
+                Column() {
+                  Text(item.name).fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
 
-                // --- 显示文件大小与频控标签 ---
-                Row() {
-                  Text(item.isDir ? "文件夹" : (item.size / 1024).toFixed(1) + " KB")
-                    .fontSize(12)
-                    .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+                  // --- 显示文件大小与频控标签 ---
+                  Row() {
+                    Text(item.isDir ? "文件夹" : (item.size / 1024).toFixed(1) + " KB")
+                      .fontSize(12)
+                      .fontColor($r('sys.color.ohos_id_color_text_secondary'))
 
-                  // 如果有频控且不是文件夹，展示橙色小标签
-                  if (!item.isDir && item.rateLimitMinutes > 0) {
-                    Text(`⏱️ ${item.rateLimitMinutes}分钟`)
-                      .fontSize(10)
-                      .fontColor('#FF9800')
-                      .backgroundColor('#FFF3E0')
-                      .padding({ left: 4, right: 4, top: 1, bottom: 1 })
-                      .borderRadius(4)
-                      .margin({ left: 8 })
-                  }
-                }.alignItems(VerticalAlign.Center).margin({ top: 4 })
+                    // 如果有频控且不是文件夹，展示橙色小标签
+                    if (!item.isDir && item.rateLimitMinutes > 0) {
+                      Text(`⏱️ ${item.rateLimitMinutes}分钟`)
+                        .fontSize(10)
+                        .fontColor('#FF9800')
+                        .backgroundColor('#FFF3E0')
+                        .padding({ left: 4, right: 4, top: 1, bottom: 1 })
+                        .borderRadius(4)
+                        .margin({ left: 8 })
+                    }
+                  }.alignItems(VerticalAlign.Center).margin({ top: 4 })
 
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+              }
+              .layoutWeight(1)
+              .onClick(() => {
+                item.isDir ? this.enterFolder(item) : this.openPreview(item)
+              })
+
+              // bindMenu 需要直接挂在原生可点击节点上；GlassButton 内部会消费点击事件，
+              // 导致绑定在自定义组件外层的菜单无法弹出。
+              Button("⚙️")
+                .type(ButtonType.Normal)
+                .fontSize(22)
+                .backgroundColor(Color.Transparent)
+                .padding(0)
+                .width(40)
+                .height(40)
+                .bindMenu(this.getMenuItems(item))
             }
-            .layoutWeight(1)
-            .onClick(() => {
-              item.isDir ? this.enterFolder(item) : this.openPreview(item)
-            })
-
-            // bindMenu 需要直接挂在原生可点击节点上；GlassButton 内部会消费点击事件，
-            // 导致绑定在自定义组件外层的菜单无法弹出。
-            Button("⚙️")
-              .type(ButtonType.Normal)
-              .fontSize(22)
-              .backgroundColor(Color.Transparent)
-              .padding(0)
-              .width(40)
-              .height(40)
-              .bindMenu(this.getMenuItems(item))
+            .padding(12).width('100%')
           }
-          // 光感文件行：通透玻璃 + 边缘折射（非磨砂），壁纸透出
-          .padding(12).width('100%')
-          .backgroundBlurStyle(ImmersiveStyles.cardBlurStyle())
-          .backgroundColor(ImmersiveStyles.cardBase(this.isDark))
-          .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.cardOuterRim(this.isDark) })
-          .borderRadius(12)
-          .clip(true)
-          .visualEffect(LightSense.lightVisualEffect())
         }
       })
       if (this.viewModel.fileList.length === 0) {

@@ -1,3 +1,4 @@
+import { GlassCard } from '../../components/GlassCard';
 import { common, Want } from '@kit.AbilityKit';
 import { window, uiMaterial } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -1880,76 +1881,77 @@ struct Index {
 
   @Builder
   private ApprovalCardView(item: PendingApprovalView) {
-    Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Text(this.riskLabel(item.riskLevel))
-          .fontSize(11)
-          .fontColor(this.riskColor(item.riskLevel))
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          .backgroundColor(this.riskSoft(item.riskLevel))
-          .borderRadius(8)
-        Text(item.toolName)
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Theme.textPrimary)
-          .layoutWeight(1)
-        Text(`${this.remainingSeconds(item)}s`)
-          .fontSize(12)
-          .fontColor(this.remainingSeconds(item) < 30 ? Theme.danger : Theme.textTertiary)
-      }
-      .width('100%')
-
-      Text(item.preview.length === 0 ? '(无命令详情)' : item.preview)
-        .fontSize(12)
-        .fontFamily('monospace')
-        .fontColor(Theme.textPrimary)
-        .maxLines(3)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    GlassCard() {
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          Text(this.riskLabel(item.riskLevel))
+            .fontSize(11)
+            .fontColor(this.riskColor(item.riskLevel))
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.riskSoft(item.riskLevel))
+            .borderRadius(8)
+          Text(item.toolName)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Theme.textPrimary)
+            .layoutWeight(1)
+          Text(`${this.remainingSeconds(item)}s`)
+            .fontSize(12)
+            .fontColor(this.remainingSeconds(item) < 30 ? Theme.danger : Theme.textTertiary)
+        }
         .width('100%')
-        .padding(10)
-        .backgroundColor(Theme.cardAlt)
-        .borderRadius(10)
 
-      Row({ space: 6 }) {
-        Toggle({ type: ToggleType.Checkbox, isOn: this.isRemembered(item.approvalId) })
-          .onChange(() => {
-            this.toggleRemember(item.approvalId);
-          })
-          .width(20)
-          .height(20)
-        Text('记住这个选择')
+        Text(item.preview.length === 0 ? '(无命令详情)' : item.preview)
           .fontSize(12)
-          .fontColor(Theme.textSecondary)
-        Blank()
-        Text('拒绝')
-          .fontSize(13)
-          .fontColor(Theme.danger)
-          .height(34)
-          .padding({ left: 18, right: 18 })
-          .backgroundColor(Theme.dangerSoft)
+          .fontFamily('monospace')
+          .fontColor(Theme.textPrimary)
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding(10)
+          .backgroundColor(Theme.cardAlt)
           .borderRadius(10)
-          .onClick(() => {
-            this.decide(item, 'REJECT');
-          })
-        Text('允许')
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Theme.textOnBrand)
-          .height(34)
-          .padding({ left: 20, right: 20 })
-          .backgroundColor(Theme.brand)
-          .borderRadius(10)
-          .onClick(() => {
-            this.decide(item, 'APPROVE');
-          })
+
+        Row({ space: 6 }) {
+          Toggle({ type: ToggleType.Checkbox, isOn: this.isRemembered(item.approvalId) })
+            .onChange(() => {
+              this.toggleRemember(item.approvalId);
+            })
+            .width(20)
+            .height(20)
+          Text('记住这个选择')
+            .fontSize(12)
+            .fontColor(Theme.textSecondary)
+          Blank()
+          Text('拒绝')
+            .fontSize(13)
+            .fontColor(Theme.danger)
+            .height(34)
+            .padding({ left: 18, right: 18 })
+            .backgroundColor(Theme.dangerSoft)
+            .borderRadius(10)
+            .onClick(() => {
+              this.decide(item, 'REJECT');
+            })
+          Text('允许')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Theme.textOnBrand)
+            .height(34)
+            .padding({ left: 20, right: 20 })
+            .backgroundColor(Theme.brand)
+            .borderRadius(10)
+            .onClick(() => {
+              this.decide(item, 'APPROVE');
+            })
+        }
+        .width('100%')
       }
       .width('100%')
+      .padding(14)
+      .borderRadius(Theme.radiusCard)
+      .border({ width: 1, color: this.riskSoft(item.riskLevel) })
     }
-    .width('100%')
-    .padding(14)
-    .backgroundColor(Theme.card)
-    .borderRadius(Theme.radiusCard)
-    .border({ width: 1, color: this.riskSoft(item.riskLevel) })
   }
 
   @Builder
@@ -1989,17 +1991,18 @@ struct Index {
         }
 
         this.SectionTitle('运行信息', '')
-        Column({ space: 0 }) {
-          this.InfoLineNode()
-          Divider().color(Theme.divider).strokeWidth(1)
-          this.InfoLineKeepAlive()
-          Divider().color(Theme.divider).strokeWidth(1)
-          this.InfoLineStatus()
+        GlassCard() {
+          Column({ space: 0 }) {
+            this.InfoLineNode()
+            Divider().color(Theme.divider).strokeWidth(1)
+            this.InfoLineKeepAlive()
+            Divider().color(Theme.divider).strokeWidth(1)
+            this.InfoLineStatus()
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+          .borderRadius(Theme.radiusCard)
         }
-        .width('100%')
-        .padding({ left: 14, right: 14, top: 4, bottom: 4 })
-        .backgroundColor(Theme.card)
-        .borderRadius(Theme.radiusCard)
       }
       .width('100%')
       .padding({ left: Theme.pagePadding, right: Theme.pagePadding, bottom: 84 + this.bottomInset })
@@ -2100,47 +2103,48 @@ struct Index {
       List({ space: 8 }) {
         ForEach(this.sessions, (row: SessionRow) => {
           ListItem() {
-            Row({ space: 12 }) {
-              Circle({ width: 8, height: 8 })
-                .fill(row.running ? Theme.success : Theme.divider)
-                .margin({ top: 6 })
-              Column({ space: 4 }) {
-                Text(row.title.length > 0 ? row.title : '(未命名)')
-                  .fontSize(15)
-                  .fontColor(Theme.textPrimary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(`${row.running ? '运行中' : '已暂停或结束'} · ${row.steps} 步`)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .fontSize(11)
-                  .fontColor(Theme.textTertiary)
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
+            GlassCard() {
+              Row({ space: 12 }) {
+                Circle({ width: 8, height: 8 })
+                  .fill(row.running ? Theme.success : Theme.divider)
+                  .margin({ top: 6 })
+                Column({ space: 4 }) {
+                  Text(row.title.length > 0 ? row.title : '(未命名)')
+                    .fontSize(15)
+                    .fontColor(Theme.textPrimary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(`${row.running ? '运行中' : '已暂停或结束'} · ${row.steps} 步`)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .fontSize(11)
+                    .fontColor(Theme.textTertiary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
 
-              if (row.sessionId === this.followSession) {
-                Text('跟随中')
-                  .fontSize(10)
-                  .fontColor(Theme.brand)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(Theme.brandSoft)
+                if (row.sessionId === this.followSession) {
+                  Text('跟随中')
+                    .fontSize(10)
+                    .fontColor(Theme.brand)
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(Theme.brandSoft)
+                    .borderRadius(8)
+                }
+                Text('网页')
+                  .height(44)
+                  .fontSize(13)
+                  .fontColor(Theme.textSecondary)
+                  .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                  .backgroundColor(Theme.cardAlt)
                   .borderRadius(8)
+                  .onClick(() => {
+                    this.openWebSurface();
+                  })
               }
-              Text('网页')
-                .height(44)
-                .fontSize(13)
-                .fontColor(Theme.textSecondary)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .backgroundColor(Theme.cardAlt)
-                .borderRadius(8)
-                .onClick(() => {
-                  this.openWebSurface();
-                })
+              .width('100%')
+              .padding(14)
+              .borderRadius(Theme.radiusCard)
             }
-            .width('100%')
-            .padding(14)
-            .backgroundColor(Theme.card)
-            .borderRadius(Theme.radiusCard)
           }
           .onClick(() => {
             this.selectSession(row);
@@ -2197,29 +2201,29 @@ struct Index {
       .width('100%')
       .padding({ left: Theme.pagePadding, right: Theme.pagePadding })
 
-      List({ scroller: this.logScroller, space: 6, initialIndex: Math.max(0, this.visibleLogs.length - 1) }) {
-        ForEach(this.visibleLogs, (entry: LogEntry) => {
-          ListItem() {
-            Text(entry.line)
-              .fontSize(12)
-              .fontFamily('monospace')
-              .fontColor(Theme.textSecondary)
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-        }, (entry: LogEntry) => `${entry.id}`)
-      }
-      .cachedCount(4)
-      .onWillScroll((offset: number, state: ScrollState, source: ScrollSource) => {
-        if (offset < 0 && state === ScrollState.Scroll && source === ScrollSource.DRAG) this.pausedLogs = true;
-      })
-      .layoutWeight(1)
-      .padding(12)
-      .margin({ left: Theme.pagePadding, right: Theme.pagePadding })
-      .backgroundColor(Theme.card)
-      .borderRadius(Theme.radiusCard)
-      .scrollBar(BarState.Off)
+      GlassCard({ fillHeight: true }) {
+        List({ scroller: this.logScroller, space: 6, initialIndex: Math.max(0, this.visibleLogs.length - 1) }) {
+          ForEach(this.visibleLogs, (entry: LogEntry) => {
+            ListItem() {
+              Text(entry.line)
+                .fontSize(12)
+                .fontFamily('monospace')
+                .fontColor(Theme.textSecondary)
+                .maxLines(3)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+          }, (entry: LogEntry) => `${entry.id}`)
+        }
+        .cachedCount(4)
+        .onWillScroll((offset: number, state: ScrollState, source: ScrollSource) => {
+          if (offset < 0 && state === ScrollState.Scroll && source === ScrollSource.DRAG) this.pausedLogs = true;
+        })
+        .height('100%').width('100%')
+        .padding(12)
+        .borderRadius(Theme.radiusCard)
+        .scrollBar(BarState.Off)
+      }.layoutWeight(1).padding({ left: Theme.pagePadding, right: Theme.pagePadding })
     }
     .width('100%')
     .height('100%')
