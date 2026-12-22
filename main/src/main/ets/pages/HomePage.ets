@@ -1763,13 +1763,13 @@ export struct HomePage {
           GridItem() {
               // 沉浸光感多层结构：毛玻璃基底 -> 光感渐变 -> 内容
               Stack() {
-                // 图层1：毛玻璃基底（官方 backgroundBlurStyle 兜底，低版本可用）
+                // 图层1：与设置分组共用通透基底
                 Stack()
                   .width('100%')
                   .height('100%')
                   .borderRadius(ImmersiveStyles.cardRadius())
-                  .backgroundColor(ImmersiveStyles.cardBase(this.isDark))
-                  .backgroundBlurStyle(ImmersiveStyles.cardBlurStyle(), { colorMode: ThemeColorMode.SYSTEM })
+                  .backgroundColor(ImmersiveStyles.panelBase(this.isDark))
+                  .backdropBlur(ImmersiveStyles.panelBlur())
 
                 // 图层2：表面光感渐变（左上光源 -> 右下微暗角）
                 Stack()
@@ -1778,7 +1778,7 @@ export struct HomePage {
                   .borderRadius(ImmersiveStyles.cardRadius())
                   .linearGradient({
                     angle: 135,
-                    colors: ImmersiveStyles.cardSurfaceColors(this.isDark)
+                    colors: ImmersiveStyles.panelSurface(this.isDark)
                   })
 
                 // 图层3：实际内容
@@ -1917,13 +1917,13 @@ export struct HomePage {
 export function pixelMapBuilder(dragModel: DragCardModel, isDark: boolean) {
   // 沉浸光感四层结构：与网格卡片一致的毛玻璃 + 光感渐变 + 边缘高光
   Stack() {
-    // 图层1：毛玻璃基底（官方 backgroundBlurStyle 兜底，低版本可用）
+    // 图层1：与网格卡片共用通透基底
     Stack()
       .width('100%')
       .height('100%')
       .borderRadius(ImmersiveStyles.cardRadius())
-      .backgroundColor(ImmersiveStyles.cardBase(isDark))
-      .backgroundBlurStyle(ImmersiveStyles.cardBlurStyle(), { colorMode: ThemeColorMode.SYSTEM })
+      .backgroundColor(ImmersiveStyles.panelBase(isDark))
+      .backdropBlur(ImmersiveStyles.panelBlur())
 
     // 图层2：表面光感渐变（左上光源 -> 右下微暗角）
     Stack()
@@ -1932,7 +1932,7 @@ export function pixelMapBuilder(dragModel: DragCardModel, isDark: boolean) {
       .borderRadius(ImmersiveStyles.cardRadius())
       .linearGradient({
         angle: 135,
-        colors: ImmersiveStyles.cardSurfaceColors(isDark)
+        colors: ImmersiveStyles.panelSurface(isDark)
       })
 
     // 图层3：图标 + 名称

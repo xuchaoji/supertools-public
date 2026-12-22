@@ -15,6 +15,33 @@
 import { LightSense } from './LightSense';
 
 export class ImmersiveStyles {
+  // 工具网格、拖拽预览和设置分组：只模糊背后的内容，不叠加系统磨砂染色。
+  static panelBlur(): number {
+    const lv = LightSense.getLevel();
+    if (lv <= LightSense.LEVEL_OFF) {
+      return 0;
+    }
+    return lv === LightSense.LEVEL_SMOOTH ? 12 : 8;
+  }
+
+  static panelBase(isDark: boolean): string {
+    if (LightSense.getLevel() <= LightSense.LEVEL_OFF) {
+      return ImmersiveStyles.cardBase(isDark);
+    }
+    return isDark ? 'rgba(24, 24, 27, 0.16)' : 'rgba(255, 255, 255, 0.12)';
+  }
+
+  static panelSurface(isDark: boolean): Array<[ResourceColor, number]> {
+    if (LightSense.getLevel() <= LightSense.LEVEL_OFF) {
+      return ImmersiveStyles.cardSurfaceColors(isDark);
+    }
+    return [
+      [isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.10)', 0],
+      ['rgba(255, 255, 255, 0)', 0.42],
+      ['rgba(0, 0, 0, 0.02)', 1]
+    ];
+  }
+
   // ===================== 卡片（Card） =====================
 
   /**
