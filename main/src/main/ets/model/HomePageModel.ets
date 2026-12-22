@@ -21,27 +21,25 @@ export interface ToolSlot {
   height: number;
 }
 
-// 六等份：小占 2，中占 3，大占 6。按工具顺序优先填满前面能放下的行。
+// 六等份：小占 2，中占 3，大占 6。只尝试当前行，避免后续小卡回填旧行打乱插入顺序。
 export function packTools(items: ToolCardItem[], sizes: Record<string, number>, fallback: number,
   width: number): ToolSlot[] {
   const rows: ToolSlot[][] = [];
-  const used: number[] = [];
+  let used = 0;
   const slots: ToolSlot[] = [];
   const unit = (width + 8) / 6;
   for (const item of items) {
     const value = sizes[String(item.name)];
     const columns = value === 1 || value === 2 || value === 3 ? value : fallback;
     const span = 6 / columns;
-    let row = 0;
-    while (row < used.length && used[row] + span > 6) { row++; }
-    if (row === used.length) {
-      used.push(0);
+    if (rows.length === 0 || used + span > 6) {
+      used = 0;
       rows.push([]);
     }
-    const slot: ToolSlot = { item, columns, x: used[row] * unit, y: 0, width: span * unit - 8,
+    const slot: ToolSlot = { item, columns, x: used * unit, y: 0, width: span * unit - 8,
       height: columns === 1 ? 156 : (columns === 2 ? 132 : 112) };
-    rows[row].push(slot);
-    used[row] += span;
+    rows[rows.length - 1].push(slot);
+    used += span;
   }
   let y = 0;
   for (const row of rows) {

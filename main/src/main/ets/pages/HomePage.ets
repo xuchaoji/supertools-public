@@ -288,21 +288,30 @@ export struct HomePage {
     return packTools(this.visibleTools(), this.toolSizes, this.defaultColumns, Math.max(60, this.gridWidth - 24));
   }
 
-  // 命中始终以拖动前的布局为准，避免卡片让位后在同一触点反复换位。
-  private swappedTools(items: ToolCardItem[]): ToolCardItem[] {
+  // 以原布局命中，向后拖插到目标之后，向前拖插到目标之前。
+  private insertedTools(items: ToolCardItem[]): ToolCardItem[] {
     const source = items.findIndex((it: ToolCardItem) => String(it.name) === this.draggingTool);
     const target = items.findIndex((it: ToolCardItem) => String(it.name) === this.dropTarget);
     if (source < 0 || target < 0 || source === target) { return items; }
     const next = items.slice();
-    next[source] = items[target];
-    next[target] = items[source];
+    next.splice(source, 1);
+    next.splice(target, 0, items[source]);
     return next;
+  }
+
+  // 只回填可见位置，不改变被过滤工具的索引。
+  private committedToolOrder(): ToolCardItem[] {
+    const visible = this.visibleTools();
+    const ordered = this.insertedTools(visible);
+    if (ordered === visible) { return this.listData; }
+    let cursor = 0;
+    return this.listData.map((item: ToolCardItem) => visible.indexOf(item) < 0 ? item : ordered[cursor++]);
   }
 
   @Computed
   get previewSlots(): ToolSlot[] {
     if (!this.dropTarget) { return this.toolSlots; }
-    return packTools(this.swappedTools(this.visibleTools()), this.toolSizes, this.defaultColumns,
+    return packTools(this.insertedTools(this.visibleTools()), this.toolSizes, this.defaultColumns,
       Math.max(60, this.gridWidth - 24));
   }
 
@@ -1086,7 +1095,7 @@ export struct HomePage {
       animateTo({ duration: 180, curve: Curve.Friction }, () => { this.dropTarget = target; });
     }
     if (event.type !== TouchType.Up) { return; }
-    const next = target ? this.swappedTools(this.listData) : this.listData;
+    const next = target ? this.committedToolOrder() : this.listData;
     const changed = next !== this.listData;
     animateTo({ duration: 220, curve: Curve.Friction }, () => {
       if (changed) { this.listData = next; }
