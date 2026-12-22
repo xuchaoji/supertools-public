@@ -1,7 +1,7 @@
 import { HMRouter, HMRouterMgr } from "@hadss/hmrouter";
 import { PageNames } from "../constant/PageNames";
 import { SpKeys } from "../constant/SpKeys";
-import { ToolCardItem } from "../model/HomePageModel";
+import { ToolCardItem, ToolSlot, packTools } from "../model/HomePageModel";
 import hilog from "@ohos.hilog";
 import { JSON } from "@kit.ArkTS";
 import { AppUtil, PreferencesUtil } from "@pura/harmony-utils";
@@ -267,25 +267,32 @@ export struct HomePage {
     }
   }
   ];
-  // 选项值就是列数：小 3、中 2、大 1。
-  @Local toolColumns: number = 3;
+  // 保留上一版全局偏好作为尚未指定尺寸的默认值。
+  private defaultColumns: number = 3;
+  @Local toolSizes: Record<string, number> = {};
+  @Local menuTool: string = '';
   @Local draggingTool: string = '';
   @Local dragX: number = 0;
   @Local dragY: number = 0;
+  @Local gridWidth: number = 320;
+  @Local gridHeight: number = 500;
+  private gridTop: number = 0;
+  private gridLeft: number = 0;
   private downX: number = 0;
   private downY: number = 0;
-  private cellWidth: number = 0;
   private toolScroller: Scroller = new Scroller();
 
   @Computed
-  get toolHeight(): number {
-    return this.toolColumns === 1 ? 156 : (this.toolColumns === 2 ? 132 : 112);
+  get toolSlots(): ToolSlot[] {
+    return packTools(this.visibleTools(), this.toolSizes, this.defaultColumns, Math.max(60, this.gridWidth - 24));
   }
 
   @Computed
-  get toolIconSize(): number {
-    return this.toolColumns === 1 ? 64 : (this.toolColumns === 2 ? 52 : 44);
+  get toolsExtent(): number {
+    const last = this.toolSlots[this.toolSlots.length - 1];
+    return (last ? last.y + last.height : 0) + 20 + this.getContentBottomInset();
   }
+
   // 内容区壁纸 PixelMap：盖住 NavDestination 的白底（Index 根级壁纸负责状态栏区域）
   @Local wallpaperPm: image.PixelMap | undefined = undefined;
 
@@ -379,7 +386,13 @@ export struct HomePage {
     // 恢复拖拽排序后的位置记忆
     this.restoreToolOrder();
     const columns = PreferencesUtil.getNumberSync(SpKeys.TOOL_COLUMNS, 3);
-    this.toolColumns = columns === 2 || columns === 1 ? columns : 3;
+    this.defaultColumns = columns === 2 || columns === 1 ? columns : 3;
+    try {
+      const saved = JSON.parse(PreferencesUtil.getStringSync(SpKeys.TOOL_SIZES, '{}')) as Record<string, number>;
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) { this.toolSizes = saved; }
+    } catch (_) {
+      hilog.info(0x0000, TAG, 'Invalid tool sizes');
+    }
     // 沉浸光感：订阅系统深/浅色模式
     this.initThemeListener();
     // Tab 栏宽度初值（vp）：首帧 onAreaChange 之前也能按“居中”正确摆放
@@ -986,11 +999,22 @@ export struct HomePage {
 
   private resetToolDrag(): void {
     this.draggingTool = '';
+    this.menuTool = '';
     this.dragX = 0;
     this.dragY = 0;
   }
 
-  // 用窗口坐标取位移，避免原卡移动后局部坐标跟着变化而抖动。
+  private resizeTool(columns: number): void {
+    const name = this.menuTool;
+    if (!name) { return; }
+    this.resetToolDrag();
+    const next: Record<string, number> = {};
+    for (const key of Object.keys(this.toolSizes)) { next[key] = this.toolSizes[key]; }
+    next[name] = columns;
+    this.toolSizes = next;
+    PreferencesUtil.putSync(SpKeys.TOOL_SIZES, JSON.stringify(next));
+  }
+
   private toolTouch(item: ToolCardItem, event: TouchEvent): void {
     if (event.type === TouchType.Cancel || event.touches.length > 1) {
       this.resetToolDrag();
@@ -1004,25 +1028,32 @@ export struct HomePage {
     }
     if (this.draggingTool !== String(item.name)) { return; }
     if (point) {
-      this.dragX = point.windowX - this.downX;
-      this.dragY = point.windowY - this.downY;
+      const dx = point.windowX - this.downX;
+      const dy = point.windowY - this.downY;
+      if (!this.menuTool || dx * dx + dy * dy > 64) {
+        this.menuTool = '';
+        this.dragX = dx;
+        this.dragY = dy;
+      }
     }
     if (event.type !== TouchType.Up) { return; }
-    const dx = this.dragX;
-    const dy = this.dragY;
+    if (this.menuTool) {
+      // 静止松手保留菜单；原触摸序列结束后才启用外部点按拦截。
+      this.draggingTool = '';
+      return;
+    }
+    const x = this.downX + this.dragX - this.gridLeft - 12;
+    const localY = this.downY + this.dragY - this.gridTop;
+    const y = localY - 12 + this.toolScroller.currentOffset().yOffset;
     this.resetToolDrag();
-    if (this.cellWidth <= 0) { return; }
-    const visible = this.visibleTools();
-    const from = visible.indexOf(item);
-    const col = from % this.toolColumns + Math.round(dx / (this.cellWidth + 8));
-    const row = Math.floor(from / this.toolColumns) + Math.round(dy / (this.toolHeight + 8));
-    const to = row * this.toolColumns + col;
-    if (from < 0 || col < 0 || col >= this.toolColumns || row < 0 || to >= visible.length || from === to) { return; }
+    if (localY < 0 || localY > this.gridHeight) { return; }
+    const hit = this.toolSlots.find((s: ToolSlot) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height);
+    if (!hit || hit.item === item) { return; }
     const source = this.listData.indexOf(item);
-    const target = this.listData.indexOf(visible[to]);
+    const target = this.listData.indexOf(hit.item);
     if (source < 0 || target < 0) { return; }
     const next = this.listData.slice();
-    next[source] = visible[to];
+    next[source] = hit.item;
     next[target] = item;
     animateTo({ duration: 200, curve: Curve.Friction }, () => { this.listData = next; });
     this.saveToolOrder();
@@ -1477,27 +1508,6 @@ export struct HomePage {
               toolNames: this.launchableTools()
             })
           }
-          ListItem() {
-            Row({ space: 4 }) {
-              Text('工具卡片大小')
-                .layoutWeight(1)
-                .fontSize(16)
-                .fontColor($r('sys.color.font_primary'))
-              ForEach([3, 2, 1], (columns: number) => {
-                Button(columns === 3 ? '小' : (columns === 2 ? '中' : '大'))
-                  .width(40).height(36).fontSize(14).padding(0)
-                  .backgroundColor(this.toolColumns === columns ? $r('sys.color.comp_background_emphasize') : Color.Transparent)
-                  .fontColor(this.toolColumns === columns ? Color.White : $r('sys.color.font_primary'))
-                  .accessibilityText(`${columns}列${this.toolColumns === columns ? '，已选择' : ''}`)
-                  .onClick(() => {
-                    if (this.toolColumns === columns) { return; }
-                    this.resetToolDrag();
-                    this.toolColumns = columns;
-                    PreferencesUtil.putSync(SpKeys.TOOL_COLUMNS, columns);
-                  })
-              })
-            }.width('100%').padding({ left: 16, right: 12, top: 10, bottom: 10 })
-          }
           SettingSwitchItem({
             title: 'Tab 栏智感握姿',
             isOn: this.gripEnabled,
@@ -1862,15 +1872,37 @@ export struct HomePage {
   }
 
   @Builder
+  toolSizeMenu() {
+    Row({ space: 4 }) {
+      ForEach([3, 2, 1], (columns: number) => {
+        Button(columns === 3 ? '小卡' : (columns === 2 ? '中卡' : '大卡'))
+          .layoutWeight(1).height(38).fontSize(14).padding(0)
+          .backgroundColor((this.toolSizes[this.menuTool] ?? this.defaultColumns) === columns ?
+            $r('sys.color.comp_background_emphasize') : Color.Transparent)
+          .fontColor((this.toolSizes[this.menuTool] ?? this.defaultColumns) === columns ?
+            Color.White : $r('sys.color.font_primary'))
+          .onClick(() => { this.resizeTool(columns); })
+      })
+    }
+    .width(Math.min(224, this.gridWidth - 16)).height(50).padding(6)
+    .borderRadius(25).backgroundColor($r('sys.color.background_primary'))
+    .border({ width: 1, color: this.isDark ? '#38FFFFFF' : '#18000000' })
+    .position({ x: Math.max(8, Math.min(this.downX - this.gridLeft - 112, this.gridWidth - 232)),
+      y: Math.max(8, Math.min(this.gridHeight - 58, this.downY - this.gridTop +
+        (this.downY - this.gridTop > 150 ? -142 : 88))) })
+  }
+
+  @Builder
   toolList() {
-    Column() {
-      Grid(this.toolScroller) {
-        ForEach(this.visibleTools(), (item: ToolCardItem) => {
-          GridItem() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Scroll(this.toolScroller) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          ForEach(this.toolSlots, (slot: ToolSlot) => {
+            Column() {
               // 沉浸光感多层结构：毛玻璃基底 -> 光感渐变 -> 内容
               Stack() {
                 if (this.panelLevel > 0) {
-                  PanelTabs({ level: this.panelLevel, panelHeight: this.toolHeight })
+                  PanelTabs({ level: this.panelLevel, panelHeight: slot.height })
                 } else {
                   // 图层1：与设置分组共用通透基底
                   Stack()
@@ -1893,14 +1925,14 @@ export struct HomePage {
 
                 // 图层3：实际内容
                 Column({ space: 4 }) {
-                  Image(item.icon)
-                    .width(this.toolIconSize)
-                    .height(this.toolIconSize)
+                  Image(slot.item.icon)
+                    .width(slot.columns === 1 ? 64 : (slot.columns === 2 ? 52 : 44))
+                    .height(slot.columns === 1 ? 64 : (slot.columns === 2 ? 52 : 44))
                     .interpolation(ImageInterpolation.None)
                     .draggable(false)
 
-                  Text(item.name)
-                    .fontSize(this.toolColumns === 1 ? 18 : (this.toolColumns === 2 ? 16 : 14))
+                  Text(slot.item.name)
+                    .fontSize(slot.columns === 1 ? 18 : (slot.columns === 2 ? 16 : 14))
                     .fontColor($r('sys.color.font_primary'))
                     .fontWeight(FontWeight.Medium)
                     .maxLines(1)
@@ -1910,8 +1942,8 @@ export struct HomePage {
                     // 深色/浅色模式可读性：阴影颜色与文字相反
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-                  Text(item.desc)
-                    .fontSize(this.toolColumns === 1 ? 14 : (this.toolColumns === 2 ? 12 : 10))
+                  Text(slot.item.desc)
+                    .fontSize(slot.columns === 1 ? 14 : (slot.columns === 2 ? 12 : 10))
                     .fontColor($r('sys.color.font_secondary'))
                     .maxLines(2)
                     .ellipsisMode(EllipsisMode.END)
@@ -1925,10 +1957,10 @@ export struct HomePage {
                 .width('100%')
                 .height('100%')
                 .padding({ left: 6, right: 6, top: 10, bottom: 10 })
-                .onClick((event: ClickEvent) => { item.onClick(event); })
+                .onClick((event: ClickEvent) => { if (!this.menuTool && !this.draggingTool) { slot.item.onClick(event); } })
 
                 // 长按直接移动原卡；菜单与卡片点击区域为兄弟节点，避免同时触发启动。
-                if (ToolLaunch.supports(String(item.name))) {
+                if (ToolLaunch.supports(String(slot.item.name))) {
                   Text('⋯')
                     .fontSize(18)
                     .fontColor($r('sys.color.font_secondary'))
@@ -1937,8 +1969,8 @@ export struct HomePage {
                     .height(32)
                     .position({ right: 0, top: 0 })
                     .hitTestBehavior(HitTestMode.Block)
-                    .accessibilityText(`${String(item.name)}，选择本次打开方式`)
-                    .bindMenu(this.launchMenu(String(item.name)))
+                    .accessibilityText(`${String(slot.item.name)}，选择本次打开方式`)
+                    .bindMenu(this.launchMenu(String(slot.item.name)))
                 }
               }
               .width('100%')
@@ -1957,47 +1989,44 @@ export struct HomePage {
                 offsetY: 4
               })
             }
-            .height(this.toolHeight)
-            .onAreaChange((_old: Area, area: Area) => { this.cellWidth = Number(area.width); })
-            .zIndex(this.draggingTool === String(item.name) ? 1 : 0)
-            .scale({ x: this.draggingTool === String(item.name) ? 1.1 : 1,
-              y: this.draggingTool === String(item.name) ? 1.1 : 1 })
-            .translate({ x: this.draggingTool === String(item.name) ? this.dragX : 0,
-              y: this.draggingTool === String(item.name) ? this.dragY : 0 })
-            .onTouch((event: TouchEvent) => { this.toolTouch(item, event); })
+            .height(slot.height)
+            .width(slot.width)
+            .position({ x: slot.x + 12, y: slot.y + 12 })
+            .zIndex(this.draggingTool === String(slot.item.name) ? 1 : 0)
+            .scale({ x: this.draggingTool === String(slot.item.name) || this.menuTool === String(slot.item.name) ? 1.08 : 1,
+              y: this.draggingTool === String(slot.item.name) || this.menuTool === String(slot.item.name) ? 1.08 : 1 })
+            .translate({ x: this.draggingTool === String(slot.item.name) ? this.dragX : 0,
+              y: this.draggingTool === String(slot.item.name) ? this.dragY : 0 })
+            .onTouch((event: TouchEvent) => { this.toolTouch(slot.item, event); })
             .gesture(LongPressGesture({ repeat: false, duration: 400 })
-              .onAction(() => { this.draggingTool = String(item.name); })
+              .onAction(() => {
+                this.draggingTool = String(slot.item.name);
+                this.menuTool = this.draggingTool;
+              })
               .onActionCancel(() => { this.resetToolDrag(); }))
-        }, (item: ToolCardItem) => JSON.stringify(item))
-        // 跨整行的尾部占位随卡片滚动，不缩短 Grid 视口；拖拽索引仍只接受真实工具。
-        GridItem() {
-          Row().width('100%').height('100%')
-        }
-        .columnStart(0)
-        .columnEnd(this.toolColumns - 1)
-        .height(this.getContentBottomInset())
-        .selectable(false)
-        .hitTestBehavior(HitTestMode.None)
-        .accessibilityLevel('no-hide-descendants')
+          }, (slot: ToolSlot) => `${String(slot.item.name)}:${slot.columns}:${slot.x}:${slot.y}:${slot.width}:${slot.height}`)
+        }.width('100%').height(this.toolsExtent)
       }
+      .width('100%').height('100%')
+      .align(Alignment.TopStart)
       .scrollBar(BarState.Off)
-      .clip(this.draggingTool === '')
       .enableScrollInteraction(this.draggingTool === '')
-      .onDisAppear(() => { this.resetToolDrag(); })
-      .columnsGap(8)
-      .rowsGap(8)
-      .columnsTemplate(this.toolColumns === 1 ? '1fr' : (this.toolColumns === 2 ? '1fr 1fr' : '1fr 1fr 1fr'))
-      .padding({
-        left: 12,
-        right: 12,
-        top: 12
-      })
       .edgeEffect(EdgeEffect.Spring)
-      // [Pad大屏适配]
-      .constraintSize({ maxWidth: 800 })
+      if (this.menuTool) {
+        if (!this.draggingTool) {
+          Row().width('100%').height('100%').hitTestBehavior(HitTestMode.Block)
+            .onClick(() => { this.resetToolDrag(); })
+        }
+        this.toolSizeMenu()
+      }
     }
-    .height('100%')
-    .width('100%')
-    .align(Alignment.Center)
+    .width('100%').height('100%').constraintSize({ maxWidth: 800 })
+    .onAreaChange((_old: Area, area: Area) => {
+      this.gridLeft = Number(area.globalPosition.x);
+      this.gridTop = Number(area.globalPosition.y);
+      this.gridWidth = Number(area.width);
+      this.gridHeight = Number(area.height);
+    })
+    .onDisAppear(() => { this.resetToolDrag(); })
   }
 }

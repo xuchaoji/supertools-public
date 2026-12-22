@@ -11,9 +11,9 @@
 | [首页底部导航](../main/src/main/ets/pages/HomePage.ets) | `officialBarTabs()` 的 `barFloatingStyle.systemMaterial` 负责悬浮背景；上方选中胶囊仍由 `selectedGlassPill` 绘制 | 两个入口和拦截层；点栏内不能误触下方卡片，点栏外仍可滚动 |
 | [PanelTabs](../main/src/main/ets/components/PanelTabs.ets) | 横向 `Tabs`、`BarPosition.End`、`barOverlap(true)`，单个自定义 TabBar 项内的 `Row` 使用 `.systemMaterial()`；高度与卡片一致，不用悬浮栏胶囊外形 | 背板不可滚动、不可聚焦、忽略触摸和无障碍子树；实际内容负责菜单、点按与长按 |
 | [GlassCard](../main/src/main/ets/components/GlassCard.ets) / [SettingGroup](../main/src/main/ets/components/SettingGroup.ets) | 内容 `onAreaChange` 得到正高度后插入绝对定位背板。原生路径关闭手绘模糊、高光、描边和投影 | 保留原组件和列表分割线；不能让背板决定父级尺寸 |
-| 工具网格 | 小/中/大分别高 112/132/156 vp，直接放 `PanelTabs`，不再套一层 `GlassCard` | 长按 400 ms 后原 GridItem 放大 10% 并跟手移动，不再绘制另一套带暗影的预览 |
+| 工具网格 | 小/中/大基础高度为 112/132/156 vp，同一行取最高值，直接放 `PanelTabs`，不再套一层 `GlassCard` | 长按 400 ms 后原卡放大 8% 并显示尺寸菜单，不再绘制另一套带暗影的预览 |
 
-设置 → 工具与导航 → 工具卡片大小：小三列（默认）、中两列、大一列。`tool_columns` 保存列数，非法值回退三列。拖动按卡片中心位移和网格间距计算目标，仅交换可见工具并沿用 `tool_order`。切换尺寸不重置顺序。验收时分别开关原生背板，检查按住时说明、菜单、颜色和边缘不变；测试滚动后换位、末行空位、取消、重启和普通点击。
+长按工具，松手后选择小卡（1/3）、中卡（1/2）、大卡（整行），点外部取消。长按后移动超过 8 vp 则收起菜单并拖动，按松手位置和滚动偏移命中目标，交换可见工具，沿用 `tool_order`。`tool_sizes` 按工具名独立保存，旧 `tool_columns` 只作未指定时的默认值，缺失时三列。按顺序填入最早可容纳的行，剩余不足一张小卡时留空。验收时分别开关原生背板，检查按住时说明、菜单、颜色和边缘不变；测试滚动后换位、末行空位、取消、重启和普通点击。
 
 ## 判断路径
 
