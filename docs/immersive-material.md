@@ -1,0 +1,44 @@
+# 原生卡片背板与底部 Tab 栏
+
+基线 `cc655f7`，3.0.9。**新工具页使用 `GlassCard`，设置列表使用 `SettingGroup`，不要把 `systemMaterial` 直接挂到普通内容容器上。** 桌面服务卡片不在本方案内。
+
+## 为什么是两种 Tabs
+
+[API 26 Release 行为变更](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/changelogs-for-all-apps-7003)限制了普通容器的材质生效区域。接口可编译不表示任意位置可见。项目采用的“方案 A”是复用底部 TabBar 的实验布局，并非官方向所有卡片开放的新接口。系统支持范围与功耗建议分别见[官方 FAQ](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-faq)和[功耗优化](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-constraints)。
+
+| 场景 | 材质在哪一层 | 谁处理交互 |
+|---|---|---|
+| [首页底部导航](../main/src/main/ets/pages/HomePage.ets) | `officialBarTabs()` 的 `barFloatingStyle.systemMaterial` 负责悬浮背景；上方选中胶囊仍由 `selectedGlassPill` 绘制 | 两个入口和拦截层；点栏内不能误触下方卡片，点栏外仍可滚动 |
+| [PanelTabs](../main/src/main/ets/components/PanelTabs.ets) | 横向 `Tabs`、`BarPosition.End`、`barOverlap(true)`，单个自定义 TabBar 项内的 `Row` 使用 `.systemMaterial()`；高度与卡片一致，不用悬浮栏胶囊外形 | 背板不可滚动、不可聚焦、忽略触摸和无障碍子树；实际内容负责菜单、点按与长按 |
+| [GlassCard](../main/src/main/ets/components/GlassCard.ets) / [SettingGroup](../main/src/main/ets/components/SettingGroup.ets) | 内容 `onAreaChange` 得到正高度后插入绝对定位背板。原生路径关闭手绘模糊、高光、描边和投影 | 保留原组件和列表分割线；不能让背板决定父级尺寸 |
+| 工具网格 | 每格固定 112 vp，直接放 `PanelTabs`，不再套一层 `GlassCard` | 工具本体、右上菜单、网格拖拽分层；`pixelMapBuilder` 拖拽预览仍用手绘背景 |
+
+## 判断路径
+
+1. [模块清单](../main/src/main/module.json5) 的 `ohos.arkui.UIMaterial.state` 为 `enable`。[LightSense](../main/src/main/ets/utils/LightSense.ets) 在 API ≥ 26 后检查 `getMaterialInfo().state !== DISABLE` 和 `isImmersiveMaterialSupported()`，探测结果在进程内缓存。旧设备、异常或不支持时走兜底。
+2. 光感 0 关闭；1 柔和用 `ULTRA_THIN`，2 标准与 3 精致用 `THIN`，精致额外传 `lightEffect`。这些是应用偏好，不是系统算力分档。设备是否呈现折射不能只靠开关判断。
+3. 设置 → 工具与导航 → 原生卡片背板（实验），默认开启，沿用 `devPanelTabs13`，显式关闭后重启仍关闭。`LightSenseState` 跟踪 `level` 和 `panelsEnabled`；首页显式传值，通用卡片用 `@Computed`，二级分组默认参数取创建时的值。卡片开关不影响底栏开关判断。智感握姿是另一项设置，默认关闭。
+4. 关闭背板或条件不满足时，通用卡片用 `cardBlurStyle` 等；首页和设置分组用 `panelBlur`、`panelBase`、`panelSurface`。这些是[手绘兜底](../main/src/main/ets/utils/ImmersiveStyles.ets)，不是原生材质。创建材质失败返回 `undefined`，并不保证当前已经选择的原生分支会自动重建成手绘分支。
+
+## 新卡片的写法
+
+```typescript
+Column() {
+  GlassCard() {
+    Column({ space: 8 }) {
+      Text('标题')
+      Text('内容')
+    }.width('100%').padding(12)
+  }
+}.margin({ bottom: 12 })
+```
+
+默认 `cardWidth: '100%'`；短内容可用 `'auto'`。仅在高度有明确约束的终端或日志区用 `fillHeight: true`。外距和 `layoutWeight` 挂外层 `Column`，不能接在带尾随内容块的自定义组件后。`Scroll` 内不要给背景无条件设置满高。
+
+## 验证与边界
+
+基线在 21 个页面文件有 53 处 `GlassCard(...)` 调用，不是同时渲染的卡片数。品牌渐变、输入框、按钮、旧浮球和桌面 Form 不自动迁移。不要把每个内容元素再包一层 Tabs。
+
+- 同一壁纸下切换开关和光感 0/1/2/3，比较明暗模式、重启后选择、边缘折射与文字可读性。滑动时观察背景纹理的变化，白描边本身不是折射。
+- 检查展开后增高、收起、旋转、字号变化、列表复用、末行滚过底栏、长按排序、文件菜单和终端双指缩放。滚动掉帧时先对比关闭背板的同一列表，记录设备、系统和同时可见的卡片数。
+- 对照入口：[启动与握姿](tool-launch.md) · [排障索引](troubleshooting.md) · [返回知识库](knowledge-base.md)。

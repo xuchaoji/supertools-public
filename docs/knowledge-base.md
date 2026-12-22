@@ -1,6 +1,21 @@
 # supertools-public 知识库
 
-> 本文档供 AI 辅助开发时参考，涵盖项目架构、编码规范、关键 API 模式以及常见扩展任务的操作方法。
+> **维护基线：2026-12-22 · 3.0.9 · `cc655f7`**。本次按 `edb10c9..cc655f7` 的 24 个提交复核变更路径，并纠正旧的启动、构建和样式说明。未变更章节保留历史设计与示例；示例不是已通过的测试记录。
+
+## 按任务查阅
+
+| 我要做什么 | 先读这里 |
+|---|---|
+| 定位模块、取色器、DSH 面板、广告和隐私入口 | [架构与源码地图](architecture.md) |
+| 加卡片、修壁纸、调整底栏或排查没有折射 | [原生背板与降级](immersive-material.md) |
+| 修改工具显隐、独立任务、打开方式或握姿 | [工具启动](tool-launch.md) |
+| 修改桌面快捷卡片、监控卡片、编辑和直达 | [桌面卡片](desktop-widgets.md) |
+| 修改传输、服务恢复、访问记录或统计 | [本地 Web 服务](web-service.md) |
+| 排查 HDC 输出串流、超时、取消或日志 | [HDC 调试](hdc-debug.md) |
+| 构建、验签、安装和交付 | [构建与发布](build-and-release.md) |
+| 找故障验证步骤、追踪版本变化 | [排障索引](troubleshooting.md) · [变更记录](changelog.md) |
+
+以下保留通用参考：§1–5 工程与样式，§6 API，§7–9 构建与权限，§10–15 扩展与检查，§16–17 笔记及录屏。维护要求见 [AGENTS.md](../AGENTS.md)。
 
 ---
 
@@ -10,12 +25,12 @@
 |---|---|
 | 项目名 | supertools-public |
 | 应用 ID | `com.xuchaoji.hmos.supertools` |
-| 版本 | 3.0.5 (versionCode: 3000005)，2026-12-13 核对至 `494535f` |
-| 平台 | HarmonyOS 5.0+（targetSdkVersion 26.0.0，兼容 5.0.5） |
+| 版本 | [3.0.9 / 3000009](../AppScope/app.json5)；构建编号不等于应用版本 |
+| 平台 | HarmonyOS，最低 5.0.5(17)；DEV 包名追加 `.dev` |
 | SDK 版本 | 编译/目标 API 26.0.0(26)；compatibleSdkVersion 5.0.5(17) |
 | 目标设备 | phone, tablet, 2in1 |
 | 语言 | ArkTS (strict mode: `caseSensitiveCheck` + `useNormalizedOHMUrl`) |
-| 构建系统 | Hvigor 5.0.5（modelVersion）/ DevEco 6.1.1.300 SDK API 26 |
+| 构建系统 | Hvigor；modelVersion 5.0.5；最近 DEV 构建 SDK 26.0.1.130 |
 | 包管理器 | ohpm |
 | 全局根页面 | `pages/Index` (HMNavigation 容器, `homePageUrl: PageNames.GUIDE_PAGE`) |
 
@@ -25,9 +40,9 @@
 - 屏幕录制（H.264/H.265 编码，可选麦克风，后台保活；支持截取 GIF 和实况图保存到图库，见 §17）
 - 悬浮时钟 (`capabilities/floatingclock/`，毫秒级实时显示)
 - 悬浮压测小窗 (`capabilities/floatingstress/`，CPU/MEM 实时圆环监控 + 强度滑动调节)
-- 本地 Web 服务 (TCP Socket HTTP Server，目录列表、文件/文件夹拖拽上传、MIME 类型识别、频控限速)
-- **服务自启动**：重启后自动恢复悬浮时钟、悬浮压测、Web 服务状态。（2.1.2 新增）
-- **服务自启动总开关**：设置页「服务自启动设置」控制是否记录各服务开关状态。关闭后不记录，每次启动用默认值。（2.1.2 新增）
+- 本地 Web 服务：文件传输、按路径频控、访问历史和指定监控；首次默认关闭。应用启动恢复受隐私同意、总开关与各服务已保存状态控制，不是系统开机自启。
+- 取色器、二维码、App Linking、H5、HDC 终端、DSH 面板及桌宠、广告自测与路由演示；列表受产品和显隐状态过滤。
+- 四格/八格快捷卡片、双尺寸 Web 监控卡片；五种工具支持独立任务或应用内打开，见上方专题。
 - 字符串编解码 (Base64 / URL)
 - 设备信息实时监控 (CPU 型号/架构、屏幕、内存、电池电压/充电状态/健康度、存储分区)
 
@@ -43,9 +58,9 @@
 | 工具库 | `@pura/harmony-utils` (AppUtil, PreferencesUtil, ToastUtil, DialogUtil, DateUtil, FileUtil) |
 | 文件/图片选择 | `@pura/picker_utils` (PhotoHelper) |
 | 路由转场 | `@hadss/hmrouter-transitions` |
-| 广告 SDK | `@hw-ads/ads`（根 `oh-package.json5` 固定为 `8.4.91-313`） |
+| 广告 SDK | `@hw-ads/ads` 8.4.91-313；`@hw-ads/ads-sdk-test` 8.4.92-300；[根依赖](../oh-package.json5) |
 | Markdown 渲染 | `@luvi/lv-markdown-in`（3.4.6，MIT；仅在 `notes_hsp` 中依赖） |
-| 测试 (声明但无测试) | `@ohos/hypium` (1.0.21), `@ohos/hamock` (1.0.0) |
+| 测试 (开发依赖) | `@ohos/hypium` (1.0.21), `@ohos/hamock` (1.0.0) |
 | 运行时 | HarmonyOS only, 严格模式 |
 
 **HarmonyOS SDK Kit 引用约定：**
@@ -84,7 +99,7 @@ import { PhotoHelper } from '@pura/picker_utils';
 ```
 supertools-public/
 ├── AppScope/                       # 应用级全局配置
-│   ├── app.json5                   # 应用清单 (bundleName, versionCode 3000001)
+│   ├── app.json5                   # 应用清单 (bundleName, versionCode 3000009)
 │   └── resources/                  # 全局 i18n 资源
 ├── hvigorfile.ts                   # 根构建入口 (appTasks + hmrouter appPlugin)
 ├── hvigor/hvigor-config.json5      # Hvigor 构建配置 (daemon/parallel/logging)
@@ -92,7 +107,6 @@ supertools-public/
 ├── oh-package.json5                # 根依赖声明
 ├── oh-package-lock.json5           # 依赖锁文件
 ├── code-linter.json5               # ESLint 检查规则
-├── devRes/                         # 开发资源 (SVG/PNG 图标)
 ├── README.md                       # 简要说明
 ├── docs/
 │   └── knowledge-base.md           # 本知识库
@@ -101,7 +115,7 @@ supertools-public/
 └── main/                           # [唯一 entry HAP] 主入口模块
     ├── hvigorfile.ts               # 模块构建入口 (hapTasks + 自定义 removePermissionPlugin)
     ├── build-profile.json5         # 模块构建配置 (targets + workers 注册)
-    ├── oh-package.json5            # 模块级依赖 (当前为空)
+    ├── oh-package.json5            # FFmpeg、libhdc_z.so 类型、notes_hsp
     ├── obfuscation-rules.txt       # 代码混淆规则 (暂未启用)
     └── src/
         ├── main/                   # 默认源集 (base)
@@ -111,9 +125,11 @@ supertools-public/
         │   │   ├── mainability/MainAbility.ets  # UIAbility 入口
         │   │   ├── mainbackupability/MainBackupAbility.ets  # 备份 Extension
         │   │   ├── pages/          # 页面组件 (HMRouter 页面 + 系统 router 演示页)
-        │   │   ├── components/     # 5 个可复用 UI 组件
-        │   │   ├── widgets/        # 4 个复合控件
-        │   │   ├── utils/          # 9 个工具/服务类
+        │   │   ├── components/     # GlassCard、PanelTabs、SettingGroup、SettingsLink 等
+        │   │   ├── widget/         # 桌面卡片与扩展
+        │   │   ├── widgets/        # 应用内复合控件（含录屏剪辑）
+        │   │   ├── dsh/            # DSH 面板、网络、桌宠及展示层
+        │   │   ├── utils/          # 工具、服务与启动策略
         │   │   ├── model/          # 5 个数据模型 (2 个为空桩文件)
         │   │   ├── viewmodel/      # 2 个 ViewModel 单例
         │   │   ├── game/           # 模拟游戏：三消逻辑/状态机/广告服务/帧缓冲
@@ -129,27 +145,13 @@ supertools-public/
                 └── TargetConstants.ets   # HAS_FLOATING_PERM=false, IS_AG_TARGET=true
 ```
 
-**页面注册表** (`main/src/main/resources/base/profile/main_pages.json`):
-```json
-{
-  "src": [
-    "pages/Index",
-    "pages/RouterDemoPage",
-    "pages/RouterDemoDetailPage",
-    "pages/RouterSplashPage",
-    "pages/RouterMainPage",
-    "pages/FloatBallPage",
-    "capabilities/floatingclock/FloatClockPage",
-    "capabilities/floatingstress/StressCapsulePage"
-  ]
-}
-```
-> **重要**: 通过 `@HMRouter` 注册的页面**不需要**在 `main_pages.json` 中额外注册。仅系统浮窗页面（TYPE_FLOAT window）与**系统 `router` 页面**必须在此注册。
+**注册入口**：以 [main_pages.json](../main/src/main/resources/base/profile/main_pages.json) 和 [module.json5](../main/src/main/module.json5) 为准。纯 HMRouter 页面用装饰器；直接由窗口加载的入口、系统 router、独立工具宿主和浮窗需核对 profile。桌面卡片另走 FormExtensionAbility，不是普通页面。
+
 >
 > `pages/RouterDemoPage` / `pages/RouterDemoDetailPage` / `pages/RouterSplashPage` / `pages/RouterMainPage` 是故意保留的**系统 router 演示页**：工具箱「Router 页面跳转」入口用 `router.pushUrl` 进入，与 HMRouter 的 NavPathStack 互不影响，用于演示两套路由栈共存。其中「模拟应用打开」会进入开屏页，实际请求 `@hw-ads/ads` 开屏广告（按 `SPLASH_AD_IDS` 顺序尝试 6 个候选广告位），收到 `onAdClose` 回调后 `router.replaceUrl` 到模拟主页（开屏页不留在栈内）；全部广告位都没有填充时用 5 秒默认开屏兜底。
-> **开发者入口默认隐藏**：`H5 页面打开`、`Router 页面跳转`、`AdsKit广告测试`、`Ads Hsp广告`、`模拟游戏`五个入口默认不展示；需要 8 秒内按「设置×3 → 工具箱×2 → 设置×3」顺序点击底部 Tab 才会出现。解锁状态会持久化；解锁后设置页顶部出现「开发者入口」分组，可用「显示隐藏的开发者入口」开关立即重新隐藏，再次完成同一组合也可隐藏/显示。`DEV_ENTRY_VISIBILITY_VERSION` 首次升级到 3 时会一次性清理旧版本遗留的解锁标记（含 `ENABLE_H5_VISIBLE`）。
+开发者入口的组合点击、版本迁移、HDC 产品差异和五项启动策略见[工具启动](tool-launch.md)。勿依据工具总表推断用户实际能看到哪些入口。
 
-**页面清单 (完整)：**
+**页面示例**（新增页面见[架构地图](architecture.md)）：
 
 | 文件 | 入口类型 | 注册方式 | 功能 |
 |---|---|---|---|
@@ -160,7 +162,7 @@ supertools-public/
 | `pages/RouterMainPage.ets` | `@Entry` | main_pages.json | 模拟应用主页（replaceUrl 进入） |
 | `pages/FloatBallPage.ets` | `@Entry` | main_pages.json | 浮窗小球 (Web 状态跑马灯) |
 | `pages/GuidePage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 隐私协议同意引导页 |
-| `pages/PrivacyPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 隐私政策 WebView 展示 |
+| `pages/PrivacyPage.ets` | 隐私页面 | 路由装饰器 | 内置离线 HTML 展示 |
 | `pages/HomePage.ets` | `@ComponentV2` + `@HMRouter` | 路由装饰器 | 主面板 (工具网格 + 设置页) |
 | `pages/GameDemoPage.ets` | `@Entry` + `@HMRouter` | 路由装饰器 | 模拟游戏（原生 GL 三消 + 游戏广告测试宿主，见 §6.16） |
 | `pages/MarkdownNotesPage.ets` | `@ComponentV2` + `@HMRouter` | 路由装饰器 | Markdown 笔记宿主壳（功能在 `notes_hsp`，见 §16） |
@@ -397,8 +399,8 @@ build() {
 自查命令：
 
 ```bash
-hdc shell "hidump -s WindowManagerService -a '-a'"   # 看 SCBStatusBar24 / SCBGestureNavBar15 两行
-hdc shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元素 bounds 是否越过 2412-84
+hdc -t "<target>" shell "hidump -s WindowManagerService -a '-a'"   # 看 SCBStatusBar24 / SCBGestureNavBar15 两行
+hdc -t "<target>" shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元素 bounds 是否越过 2412-84
 ```
 
 **检查清单**（改页面底部时逐条过）：
@@ -409,33 +411,20 @@ hdc shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元素 bounds 是�
 
 ### 5.8 样式契约（新建/改造子页面必须遵守）
 
-#### 5.8.0 强制要求：不得伪造系统材质（2026-11-22）
+#### 5.8.0 材质选型与生效范围
 
-> 这条是硬约束，新增页面、组件、重构都必须遵守。违反的代码不得合入。
+1. 新的应用内内容卡片复用 `GlassCard`，设置列表复用 `SettingGroup`。它们优先使用 `PanelTabs`，没有能力或用户关闭时保留玻璃兜底。不要在每个页面复制一套滤镜。
+2. `PanelTabs` 在横向底部 TabBar 的自定义项上调用系统材质；并非普通 Grid、Column 或 List 直接获得了原生材质。它是项目实验方案，不能承诺所有设备的折射或性能相同。
+3. 不把手绘高光、渐变或点光源称为系统材质。区分应用 metadata、设备能力、光感档位及卡片开关；卡片开关不关闭底部导航材质。详见[材质专题](immersive-material.md)。
 
-1. **先确认生效范围**：`systemMaterial` / `uiMaterial.ImmersiveMaterial` 只在官方支持的容器生效——Navigation/NavDestination 标题栏、横向 Tabs 中 `barPosition: BarPosition.End` 的底部 TabBar、Dialog/Toast/Sheet/Menu/Popup 等。普通页面内容区（Column/Row/List/Grid/卡片/输入框/按钮）设置 `systemMaterial` **不会生效**，不要写上了就宣称“已适配”。
-2. **禁止伪造**：不得在内容区用 `linearGradient` + 自绘 `EdgeColors` rim + `hdsEffect` 点光源 + 手调 rgba 组合，模拟/冒充系统材质。这类实现只能称为“兜底玻璃”，不能称为“沉浸式系统材质”。
-3. **内容区兜底写法**：确实需要玻璃观感时，按官方 FAQ 只使用：
-   - 半透明 `backgroundColor`；
-   - 官方 `backgroundBlurStyle`（卡片/容器）或 `backdropBlur`（输入框）；
-   - 普通 `border` / `shadow`。
-   代码注释必须写明“内容区 systemMaterial 不生效，使用官方兜底”。
-4. **开关写法**：应用级开关必须在 entry `module.json5` 显式配置
-   `metadata: { name: "ohos.arkui.UIMaterial.state", value: "enable" }`；
-   组件级关闭用 `uiMaterial.Material.empty`，不要传 `undefined`（`undefined` 只是恢复默认，不等于关闭）。
-5. **存量说明**：`components/GlassCard.ets`、`utils/ImmersiveStyles.ets` 等现有手绘配方是历史兜底实现，不是系统材质；**不得再复制到新页面**，后续逐步替换为官方材质（能进入生效范围的）或官方兜底。
-
-历史包袱：项目里同时存在 V1/V2 组件模型、四份「玻璃卡片」配方、两套 Toast API、
-以及有/无返回按钮两种页面骨架，视觉与交互都在分裂。现已收敛出**唯一实现**，
-新页面照抄下面这套骨架即可，**不要再自建卡片、不要再直接调 Toast API**：
 
 | 关注点 | 唯一实现 | 说明 |
 |---|---|---|
 | 组件模型 | `@ComponentV2` + `@Local` / `@Param` / `@Event` | V1 仅存于尚未迁移的旧页面 |
 | 页面背景 | `components/WallpaperHost.ets` | 根节点包一层，内容容器 `backgroundColor(Color.Transparent)` |
 | 页面标题栏 | `components/PageHeader.ets` | 玻璃圆底返回键 + 标题 + 副标题；`Index` 已 `hideNavBar(true)`，**不写标题栏就没有可见返回键** |
-| 卡片 | `components/GlassCard.ets` | 内容区**兜底玻璃**（非系统材质；基底 + 官方 `backgroundBlurStyle` + 普通 border/shadow）；存量实现，不再作为新页面模板；**禁止**再自绘渐变/rim/点光源 |
-| 沉浸光感 | 官方 `systemMaterial` / `uiMaterial.ImmersiveMaterial`（仅官方生效区域）；内容区 `backgroundColor` + `backgroundBlurStyle` / `backdropBlur` 兜底 | **强制**：不得伪造系统材质，见 §5.8.0；Dialog/Toast 走官方材质 |
+| 卡片 | `components/GlassCard.ets` | 内容决定高度，默认全宽；按需设置 `cardWidth`、`fillHeight` |
+| 沉浸光感 | `utils/LightSense.ets` + `components/PanelTabs.ets` | 复用能力检查与 TabBar 材质，保留低版本路径 |
 | 底部悬浮 Tab 栏 | `pages/HomePage.ets` 的 `mainTabs / officialBarTabs` | 216vp 固定短宽度 + 滑动玻璃胶囊；官方材质 + 低版本兜底，详见 §6.15 |
 | 按钮 | `components/GlassButton.ets` | 内层高斯模糊背景透上来；可配 `bgColor`/`textColor`/`strokeWidth`/`strokeColor`/`blurRadius`/`padX` |
 | 输入框 | `utils/ImmersiveStyles.ets` 的 `inputBg/inputBlur/inputRadius` | 半透明底 + `backdropBlur` + 普通 border；**禁止**再用不透明的 `comp_background_gray` / `background_primary`；新增代码不要再叠加自绘 rim |
@@ -443,7 +432,7 @@ hdc shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元素 bounds 是�
 | 轻提示 | `utils/Toast.ets` 的 `Toast.show('...')` | 走 `UIContext.getPromptAction()`；**禁止**再用 `promptAction.showToast` / `ToastUtil` |
 | 底部安全区 | `utils/SafeArea.ets` 的 `SafeArea.bottom()` | 带 `px` 单位字符串，页面自己加 |
 
-> 上表中 `GlassCard` / `GlassButton` / `PageHeader` / `ImmersiveStyles` 的玻璃层都属于**内容区兜底**，不是系统材质；新页面不得把它们描述为“沉浸式系统材质”，也不得再复制其自绘渐变/rim/点光源配方。  
+> `GlassButton`、输入框、品牌色块及桌面 Form 不会因使用玻璃卡片而自动获得原生材质。
 
 **普通滚动工具页（3.0.4 起）**：参考 `pages/StringConverter.ets`。`components/ToolScroll.ets` 内置 `PageHeader`，标题与滚动区是兄弟节点，内容里不要再放标题或重复加底部安全区。间距复用 `utils/ToolLayout.ets`。
 
@@ -507,7 +496,7 @@ GlassButton({
 > 实测参照（像素真值）：H5Page 三颗 271/272/273，QrCodePage 348:528 ≈ 1:1.5，
 > StringConverter 2×2 各 431/433，LocalWebPage 内容宽 165/248/168。
 
-> **两个硬约束**（都踩过）：
+> **布局与语法约束**（都踩过）：
 > 1. 自定义组件的成员名**不能与 ArkUI 通用属性同名**——`borderWidth` / `borderColor` /
 >    `enabled` / `height` 会报 `Property 'x' is not assignable to the same property in base
 >    type 'CustomComponent'`，所以这里是 `strokeWidth` / `strokeColor` / `isEnabled` / `btnHeight`。
@@ -517,7 +506,7 @@ GlassButton({
 >    纯参数式（如 `GlassButton` / `PageHeader`），参数式组件可以正常链式挂 `.layoutWeight()`。
 > 3. **自研组件内部不要用百分比尺寸的子节点当背景层**：`Stack { Column().width('100%') + 内容 }`
 >    会让 Stack 反过来撑满父容器的可用宽度——调用方没给宽度时（如 `LocalWebPage` 的操作行）
->    按钮会被拉宽、把后面的按钮挤出屏幕。背景/模糊直接挂在内容容器上（**单节点配方**，同 `GlassCard`）。
+>    绝对定位的 `PanelTabs` 不参与内容测量；不要把它改成决定父布局高度的普通子节点。
 > 4. **`onAction`/回调里用块体**：`() => this.foo()` 这种表达式体要求 `foo` 有显式返回类型声明，
 >    否则触发 `arkts-no-implicit-return-types`；统一写 `() => { this.foo(); }`。
 > 5. **宽度不确定的容器里不要靠 `layoutWeight` 等分**：`GlassCard` 的宽度可能是**内容驱动**的
@@ -546,13 +535,9 @@ TextArea({ text: this.inputUrl, placeholder: '输入…' })
 > 需要 `this.isDark` 的页面要自己订阅一次深浅色（`mediaquery.matchMediaSync('(dark-mode: true)')`），
 > 并在 `aboutToDisappear` 里 `off('change')`。**禁止使用 `(display-mode: dark)`**——它是 PWA 显示模式，
 > 在系统深色下 `matches` 仍为 false，会导致关闭光感时出现“黑底黑字/白底白字”（2026-11-22 已全应用替换）。
-> 全应用输入框已统一走这套（含 `H5Page` / `QrCodePage` /
-> `StringConverter` / `AppLinkingTool` / `LocalWebPage` 对话框与编辑器 / `HdcDebugPage` 的 IP·Port）。
-> **例外**：`HdcDebugPage` 终端内的命令行输入框保持不透明——它嵌在不透明的控制台面里，
-> 单独改会与所在面板割裂。
+> 终端输出区已接入 `GlassCard`，命令输入框仍保留实色。表单和编辑器按可读性选择背景。
 
-**全应用按钮已统一到 `GlassButton`**（源码里已无原生 `Button(`）。新增按钮时必须用 `GlassButton`，
-默认即玻璃态；按下表决定是否需要覆盖参数：
+**按钮选型**：共用玻璃按钮用 `GlassButton`；部分页面保留原生 `Button`，如文件菜单需直接绑定 `bindMenu`，不要机械替换。
 
 | 场景 | 传参 |
 |---|---|
@@ -569,7 +554,7 @@ TextArea({ text: this.inputUrl, placeholder: '输入…' })
 | 文件 | 卡在哪 |
 |---|---|
 | `pages/Index.ets` | V1 根容器，`@StorageProp('WallpaperPath'/'WallpaperBlur') + @Watch`。V2 不支持 `@StorageProp`，必须与 `components/WallpaperHost.ets`、写入方 `pages/HomePage.ets`（`AppStorage.setOrCreate`）**一起**改到 `AppStorageV2` + `@ObservedV2` 状态类，否则壁纸在子页面失效 |
-| `components/WallpaperHost.ets` | 同上（9 个页面依赖它渲染背景，改错=全站背景异常） |
+| `components/WallpaperHost.ets` | 与根容器及壁纸写入方联动，迁移前检查所有引用 |
 | `pages/FloatBallPage.ets` | V1 浮窗，`@StorageProp('RecentAccessFile')` 跑马灯；写入方是 `utils/WebServerUtil.ets`，同样要一起改成 V2 状态类 |
 | `components/ImmersiveGlassCard.ets` | 旧的自绘玻璃卡片，仅 `FloatBallPage` 引用；随 `FloatBallPage` 迁移一起下线 |
 
@@ -585,11 +570,11 @@ TextArea({ text: this.inputUrl, placeholder: '输入…' })
 
 ```powershell
 # 1. 进页面后 dump，断言「主标题 + 副标题 + 左上角返回键 Image」三件套
-hdc shell "uitest dumpLayout -p /data/local/tmp/p.xml -b com.xuchaoji.hmos.supertools.dev"
+hdc -t "<target>" shell "uitest dumpLayout -p /data/local/tmp/p.xml -b com.xuchaoji.hmos.supertools.dev"
 # 2. 点返回键中心，再 dump，断言回到工具箱主页（Text '工具箱' 存在）
 # 3. 功能回归：输入 → 点主按钮 → dump 断言结果文本（V1→V2 迁移最容易坏的是 @Local 响应式）
 # 4. 崩溃检查
-hdc shell "hilog -x -e 'GlassCard|PageHeader|jscrash' -L E"
+hdc -t "<target>" shell "hilog -x -e 'GlassCard|PageHeader|jscrash' -L E"
 ```
 
 > **改布局/宽度时必须量几何，不能只断言"文字存在"**（这条是踩出来的）：
@@ -602,7 +587,7 @@ hdc shell "hilog -x -e 'GlassCard|PageHeader|jscrash' -L E"
 > 同高同宽）。**结论：dump 用来定位与点击，宽度/高度争议一律用截图取像素真值**：
 >
 > ```powershell
-> hdc shell "snapshot_display -f /data/local/tmp/x.jpeg"; hdc file recv /data/local/tmp/x.jpeg .
+> hdc -t "<target>" shell "snapshot_display -f /data/local/tmp/x.jpeg"; hdc -t "<target>" file recv /data/local/tmp/x.jpeg .tmp/x.jpeg
 > # System.Drawing 读图；在按钮行 y 上按列统计"亮边像素占比"找竖直边缘，或按颜色连贯段找胶囊左右边界
 > ```
 
@@ -770,7 +755,7 @@ export class RecordingCache {
 }
 
 // 在 ViewModel 中连接持久化
-this.cache = PersistenceV2.connect(RecordingCache, STORAGE_KEY, 
+this.cache = PersistenceV2.connect(RecordingCache, STORAGE_KEY,
   () => new RecordingCache())!;
 
 // 手动强制同步到磁盘 (在关键数据变更后调用)
@@ -836,13 +821,13 @@ BackgroundServiceManager.stopRecordingTask();
 **核心逻辑：**
 - `refreshBackgroundState()` 自动判断：啥都没跑→取消后台任务+移除通知；仅录屏→AUDIO_RECORDING 模式；仅 Web→DATA_TRANSFER 模式
 - 优先级: **录音 > 数据传输**
-- 自动请求通知权限 (`notificationManager.requestEnableNotification`)
+- 区分用户主动操作与被动恢复。仅 `userInitiated` 路径检查并按需请求通知权限；发布前检查通知是否允许。
 - 发布常驻通知 (`isOngoing: true`, `isUnremovable: true`)
 - 通知 ID: `10001`
 
 **唯一 owner 原则（重要）**：
 
-系统连续后台任务（`startBackgroundRunning` / `stopBackgroundRunning`）**只允许本类调用**。
+Web 与录屏的连续后台任务由本类统一管理；DSH 自身的保活逻辑需另查 `KeepAlivePresenter`。
 历史上存在三个 owner 互相踩踏，已统一：
 
 | 曾经的 owner | 现状 |
@@ -870,83 +855,11 @@ private static transitionQueue: Promise<void>;
 - 模式切换（DATA_TRANSFER ↔ AUDIO_RECORDING）：先 stop 旧模式、清状态，再 start 新模式
 - `isServerRunning` / `isRecording` 表示业务意图；`taskActive` / `currentMode` 表示系统事实，**不要用前者推断后者**
 
-**Web 服务自动恢复也须通知本类**：`MainAbility.restoreSavedState()`、`restoreDefaults()`、`PrivacyPage`
-三处在 `WebServerUtil.start()` 之后都会调用 `BackgroundServiceManager.startWebServer(ip)`，
-否则「Web 在跑但没有长时任务」——服务容易被系统冻结。
+`MainAbility.restoreSavedState()` 恢复成功后调用 `startWebServer(ip)`；管理页手动启动传 `true`。首页关闭总开关的停止路径有差异，见[服务生命周期](web-service.md)。
 
 ### 6.9 WebServerUtil (本地 HTTP 服务器)
 
-```typescript
-import { WebServerUtil } from '../utils/WebServerUtil';
-
-const server = WebServerUtil.getInstance();
-server.init(filesDir + '/wwwroot', 8088);   // 根目录 + 端口
-server.start();          // 启动 TCP Socket Server 监听
-server.stop();           // 关闭
-server.getIpAddress();   // WiFi IP (wifiManager.getIpInfo())
-server.getAccessUrl();   // 局域网访问地址，如 http://192.168.3.144:8088/（页面展示/复制用）
-server.getAccessUrl(); // 局域网访问地址，如 http://192.168.3.144:8088/
-server.isRunning;        // 运行状态
-
-// 单次上传/下载上限（MB），默认 200；页面「单次传输上限」菜单可改并持久化
-server.setMaxTransferMb(200);
-server.maxTransferMb;    // => 200
-
-// 频控
-server.setRateLimit('/path/file', 1);        // 限制 1 分钟 1 次
-server.getRateLimitMinutes('/path/file');
-```
-
-**访问控制：不做鉴权（有意为之）**
-
-- 这是**本机/局域网调试工具**，目标是"打开浏览器就能看文件列表"，因此**不引入令牌登录**：
-  `http://<设备IP>:8088/` 直接可访问，不需要 `?token=` 之类的参数。
-- 曾短暂加过令牌鉴权（生成持久化 token、无 token 返回 401），因为影响日常使用体验已**整体移除**：
-  `WebServerUtil` 不再有 `accessToken` / `restoreOrCreateToken` / `isAuthorized`，
-  `SpKeys.WEB_SERVER_TOKEN` 也已删除。如果将来真需要，可从 git 历史取回。
-- 保留的与"体验"无关的防护（这些是修 bug，不是加戏）：
-  - 路径越界拦截（见 §13.5）；
-  - 请求头 16KB 上限、单次传输上限（默认 200MB）；
-  - 已移除 `Access-Control-Allow-Origin: *`：不加它任何网页都能跨站读你的 wwwroot，
-    去掉后本机浏览器直接访问不受影响。
-- 明文 HTTP 无 TLS：同网段任何人都能访问，**这是这个工具的既定取舍**（别把它暴露到不可信网络）。
-
-**请求处理（流式，内存与文件大小解耦）**：
-
-| 阶段 | 行为 |
-|---|---|
-| header | 累积上限 16KB，超出 → `431`；只在 header 阶段做小缓冲 |
-| body（上传） | `/api/upload` 在 header 解析后即打开目标 fd，后续分片**直接 `writeSync` 落盘**，不再累积整包 |
-| body（其他 POST） | 只缓存 1MB 用于回显，超出标记 `received_data = "[Body Too Large]"` |
-| 下载 | `sendFileAsync()` 以 64KB 分片流式发送，峰值内存 O(64KB) |
-
-> 旧实现每收到一个 TCP 分片就重新拼接整个历史缓冲（O(n²)），并在下载时把整个文件读进内存；
-> 200MB 上传在旧实现下会产生数百 GB 的 memcpy 和 GB 级堆占用，实际不可用。
-
-**错误码语义**（都是显式返回，不再静默等待）：
-
-| 码 | 触发条件 |
-|---|---|
-| `400` | `Content-Length` 非十进制（旧实现解析成 `NaN` 会让同一请求被反复响应） |
-| ~~`401`~~ | 已移除令牌鉴权，不再出现 |
-| `403` | 路径越界（见 §13.5） |
-| `404` | 文件/目录不存在 |
-| `405` | 非 GET/POST |
-| `411` | `Transfer-Encoding: chunked`（不支持，显式拒绝而不是挂起） |
-| `413` | `Content-Length` 或实际字节数超过 `maxTransferBytes`；下载文件超过上限同样 413 |
-| `429` | 命中文件频控 |
-| `431` | 请求头超过 16KB |
-
-**功能细节：**
-- 目录列表页面 (含拖拽上传区域 + 文件选择 + 文件夹选择)，文件名与路径经 `escapeHtml()` 转义（防存储型 XSS）
-- `/api/upload` POST 接口 (通过 `X-File-Path` 头指定目标路径，批量上传)，成功响应 `{"code":200,"msg":"Success"}` 保持不变
-- 目录列表优先返回 `index.html`
-- MIME 类型识别（html/js/css/json/txt/md/csv/png/jpg/gif/webp/svg/mp4/pdf），文本类带 `; charset=utf-8`
-- 响应统一带 `X-Content-Type-Options: nosniff` + `Cache-Control: no-store` + `Connection: close`
-- 文件频控限速 (path → lastAccess 检查，超限返回 429)
-- `AppStorage.setOrCreate('RecentAccessFile', fileName)` 推送最近访问（悬浮球依赖此键）
-- 页面内 `openPreview()` 用 `http://127.0.0.1:<port>/<path>` 直接预览
-
+以[本地 Web 服务专题](web-service.md)为准：启停、原始文件体、路径校验、大小与频控、成功事件、历史与卡片快照。**服务没有访问鉴权**，只在受信任网络中使用。
 
 ### 6.10 共享偏好与上下文
 
@@ -1056,7 +969,7 @@ struct StressCapsule {
 import { HdcService, HDC_BUSY_EXIT_CODE } from '../utils/HdcService';
 
 const hdc = HdcService.getInstance();   // 全进程唯一
-hdc.startServer();                      // 在进程内拉起 hdcd，监听 127.0.0.1:18710
+hdc.startServer();                      // 在进程内拉起内置 HDC server，监听 127.0.0.1:18710
 await hdc.waitForServerReady(6000, 250);// 真实 TCP 探活，替代固定延时
 const r = await hdc.execCommand('list targets -v', 30000);
 // r.exitCode / r.stdout / r.stderr / r.durationMs / r.timedOut / r.cancelled / r.error
@@ -1065,7 +978,7 @@ hdc.cancel();                           // 取消「当前正在执行」的命�
 
 **为什么必须是单例 + 队列**：
 
-native 的 `cmd()` **不可重入**——它重定向进程级 stdout/stderr（`dup2`）、改 `g_tempDir` / `g_show` / `argv`。
+native 客户端仍有共享状态，需串行。当前使用线程局部 `CommandOutput` 显式分流，**不再重定向进程级 stdout/stderr**。详见 [HDC 专题](hdc-debug.md)。
 因此：
 
 1. ArkTS 侧所有命令经 `HdcService.getInstance()` 的同一队列串行执行；
@@ -1090,14 +1003,13 @@ native 的 `cmd()` **不可重入**——它重定向进程级 stdout/stderr（`
 - 入口可见性**沿用原有规则**（`HomePage.aboutToAppear`）：
   - `dev` 目标（`IS_AG_TARGET = false`）：默认可见；
   - `default` / `release`（AG 上架版，`IS_AG_TARGET = true`）：**默认隐藏**，需要底部 Tab 组合点击
-    （`handleHiddenEntryCombo`，8 秒内依次「设置×3 → 工具箱×2 → 设置×3」）写入 `ENABLE_HDC_VISIBLE` 后才出现；
+    （`handleHiddenEntryCombo`，相邻点击间隔不超过 8 秒，依次「设置×3 → 工具箱×2 → 设置×3」）写入 `ENABLE_HDC_VISIBLE` 后才出现；
     解锁后可在设置页「开发者入口」分组用开关重新隐藏（可逆），再次完成组合也可切换显隐。
-    > AG 包**保留**该能力，不要用常量把它硬关掉。
 - `TargetConstants.HDC_DEBUG_ENABLED` 是**显式总闸**（三个 target 均为 `true`）；
   只有确实要在某个 target 上彻底移除该能力时才改成 `false`。
-- `MainAbility.onCreate` **不再**启动 hdcd；服务在首次进入 HDC 页面
+- `MainAbility.onCreate` **不再**启动内置 HDC server；服务在首次进入 HDC 页面
   （`HdcDebugPage.aboutToAppear` → `startServer()`）时才拉起。
-  > 副作用：冷启动后 PC 上的 `hdc` 连不上设备的 18710，需先打开一次 HDC 页面。
+  > 回环监听不等于电脑可直接访问该端口。
 
 **类型声明必须放在约定位置（踩过的坑）**：
 
@@ -1121,27 +1033,16 @@ main/src/main/cpp/types/libhdc_z/Index.d.ts
 
 ---
 
-### 6.15 沉浸光感与底部悬浮 Tab 栏（2026-11 重构）
+### 6.15 沉浸光感与底部悬浮 Tab 栏
 
 #### 6.15.1 能力矩阵与兼容保护
 
-| 能力 | 起始 API | 生效范围 | 项目用法 |
-|---|---|---|---|
-| `hdsEffect`（点光源 / visualEffect） | 20 | 任意组件 | `LightSense.lightVisualEffect()`；API<20 返回 `uiEffect.createEffect()` 空效果 |
-| `uiMaterial` / `systemMaterial` | 26 | Navigation/NavDestination 标题栏；横向 Tabs 的底部 TabBar | `LightSense.tabSystemMaterial()` + `barFloatingStyle.systemMaterial` |
-| `HoldingHandStatus`（智感握姿） | 20 | 系统握持姿态 | 仅 API 20+ 订阅 `holdingHandChanged` |
-| `backgroundBlurStyle` | 10 | 任意组件 | 卡片 / 设置分组 / 兜底 TabBar 的官方毛玻璃兜底 |
-
-- **禁止在字段初始化 / 构造期直接 new 高版本类**：`new HdsTabsController()`、`new hdsEffect.HdsEffectBuilder()` 在 5.0.1 一类的旧设备上会直接 crash。现在统一由 `LightSense` 做 `sdkApiVersion + canIUse + try/catch` 保护，低版本只走 `backgroundBlurStyle`。
-- `uiMaterial` 只在 `deviceInfo.sdkApiVersion >= 26` 后访问；先 `isImmersiveMaterialSupported()` 再创建材质。
-- `systemMaterial` 的作用范围是硬限制：**页面内容区的卡片不生效**；卡片继续用 `backgroundBlurStyle` + 渐变 + rim + 点光源。
-- `MainAbility` 在 `setWindowLayoutFullScreen(true)` 之后调用
-  `setWindowSystemBarProperties({ statusBarColor: '#00000000', navigationBarColor: '#00000000' })`，再 `loadContent`。
+见[原生背板与降级](immersive-material.md)。API 26 材质判断与 API 20 点光源、握姿订阅是三件事。高版本类不要在模块初始化时直接实例化。
 
 #### 6.15.2 Tab 栏结构
 
 - 固定尺寸：`TAB_BAR_WIDTH = 216vp`、`TAB_BAR_HEIGHT = 56vp`、`TAB_BAR_AREA_HEIGHT = 64vp`、左右最小 16vp、内容底部避让 96vp。
-- 宽度**永不随握姿变化**，只有水平位置变化：左手 16vp、右手 `areaW - 216 - 16`、双手/未知居中；握姿事件 320ms 防抖，位置用 260ms 动画滑动。
+- 默认居中，智感握姿默认关闭。开启后按握持侧调整水平位置而不改变宽度。内容底部可滚过胶囊，触摸应由胶囊拦截而非下层入口。
 - 三层结构：
   1. 内容 `Tabs`：`barHeight(0)`，只负责页面内容与左右滑动；
   2. 官方材质栏：一条独立的 216vp 宽 `Tabs`，标签为空，用 `barFloatingStyle` 渲染 `systemMaterial` 背板；
@@ -1156,11 +1057,11 @@ main/src/main/cpp/types/libhdc_z/Index.d.ts
 
 #### 6.15.3 光感档位的响应式广播
 
-`utils/LightSense.ets` 里的 `LightSenseState` 是 `@ObservedV2` + `@Trace level` 单例：
+`LightSenseState` 用 `@ObservedV2` 和 `@Trace` 保存 `level`、`panelsEnabled`；档位和卡片开关分别读取。
 
 - `LightSense.getLevel()` 读取 `lightSenseState.level`（首次从 Preferences 恢复）；
 - `ImmersiveStyles.*` 在 build 期间调用 `getLevel()`，从而建立响应式依赖；
-- 设置页拖动滑杆 → `setLevel()` 修改 `lightSenseState.level` → 所有玻璃表面立即重渲染。
+- 调档后检查已挂载卡片和重新进入的二级页面；不要假设所有 `@Param` 默认值都会持续订阅。
 - **不要再在每次 build 里直接 `PreferencesUtil.getNumberSync()`**：那样不是响应式的，滑杆改了卡片不会刷新。
 
 #### 6.15.4 已知坑
@@ -1217,7 +1118,7 @@ Surface，HUD、按钮、弹窗、调试面板都不能是 ArkUI 控件。
    另配 8s 兜底定时器防广告不回调。
 
 **入口可见性**：所有 target 默认隐藏（dev 也不再默认展示），与 AdsKit/Router 一样
-靠底部 Tab 组合点击解锁（8 秒内依次「设置×3 → 工具箱×2 → 设置×3」，写入 `SpKeys.ENABLE_GAME_DEMO_VISIBLE`）；
+靠底部 Tab 组合点击解锁（相邻点击间隔不超过 8 秒，依次「设置×3 → 工具箱×2 → 设置×3」，写入 `SpKeys.ENABLE_GAME_DEMO_VISIBLE`）；
 解锁后可在设置页「开发者入口」分组用开关重新隐藏，再次完成同一组合也会切换显隐。升级到显隐策略版本 3 时会一次性清掉历史解锁标记。
 
 **状态栏与图标**：游戏页进入时用 `setWindowSystemBarProperties({ statusBarColor: '#07090F',
@@ -1231,66 +1132,8 @@ statusBarContentColor: '#FFFFFF' })` 把状态栏切成深色 + 白图标，退�
 
 ### 7.1 产品配置与签名
 
-三个产品变体 + 三套签名，统一放在 `build-profile.json5`（无需切换文件）：
+[公开构建骨架](../build-profile.json5) 定义三个产品和两个模块，`signingConfigs` 为空。签名配置须在受控环境单独提供；不要把本地路径、凭据或设备列表写回仓库。产品、构建顺序和验签标准见[构建与发布](build-and-release.md)。
 
-| 产品名 | bundleName | 目标源集 | 签名 | 用途 |
-|---|---|---|---|---|
-| `dev` | `com.xuchaoji.hmos.supertools.dev` | `dev` | `dev`（调试，绑设备+ACL） | 本地开发（含悬浮工具） |
-| `default` | `com.xuchaoji.hmos.supertools` | `product` | `default`（调试） | AG 版本地验证（悬浮隐藏） |
-| `release` | `com.xuchaoji.hmos.supertools` | `product` | `release`（发布，`sign/`） | AppGallery 提审打包 |
-
-**SDK 版本（2026-11）**：三个 product 的 `targetSdkVersion` 均为 `26.0.0`，`compatibleSdkVersion` 仍为 `5.0.5(17)`。hvigor 的 `ApiVersion` 只接受 `26.0.0` 形式（写 `26.0.0(26)` 会报 `api version parameter is illegal`）；`build-profile.json5` 受 skip-worktree 保护，改完必须同步 `build-profile.template.json5`，本机 `build-profile.local.json5` / `build-profile-pad-release.json5` 也要同步。
-
-**包名 ↔ 签名强绑定**：`.p7b` 描述文件与 bundleName 绑定（调试版还绑设备 UDID + ACL 权限）。
-因此**包名一旦定下就不要改**——改包名 = 整套签名作废、需重新申请。
-
-| 签名 | 类型 | 物料位置 | 绑定 |
-|---|---|---|---|
-| `dev` | 调试 | `~/.ohos/config/dev_supertools-public_*` | `.dev` 包名 + 设备 + ACL |
-| `default` | 调试 | `~/.ohos/config/default_supertools-public_*` | AG 包名 + 设备 |
-| `release` | 发布 | `sign/supertools.cer/.p12/supertoolsRelease.p7b` | AG 包名（不绑设备，ACL 为空） |
-
-> 调试签名交给 DevEco Studio 自动管理：换设备或申请 ACL 权限后，在
-> Project Structure → Signing Configs 点 **Fix** 自动重生成，无需手改密码。
-> 发布签名只在「打上架包」时用，平时不要碰。旧文件 `build-profile-pad-release.json5` 已废弃，
-> 其内容已并入本文件 `release` 签名/产品。
-
-> **坑：product 必须显式绑定 `signingConfig`，自动签名才会生效。**
-> `products[].signingConfig` 为空时，hvigor 不会给该产品签名（只产出 `-unsigned.hap`，日志报
-> `No signingConfig found for product dev`）。此时在 DevEco 里勾选自动签名，可能只会作用于文件中
-> 已存在的那个 signingConfig（并可能用当前选中的产品包名生成 debug 描述文件覆盖它，例如选 `dev`
-> 却改写了名为 `release` 的配置）。因此 `default` / `dev` / `release` 三个 product 都要有同名
-> signingConfig 条目并绑定；换设备后对**对应 product 绑定的调试配置**重新自动签名，
-> **不要对 `release` 勾自动签名**，否则会覆盖 `sign/` 里的正式发布证书与描述文件。
-
-**`build-profile.json5` 的版本控制与签名隔离**：
-
-该文件定义了全局产品的骨架（`products`、`modules`、`targets`），因此**基础架构纳入版本控制**，确保新电脑 clone 后能立即被 DevEco Studio 识别为标准鸿蒙工程并正常 Sync。
-
-为了防止本机生成的私有签名路径（`C:\Users\...`）和加密口令被提交至远程，采用 `git update-index --skip-worktree` 隔离机制：
-
-```bash
-# 首次拉取后执行一次（告诉 Git 忽略本地对该文件的后续修改）：
-git update-index --skip-worktree build-profile.json5
-
-# 或运行跨平台配置脚本：
-node tools/setup_signing.js
-# 或 pwsh -File tools/setup_signing.ps1
-```
-
-| 文件 | 状态 | 说明 |
-|---|---|---|
-| `build-profile.json5` | **提交（开箱即用骨架）** | 定义工程产品/模块/target，本地修改通过 skip-worktree 保护 |
-| `build-profile.local.json5` | 本机、忽略 | 本机备份 profile（含本机私有路径与口令） |
-| `build-profile.template.json5` | 提交 | 备用结构模板 + 填写说明；`targetSdkVersion` 已同步为 `26.0.0` |
-| `tools/setup_signing.js` / `.ps1` | 提交 | 跨平台本地签名保护与备份恢复工具 |
-| `oh-package-lock.json5` | **提交** | 锁定依赖解析结果，避免 caret 范围漂移 |
-
-> `sign/` 同样被忽略，内含 release 签名材料与 hvigor 的**签名材料解密缓存** `sign/material/`——
-> 缓存与具体 keystore/路径绑定，所以不能把材料换个目录再指望相对路径能签过
-> （实测：把 release 材料放到 `sign/local/` 后会报 `ENOENT ... sign/local/material`）。
-> release 签名配置本身已改为工程相对路径（`./sign/...`，可用）；default/dev 仍指向
-> `~/.ohos/config/`，由 DevEco 管理。
 
 ### 7.2 源集覆盖
 
@@ -1318,7 +1161,7 @@ dev target 与 AG 上架版本必须能一眼区分，相关配置分散在三�
 > `targets[].source.abilities` 只支持覆盖 `icon` / `label` / `launchType`，且是**合并语义**（不会裁剪其它 ability，
 > 见 hvigor `mergeBuildProfileAbilities`）。
 
-名称资源 `app_name_dev`（`超熵Dev` / `Chao's Dev`）与 dev 图标资源都放在 `AppScope/resources/base/media/`：
+名称资源 `app_name_dev`（见 `AppScope/resources` 下的字符串资源），dev 图标资源在 `AppScope/resources/base/media/`：
 
 | 资源 | 说明 |
 |---|---|
@@ -1352,28 +1195,7 @@ python tools/gen_icon_1024.py
 
 ### 7.4 常用构建命令
 
-| 脚本 | 关键参数 | 产物 | 用途 |
-|---|---|---|---|
-| `build-dev.bat` | `product=dev` + `dev` 调试签名 | `main\build\dev\outputs\dev\main-dev-signed.hap` | 本地开发，构建并安装 `.dev` 包 |
-| `build-ag-debug.bat` | `product=default` + `default` 调试签名 | `main\build\default\outputs\product\main-product-signed.hap` | AG 版本地验证，构建并安装 AG 包 |
-| `build-ag-release.bat` | `product=release` + `release` 发布签名 | `build\outputs\release\supertools-public-release-signed.app` | **提审打包（.app）**，仅构建不安装 |
-
-命令行等价：
-
-```bash
-# dev（含悬浮工具，装到设备用 .hap）
-hvigorw --mode module -p module=main@dev -p product=dev -p buildMode=debug -p requiredDeviceType=phone assembleHap
-
-# AG 本地验证（悬浮入口隐藏，装到设备用 .hap）
-hvigorw --mode module -p module=main@product -p product=default -p buildMode=debug -p requiredDeviceType=phone assembleHap
-
-# AG 提审（发布签名，产出 .app 上架包）
-hvigorw --mode project -p product=release -p buildMode=release -p requiredDeviceType=phone assembleApp
-```
-
-> 注意区分打包格式：`assembleHap`（`--mode module`）产出的是 **.hap**（装真机用）；
-> `assembleApp`（`--mode project`）产出的是 **.app**（AppGallery 上架用）。
-> 上架上传的是 `.app`，不是 `.hap`。
+参见[构建与发布](build-and-release.md)。不要仅安装主 HAP，必须配套 HSP。
 
 ### 7.5 构建后自检脚本
 
@@ -1385,10 +1207,10 @@ pwsh -File tools/verify_build.ps1
 pwsh -File tools/verify_build.ps1 -Clean -IncludeApp
 
 # 追加真机冒烟（安装 dev 包、冷启动、长时任务日志、Web 访问）
-pwsh -File tools/verify_build.ps1 -Device 192.168.3.144:12345
+pwsh -File tools/verify_build.ps1 -Device "<target>"
 
 # 只跑检查、不重新编译
-pwsh -File tools/verify_build.ps1 -SkipBuild -Device 192.168.3.144:12345
+pwsh -File tools/verify_build.ps1 -SkipBuild -Device "<target>"
 ```
 
 覆盖的三条构建链（**必须全部覆盖**，只测 dev + release 会漏掉 DevEco 默认选中的产品）：
@@ -1404,10 +1226,10 @@ pwsh -File tools/verify_build.ps1 -SkipBuild -Device 192.168.3.144:12345
 
 | 类别 | 检查 |
 |---|---|
-| 环境 | `DEVECO_HOME`、`hvigorw`、本地 profile 存在、lockfile 已提交、profile 未被跟踪 |
+| 环境 | DevEco、hvigorw、依赖锁及私有签名隔离；旧脚本假设与当前公开骨架有差异时先核对 |
 | 哈希 | release 原生构建**不含** `TEST_HASH`；`hdc_hash_gen.h` 已生成且为 32 位十六进制；dev 按预期含 `TEST_HASH` |
 | 产物 | 三个 HAP 均存在、**不含** `libhdc_napi.so`（已删除的 Rust 实现）、含 `libhdc_z.so` |
-| 真机 | 安装成功、进程存活、冷启动无 `9800005`、Web 服务已启动、长时任务已申请、裸地址可访问（200） |
+| 真机 | 冷启动、通知与后台任务；Web 冒烟前先确认服务已按预期开启，不能预设首次启动可访问 |
 
 > **锁屏设备无法用命令拉起应用**：`aa start` 会返回
 > `10106102 The device screen is locked during the application launch`（开发者模式下不会自动解锁）。
@@ -1443,35 +1265,14 @@ pwsh -File tools/verify_build.ps1 -Clean
 
 ## 8. 特性标志 (Feature Flags)
 
-通过 `TargetConstants.ets` 的源集覆盖实现条件编译：
+以 [main](../main/src/main/ets/TargetConstants.ets)、[dev](../main/src/dev/ets/TargetConstants.ets)、[product](../main/src/product/ets/TargetConstants.ets) 的实际定义为准。
 
-```typescript
-// main 默认值 (开发环境)
-export class TargetConstants {
-  public static readonly HAS_FLOATING_PERM: boolean = true;
-  public static readonly IS_AG_TARGET: boolean = false;
-  public static readonly WEB_SERVER_AUTO_START: boolean = true;
-  public static readonly HDC_DEBUG_ENABLED: boolean = true;
-}
+| 源集 | HAS_FLOATING_PERM | IS_AG_TARGET | HDC_DEBUG_ENABLED |
+|---|---|---|---|
+| main / dev | true | false | true |
+| product | false | true | true |
 
-// product 源集 (AG 上线版本)
-export class TargetConstants {
-  public static readonly HAS_FLOATING_PERM: boolean = false;
-  public static readonly IS_AG_TARGET: boolean = true;
-  public static readonly WEB_SERVER_AUTO_START: boolean = false;
-  public static readonly HDC_DEBUG_ENABLED: boolean = false;
-}
-```
-
-| 标志 | 作用 |
-|---|---|
-| `HAS_FLOATING_PERM` | 悬浮窗相关入口 |
-| `IS_AG_TARGET` | AG 上架版逻辑分支（悬浮/压测卡片等） |
-| `WEB_SERVER_AUTO_START` | 未手动设置过时，Web 服务是否默认自动启动 |
-| `HDC_DEBUG_ENABLED` | 内置 HDC 终端的**显式总闸**（三个 target 均 `true`）。入口的日常显隐规则见 §6.14：dev 默认可见、AG 默认隐藏靠底部 Tab 组合点击解锁（设置×3 → 工具箱×2 → 设置×3，8 秒内）；解锁后可再隐藏 |
-
-> `HDC_DEBUG_ENABLED` 是上架必需项：内置 hdcd 会监听本机端口并暴露调试能力，
-> 上架包不应带有该入口。
+入口隐藏、功能开关和构建剔除是三回事。发布前检查最终包与合规要求，不要将 AG 默认隐藏解释成已移除调试代码。Web 启动不由这些常量决定。
 
 **使用方式：**
 ```typescript
@@ -1502,7 +1303,11 @@ if (TargetConstants.IS_AG_TARGET) { /* AG 版本逻辑 */ }
 | `ohos.permission.GET_WIFI_INFO` | 获取 WiFi 信息 (用于 Web 服务器 IP 展示) |
 | `ohos.permission.MICROPHONE` | 屏幕录制时录制麦克风 (运行时请求) |
 | `ohos.permission.KEEP_BACKGROUND_RUNNING` | 后台长时任务 (录制/Web服务保活) |
-| `ohos.permission.SYSTEM_FLOAT_WINDOW` | 悬浮窗 (AppGallery 版本自动移除) |
+| `ohos.permission.SYSTEM_FLOAT_WINDOW` | 悬浮窗，核对产品构建后清单 |
+| `ohos.permission.APP_TRACKING_CONSENT` | 广告相关；声明不等于授权 |
+| `ohos.permission.GET_NETWORK_INFO` | 网络状态 |
+| `ohos.permission.CAMERA` | 相机与扫码场景 |
+| `ohos.permission.DETECT_GESTURE` | 握姿感知 |
 
 **后台模式:**
 - `dataTransfer` — Web 服务数据传输
@@ -1514,25 +1319,7 @@ if (TargetConstants.IS_AG_TARGET) { /* AG 版本逻辑 */ }
 
 ### 10.1 新增一个工具页
 
-1. **创建页面文件**: `main/src/main/ets/pages/NewToolPage.ets`
-   ```typescript
-   import { HMRouter } from '@hadss/hmrouter';
-   import { PageNames } from '../constant/PageNames';
-
-   @HMRouter({ pageUrl: PageNames.NEW_TOOL_PAGE })
-   @Entry
-   @ComponentV2
-   export struct NewToolPage {
-     build() {
-       Column() {
-         Text('New Tool')
-       }
-       .width('100%')
-       .height('100%')
-       .backgroundColor($r('sys.color.background_primary'))
-     }
-   }
-   ```
+1. **新建页面**：参考 [ColorPickerPage](../main/src/main/ets/pages/ColorPickerPage.ets) 的 HMRouter 注册、壁纸和通用卡片。不要用不透明的整页背景覆盖壁纸。
 
 2. **注册路由常量**: 在 `constant/PageNames.ets` 中添加
    ```typescript
@@ -1549,7 +1336,7 @@ if (TargetConstants.IS_AG_TARGET) { /* AG 版本逻辑 */ }
    },
    ```
 
-> 注意：通过 `@HMRouter` 注册的页面**不需要**在 `main_pages.json` 中额外注册。
+> 纯 HMRouter 路由不用重复注册。若支持独立任务、桌面直达或受限入口，同步[启动策略](tool-launch.md)与[桌面映射](desktop-widgets.md)，检查显隐、工具排序及旧配置兼容。
 
 ### 10.2 新增一个 Capability 模块
 
@@ -1633,9 +1420,11 @@ $r('app.string.setting_tab')
 
 | 文件 | 组件 | 模式 | 说明 |
 |---|---|---|---|
-| `GlassCard.ets` | `GlassCard` | V2 | **沉浸光感卡片唯一实现**（基底 / 官方 `backgroundBlurStyle` / 光感渐变 / rim / 点光源 / 投影），内容内边距由调用方给 |
-| `GlassButton.ets` | `GlassButton` | V2 | **按钮唯一实现**：内层高斯模糊背景透上来；可配底色/文字色/描边宽/描边色/模糊半径/高度/字号/圆角/是否可点 |
-| `PageHeader.ets` | `PageHeader` | V2 | **页面标题栏唯一实现**（玻璃圆底返回键 + 标题 + 副标题；默认 `HMRouterMgr.pop()`，可传 `onBack`） |
+| `GlassCard.ets` | `GlassCard` | V2 | 通用卡片：原生背板优先，内容内边距由调用方提供 |
+| `PanelTabs.ets` | `PanelTabs` | V2 | 仅作背景的横向底部 TabBar，忽略触摸及无障碍焦点 |
+| `SettingsLink.ets` | `SettingsLink` / `SettingsPage` | 设置组件 | 二级入口和页面骨架 |
+| `GlassButton.ets` | `GlassButton` | V2 | **通用玻璃按钮**：内层高斯模糊背景透上来；可配底色/文字色/描边宽/描边色/模糊半径/高度/字号/圆角/是否可点 |
+| `PageHeader.ets` | `PageHeader` | V2 | **通用页面标题栏**（玻璃圆底返回键 + 标题 + 副标题；默认 `HMRouterMgr.pop()`，可传 `onBack`） |
 | `ImmersiveGlassCard.ets` | `ImmersiveGlassCard` | v1 | 旧的自绘玻璃卡片（仅 `FloatBallPage` 在用，新代码用 `GlassCard`） |
 | `SettingGroup.ets` | `SettingGroup` | V2 | 设置项分组容器 (自动分割线, `@BuilderParam` 插槽) |
 | `SettingSwitchItem.ets` | `SettingSwitchItem` | V2 | 开关设置行 (title + Toggle + onChange 事件) |
@@ -1663,10 +1452,10 @@ $r('app.string.setting_tab')
 - **安全规则**: `no-unsafe-aes`, `no-unsafe-hash`, `no-unsafe-dh`, `no-unsafe-dsa`, `no-unsafe-ecdsa`, `no-unsafe-rsa-*`, `no-unsafe-3des`
 - **忽略路径**: `ohosTest`, `test`, `mock`, `node_modules`, `oh_modules`, `build`, `.preview`
 - **构建严格模式**: `caseSensitiveCheck: true`, `useNormalizedOHMUrl: true`
-- **无测试文件**: 项目中无现有测试，但依赖 `@ohos/hypium` (测试框架) 和 `@ohos/hamock` (mock 框架) 可用于未来的测试编写
+- **测试**：录屏/GIF 主机测试见 §17；构建和真机检查分开记录。
 - **可执行的自检**: `tools/verify_build.ps1`（§7.5）把构建与安全约定固化为断言，任一失败即非 0 退出
 
-**本地 Web 服务（对外暴露面，改动前请对照 §6.9 / §13.5）**：
+**本地 Web 服务（对外暴露面，改动前请对照 §6.9 / §15.5）**：
 
 | 关注点 | 约定 |
 |---|---|
@@ -1676,14 +1465,14 @@ $r('app.string.setting_tab')
 | 上限 | header 16KB、单请求/单文件上限可配置（默认 200MB）；新增读文件路径必须复用同一上限 |
 | 内存 | 上传直接落盘、下载分片发送；**不要**再引入「整包读入内存」的写法 |
 
-**内置 HDC（调试能力，不得进入上架包）**：
+**内置 HDC（发布前单独审核）**：
 
 | 关注点 | 约定 |
 |---|---|
-| target 门控 | `TargetConstants.HDC_DEBUG_ENABLED`，product 为 `false` |
+| target 门控 | `HDC_DEBUG_ENABLED` 在 product 也为 `true`；发版须单独核查 |
 | 启动时机 | 懒启动（进入 HDC 页面），不在 `onCreate` 里拉起 |
 | 并发 | 只能经 `HdcService.getInstance()` 的队列发命令；native 侧另有 `timed_mutex` 兜底 |
-| release 哈希 | 不得出现 `TEST_HASH`；由 CMake 按 `CMAKE_BUILD_TYPE` 分流（§13.8） |
+| release 哈希 | 不得出现 `TEST_HASH`；由 CMake 按 `CMAKE_BUILD_TYPE` 分流（§15.8） |
 | 产物 | 不得再打包已删除的 `libhdc_napi.so`（Rust 旧实现） |
 
 **沉浸光感（强制，详见 §5.8.0）**：
@@ -1691,7 +1480,7 @@ $r('app.string.setting_tab')
 | 关注点 | 约定 |
 |---|---|
 | 官方材质 | 只在 Navigation/NavDestination 标题栏、底部 TabBar、Dialog/Toast 等生效区域使用 `systemMaterial` / `uiMaterial.ImmersiveMaterial` |
-| 内容区 | 禁止自绘 `linearGradient` + rim + `hdsEffect` 点光源冒充系统材质；只用 `backgroundColor` + `backgroundBlurStyle`/`backdropBlur` + 普通 border/shadow |
+| 内容区 | 通用卡片优先 `PanelTabs`，降级效果不是系统材质；检查长列表负载与交互 |
 | 应用级开关 | entry `module.json5` 必须显式配置 `ohos.arkui.UIMaterial.state = enable` |
 | 关闭材质 | 用 `uiMaterial.Material.empty`，不要用 `undefined` |
 
@@ -1701,7 +1490,7 @@ $r('app.string.setting_tab')
 
 ### 13.1 持久化现状
 
-**已持久化 (无需改动):**
+**持久化示例：**
 
 | 状态 | 所在位置 | 持久化方式 | 键名 |
 |---|---|---|---|
@@ -1715,68 +1504,17 @@ $r('app.string.setting_tab')
 
 | 状态 | 写入位置 | 读取/恢复位置 | 键名 | 默认值 |
 |---|---|---|---|---|
-| `floatingClockOn` | `HomePage.ets:~198` | `MainAbility.ets:~52` | `float_clock_on` | `false` |
-| `cpuStressOn` | `HomePage.ets:~217` | `MainAbility.ets:~66` | `cpu_stress_on` | `false` |
-| `isServerRunning` | `LocalWebPage.ets` → `toggleServer()` | `MainAbility.ets` → `restoreSavedState()` | `web_server_on` | 见 §13.1.1（随 target 变化） |
+| `floatingClockOn` | `HomePage.ets` | `MainAbility.ets` | `float_clock_on` | `false` |
+| `cpuStressOn` | `HomePage.ets` | `MainAbility.ets` | `cpu_stress_on` | `false` |
+| `isServerRunning` | `LocalWebPage.ets` → `toggleServer()` | `MainAbility.ets` → `restoreSavedState()` | `web_server_on` | `false` |
 
-### 13.1.1 本地 Web 服务的自动启动默认值（随 target 变化）
+### 13.2 服务恢复与持久化
 
-`web_server_on` **没有手动设置过**时，用 `TargetConstants.WEB_SERVER_AUTO_START` 作为默认值：
+[MainAbility.restoreSavedState](../main/src/main/ets/mainability/MainAbility.ets#L71-L137) 在隐私未同意或 `AUTO_START_ENABLED` 为 false 时直接返回。总开关默认 true，各服务保存值默认 false；浮窗还要求 `HAS_FLOATING_PERM`。关闭总开关停止当前服务，不等于清除保存值。首次同意隐私协议不会自动启动 Web。详见[服务专题](web-service.md)。
 
-| target | 源集 | `WEB_SERVER_AUTO_START` | 行为 |
-|---|---|---|---|
-| `dev` | `src/dev/` | `true` | 启动应用即自动起 Web 服务 |
-| `default`（AG 上架） | `src/product/` | `false` | 默认**不**自动起，由用户在「本地web服务」页手动开启 |
+### 13.3 卡片及工具偏好
 
-**用户手动开关过之后，一律以持久化的 `web_server_on` 为准**（不再看 target 默认值）。
-
-三个默认启动点全部由该 flag 守卫，改行为时不要漏：
-
-| 位置 | 场景 |
-|---|---|
-| `MainAbility.restoreSavedState()` | `getBooleanSync(WEB_SERVER_ON, TargetConstants.WEB_SERVER_AUTO_START)` |
-| `MainAbility.restoreDefaults()` | 总开关 `auto_start_enabled` 关闭时的降级分支 |
-| `PrivacyPage.startDefaultServices()` | 首次同意隐私协议后 |
-
-> 持久化键**只在手动操作时写入**（见下面的 `auto_start_enabled` 守卫），所以
-> 「Preferences 里存在 `web_server_on`」等价于「用户手动设置过」——AG 版升级上来的老用户
-> 若该键为 `true`，说明是他自己开的，会继续生效。
-
-### 13.2 服务自启动总开关 (2.1.2 新增)
-
-| 键名 | 默认值 | 位置 | 说明 |
-|---|---|---|---|
-| `auto_start_enabled` | `true` | `SpKeys.ets` | 总开关，控制是否记录各服务状态 |
-
-**总开关行为:**
-- **开启 (默认)**: 各服务开关变更时写入 Preferences，重启时从 Preferences 恢复
-- **关闭**: 不记录各服务开关状态，重启时全部使用默认值（时钟/压测=关；Web 服务见 §13.1.1 随 target），关闭瞬间立即停止所有运行中服务
-
-**受控的写入点（通过 `auto_start_enabled` 守卫）:**
-```typescript
-// HomePage.ets - 悬浮时钟/压测 onChange
-if (PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
-  PreferencesUtil.put(SpKeys.FLOAT_CLOCK_ON, isOn);
-}
-
-// LocalWebPage.ets - toggleServer()
-if (PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
-  PreferencesUtil.put(SpKeys.WEB_SERVER_ON, isRunning);
-}
-```
-
-**恢复逻辑（MainAbility.restoreSavedState）:**
-```typescript
-// 1. 隐私未同意 → 跳过全部
-// 2. auto_start_enabled = false → restoreDefaults()（Web 服务按 WEB_SERVER_AUTO_START 决定）
-// 3. auto_start_enabled = true  → 从 Preferences 读取各键恢复
-//    （web_server_on 缺省时用 TargetConstants.WEB_SERVER_AUTO_START）
-```
-
-### 13.3 隐私同意后 Web 服务立即启动
-
-`PrivacyPage.startDefaultServices()`: 用户点击「同意」后立即启动 Web 服务器
-（不包含 BackgroundService，避免通知弹窗）。AG 上架版该调用直接跳过，需用户手动开启。
+卡片背板沿用 `devPanelTabs13`，由 `LightSense` 统一管理；不要换键覆盖已有选择。智感握姿键为 `SpKeys.TAB_GRIP_ENABLED`，默认关闭。桌面卡片是按实例保存的另一套数据，见[桌面卡片](desktop-widgets.md)。
 
 ### 13.4 SpKeys 枚举
 
@@ -1818,15 +1556,15 @@ export class SpKeys {
 ### 14.2 UI 自动化工作流
 
 ```
-0. 确认前台是 dev 包：hdc shell "aa dump -l" | grep supertools
-   或 hdc shell "ps -ef | grep supertools"
+0. 确认前台是 dev 包：hdc -t "<target>" shell "aa dump -l" | grep supertools
+   或 hdc -t "<target>" shell "ps -ef | grep supertools"
    dev/release 可能同时安装；aa start .dev 后截图仍是旧 UI 时，
    先 force-stop 两个包，再启动 dev，避免把 release 包当成 dev 验证
-1. hdc shell "uitest dumpLayout -p /data/local/tmp/layout.xml -b <bundle>"
-2. hdc file recv /data/local/tmp/layout.xml local_layout.xml
+1. hdc -t "<target>" shell "uitest dumpLayout -p /data/local/tmp/layout.xml -b <bundle>"
+2. hdc -t "<target>" file recv /data/local/tmp/layout.xml .tmp/local_layout.xml
 3. 解析 JSON，找到目标元素的 bounds
 4. 计算中心坐标: x = (left+right)/2, y = (top+bottom)/2
-5. hdc shell "uitest uiInput click <x> <y>"
+5. hdc -t "<target>" shell "uitest uiInput click <x> <y>"
 6. 验证: Preferences / netstat / hidumper / hilog
 ```
 
@@ -1840,27 +1578,27 @@ export class SpKeys {
 
 ## 15. 已知陷阱与注意事项
 
-### 13.1 已弃用 API
+### 15.1 已弃用 API
 - `gridSpan` → 改用 `constraintSize`
 - `Row.minHeight` → 改用 `.constraintSize({ minHeight: '100vp' })`
 - `backgroundBlurStyle` 拼写注意，已统一使用正确拼写
 
-### 13.2 ArkUI V2 响应式陷阱
+### 15.2 ArkUI V2 响应式陷阱
 - **嵌套 `@Builder` 传参不建立响应式链**：动态数据直接写在 `build()` 层的组件中
 - **`@Local` 对数组仅检测引用变更**：数组元素属性变更需 `@ObservedV2` + `@Trace`
 - **`@Component` (v1) vs `@ComponentV2` (V2) 不可混用**：v1 用 `@State`/`@Prop`/`@StorageProp`，V2 用 `@Local`/`@Param`/`@Trace`
 - **`@Monitor` 只能监听当前组件的 `@Param` / `@Local` 等属性**
 
-### 13.3 单位转换陷阱
+### 15.3 单位转换陷阱
 - `batteryInfo.voltage` 单位是 **µV** → 需 `/1000000` 转 V
 - `hidebug.getSystemMemInfo()` 返回值单位是 **KB** → 需 `/1024` 转 MB / `/1024/1024` 转 GB
 - `display.densityPixels` → vp 转 px 需乘法
 
-### 13.4 已知 Bug
+### 15.4 已知 Bug
 - `pages/FloatBallPage.ets` 第 81 行: `let targetY = this.startWinY + deltaY_px;` 应为 `deltaY_px`（变量名错误，导致 Y 轴拖拽偏移异常）
 - `model/RecordModel.ets`: 属性名 `fineName` 应统一为 `fileName`（多处引用中使用 `.fineName` 而非 `.fileName`）
 
-### 13.5 Web 服务与路径安全
+### 15.5 Web 服务与路径安全
 - 路径校验统一走 `WebServerUtil.resolveSafePath()`：**逐段解码后再校验**，
   拒绝 `..`、段内 `/` `\` `:` `NUL`，返回 `null` 时响应 403。
   必须先解码再查（旧实现先查 `..` 再解码，`%2e%2e%2f` 可直接绕过）；
@@ -1871,14 +1609,14 @@ export class SpKeys {
 - 单次上传/下载上限默认 200MB（`setMaxTransferMb`），超限 413；header 上限 16KB（431）。
 - 所有文件路径操作需处理 `file://` 前缀的添加/剥离。
 
-### 13.6 循环依赖
+### 15.6 循环依赖
 - `MyAVScreenCapture` 通过**方法内动态获取** `RecordViewModel.getInstance()` 避免循环导入
 - `BackgroundServiceManager` 须在 `MainAbility.onCreate` 中 `init(context)`，确保在使用前初始化
 
-### 13.7 FloatBallPage 拖拽坐标问题
+### 15.7 FloatBallPage 拖拽坐标问题
 - 第 81 行 `let targetY = this.startWinY + deltaY_px;` 存在明显错误：第四个参数应该是 `deltaY_px` 而非 `deltaY_px`。实际上当前写法导致 Y 轴偏移使用了 X 轴的位移增量，而非 Y 轴的位移增量。
 
-### 13.8 HDC 原生构建与握手哈希
+### 15.8 HDC 原生构建与握手哈希
 - `hdctools/CMakeLists.txt` 按 `CMAKE_BUILD_TYPE` 分流：`Debug` 用固定测试常量（`-DTEST_HASH -DHDC_MSG_HASH="TEST"`），
   **其他构建必须用源码派生的哈希**——由 CMake 对 `hdctools_src` 与本地适配层源码算 SHA256，
   生成 `hdc_hash_gen.h` 到 build 目录（源码里 `#include "hdc_hash_gen.h"` 位于 `#ifndef TEST_HASH` 之内，两者互斥）。
@@ -1886,20 +1624,17 @@ export class SpKeys {
 - 判据必须用 `CMAKE_BUILD_TYPE`，**不能用 `NDEBUG`**——hvigor 把 `CMAKE_CXX_FLAGS_RELEASE` 置空了。
 - `hdctools/CMakeLists.txt` 用 `configure_file` 把本地 `base.h` 输出到 **build 目录**（以 BEFORE 加入 include 路径），
   不再写回被跟踪的 `hdctools_src/source/src/common/base.h`，避免每次构建弄脏源码树。
-- 本地 `hdctools/base.cpp` 的 `PrintMessage` 不再额外写 `g_tempDir + "hdc.out"`：那是进程级共享、只追加不清理、
-  ArkTS 从不读取的文件；stdout 已被 `cmd()` 重定向到本次命令的 `run_<seq>/hdc.out`，重复写入只会跨命令交错并无上限增长。
+- 命令输出使用专属流，不要恢复进程级重定向或无界共享输出文件，见[HDC 调试](hdc-debug.md)。
 
-### 13.9 后台连续任务（长时任务）陷阱
+### 15.9 后台连续任务（长时任务）陷阱
 - **不要在任何生命周期回调里无条件 `stopBackgroundRunning`**：`MainAbility.onForeground` 曾经这么做，
   结果是「Web/录屏仍在跑，但保活被撤销」，且冷启动必报
   `Continuous Task verification failed / application has not applied for a continuous task (9800005)`。
 - 停止前必须先确认系统里**确实有**活动任务（`BackgroundServiceManager.taskActive`）；
   没有活动任务就只撤通知。
-- 同一时刻只允许一个 owner 直接调用 `backgroundTaskManager`（见 §6.8）。
-- 服务自动恢复（`restoreSavedState` / `restoreDefaults` / 隐私同意后启动 Web）也必须调用
-  `BackgroundServiceManager.startWebServer()`，否则出现「服务在跑、无长时任务」的静默失配。
+- Web 和录屏统一经 `BackgroundServiceManager`；恢复 Web 成功后同样需要通知该类。
 
-### 13.10 release 构建卫生现状
+### 15.10 release 构建卫生现状
 - `main/build-profile.json5` 的 release `buildOptionSet` 中 `obfuscation.enable = false`：
   **release 目前不混淆**。若要打开，需先确认 HMRouter 等基于字符串/反射的机制不受影响，
   并同步维护 `obfuscation-rules.txt`，属于独立改动。
@@ -1907,12 +1642,11 @@ export class SpKeys {
   其中模块 target 名必须是 `main/build-profile.json5` 里声明过的 `product` / `dev`。
 - 构建后自检请跑 `tools/verify_build.ps1`（见 §7.5），它把上述约定固化成了断言。
 
-### 13.11 沉浸光感 / 底部 Tab 栏 / targetSdk（2026-11）
+### 15.11 沉浸光感 / 底部 Tab 栏 / targetSdk（2026-11）
 - 旧设备 crash 的两个源头：字段初始化里的 `new HdsTabsController()` 和
   `new hdsEffect.HdsEffectBuilder()`。高版本 API 必须懒执行并做版本/syscap 保护；
   空 `visualEffect` 用 API 12 就有的 `uiEffect.createEffect()`。
-- `systemMaterial` 只在 Navigation/NavDestination 标题栏或横向 Tabs 的底部 TabBar 生效；
-  内容区卡片不生效，卡片统一用 `backgroundBlurStyle`。
+- 普通内容区直接设材质与 `PanelTabs` 内底部 TabBar 的材质不同。排查顺序见[材质专题](immersive-material.md)。
 - 底部悬浮栏的直角白边来自官方 `barFloatingStyle` 的 `BackgroundMask` / 矩形阴影：
   设 `maskColor: Color.Transparent`、`maskHeight: 0`、`applyShadow: false`，
   Tabs/TabContent 背景透明。
@@ -1968,9 +1702,9 @@ export class SpKeys {
 
 ### 16.4 构建与安装（容易踩）
 
-- `notes_hsp` 是 HSP，**HAP 和 HSP 必须一起安装**；只 `hdc install` HAP 会缺模块。
-- `build-dev.bat` / `build-ag-debug.bat` 已改成：先 `assembleHsp`，再 `assembleHap`，然后 `hdc file send` 两个包 + `bm install -r -p <hap> <hsp>`。
-- 两个脚本现在要求显式 target：`build-dev.bat 192.168.3.144:12345`（符合仓库 hdc `-t` 约定）。
+- `notes_hsp` 是 HSP，**HAP 和 HSP 必须一起安装**；只 `hdc -t "<target>" install` HAP 会缺模块。
+- `build-dev.bat` / `build-ag-debug.bat` 已改成：先 `assembleHsp`，再 `assembleHap`，然后 `hdc -t "<target>" file send` 两个包 + `bm install -r -p <hap> <hsp>`。
+- 两个脚本现在要求显式 target：`build-dev.bat "<target>"`（符合仓库 hdc `-t` 约定）。
 - `build-ag-release.bat` 用 `assembleApp`，HSP 自动进 `.app`。
 - `tools/verify_build.ps1` 也已补 HSP 构建与联合安装；真机冒烟前会断言 `notes_hsp/build/dev/.../notes_hsp-default-signed.hsp` 存在。
 - 构建 HAP 本身不会自动产出 HSP；单独构建某个 product 时，记得先跑 `notes_hsp` 的 `assembleHsp`，否则安装会缺包。

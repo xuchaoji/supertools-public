@@ -1,0 +1,48 @@
+# 工具打开方式、入口可见性与 Tab 栏握姿
+
+核对基线：3.0.9，`cc655f7`。**能否看见入口、点按后在哪个任务打开、底栏是否跟随握持侧**是三套独立规则。独立任务指独立的 UIAbility 窗口和系统多任务入口，不意味着单独进程或单独存储。
+
+## 点按卡片时如何分流
+
+[ToolLaunch](../main/src/main/ets/utils/ToolLaunch.ets) 的 `targets` 是名称、Ability 与应用内路由的对应表；[模块清单](../main/src/main/module.json5) 决定启动模式和窗口资源。所有下列 Ability 均为 `exported: false`。
+
+| 首页名称（精确匹配） | 独立任务 | 清单中的 launchType | 应用内目的地 |
+|---|---|---|---|
+| DSH 面板 | `DSHPanelAbility` | 未显式指定 | 系统 Router 的 `dsh/pages/Index` |
+| HDC 调试 | `HdcAbility` | `singleton` | `PageNames.HDC_DEBUG_PAGE` |
+| Markdown | `MarkdownAbility` | `singleton` | `PageNames.MARKDOWN_NOTES_PAGE` |
+| 本地web服务 | `LocalWebAbility` | `singleton` | `PageNames.LOCAL_WEB_PAGE` |
+| H5 页面打开 | `BrowserAbility` | `multiton` | `PageNames.H5_PAGE` |
+
+- 普通点按读取 `independent.<Ability名>`，未设置默认为 `true`。独立模式使用**当前窗口**的 `UIAbilityContext`，按实际包名 `startAbility`。应用内模式除 DSH 使用 `pushUrl` 外，其余四项走 `HMRouterMgr.push` 的 `MainNavigation`。首页启动失败提示用户，不会静默改变偏好。
+- [首页](../main/src/main/ets/pages/HomePage.ets) 的 `launchMenu` 由卡片右上角「⋯」触发，仅本次传入显式 `true` / `false`，不写配置。菜单和启动区域是兄弟节点，长按留给网格拖拽。其他工具没有这个菜单。
+- 持久切换在「设置 → 工具打开方式」。`launchableTools()` 从 `visibleTools()` 中筛选 `ToolLaunch.supports`；[SettingsLink](../main/src/main/ets/components/SettingsLink.ets) 复制名称数组传参，[二级设置页](../main/src/main/ets/pages/ToolLaunchSettingsPage.ets) 再过滤一次，参数缺失不回退到全部工具。入口隐藏不会删除已存的打开方式。
+
+## 独立窗口的返回与生命周期
+
+[DSHPanelAbility](../main/src/main/ets/dsh/dshpanelability/DSHPanelAbility.ets) 自行加载面板。其余四个 Ability 共用 [ToolAbility](../main/src/main/ets/mainability/ToolAbility.ets) 和 [ToolTask](../main/src/main/ets/pages/ToolTask.ets)，通过 `host.abilityInfo.name` 选择内容。不要拿主窗口的全局上下文终止独立窗口，也不要从独立任务直接弹出 `MainNavigation`。
+
+| 工具 | 独立窗口的处理 |
+|---|---|
+| [HDC](../main/src/main/ets/pages/HdcDebugPage.ets) | 标题返回经 `onExit` 终止本 Ability；服务与命令队列仍共享，见 [HDC 调试](hdc-debug.md)。 |
+| [Markdown](../main/src/main/ets/pages/MarkdownNotesPage.ets) | `standalone: true` 时 `bindTask` 连接窗口返回、隐藏事件与 HSP 编辑器；应用内才使用 HMRouter 生命周期观察者。 |
+| [H5](../main/src/main/ets/pages/H5Page.ets) | `bindBack` 优先关闭扫码或退出阅读器；都未打开时返回 `false` 交给系统。 |
+| [本地 Web](../main/src/main/ets/pages/LocalWebPage.ets) | 独立 `NavPathStack` 的初始目的地为 `service`；访问记录进 `history`，返回只弹出该栈，退出服务页才终止窗口。 |
+
+**桌面卡片与面板通知不是首页点按。** [MainAbility](../main/src/main/ets/mainability/MainAbility.ets) 从冷启动或 `onNewWant` 接收并校验快捷参数；[Index](../main/src/main/ets/pages/Index.ets) 等 `QuickHomeReady` 和主页路由就绪后，按 `ToolLaunch.independentName(pageUrl)` 反查。当前[快捷项](../main/src/main/ets/widget/QuickData.ets)中笔记、本地服务与上表重合；独立启动失败时这里会回退到主导航。非编辑目的地可复用已有页，编辑页需带本次卡片 ID 和尺寸。[DSH 通知](../main/src/main/ets/dsh/presenter/NotificationPresenter.ets) 有额外参数时明确指定 `DSHPanelAbility`，否则使用当前宿主 Ability。
+
+## 首页显隐与握姿
+
+以 [HomePage](../main/src/main/ets/pages/HomePage.ets) 的 `aboutToAppear`、`handleHiddenEntryCombo`、`visibleTools` 和 [SpKeys](../main/src/main/ets/constant/SpKeys.ets) 为准。
+
+- `DEV_ENTRY_VISIBILITY_VERSION < 3` 时一次性重置旧显隐标志并记录版本 3。H5、广告测试、Router 示例、模拟游戏分别按各自标志过滤。App Linking 解析和 DSH 面板跟随 `isDevEntriesVisible()`，默认隐藏。Markdown 和本地 Web 不走开发入口过滤。
+- HDC 首页判断为 `HDC_DEBUG_ENABLED && (!IS_AG_TARGET || ENABLE_HDC_VISIBLE)`，其中最后一项指对应偏好值。[dev](../main/src/dev/ets/TargetConstants.ets) 默认显示 HDC，不会仅因 HDC 可见而显示 DSH；[product](../main/src/product/ets/TargetConstants.ets) 默认隐藏 HDC，打开后计入开发者入口。两个目标的 `HDC_DEBUG_ENABLED` 当前都是 `true`。隐藏入口不是权限校验或剔除原生能力。
+- 底部按「设置 ×3 → 工具箱 ×2 → 设置 ×3」切换开发者入口。实现检查**相邻点击**间隔，超过 8 秒重置；错按若恰好为首项则从第一步重新计。设置里的开发者分组可再次隐藏。网格拖拽用可见列表的索引找到原列表对象，不能直接用过滤后的下标改原列表。
+- 「设置 → Tab 栏智感握姿」用 `tab_grip_enabled` 持久化，**默认关闭、居中**。开启后仅 API ≥ 20 且支持 `SystemCapability.MultimodalAwareness.Motion` 才订阅 `holdingHandChanged`。宽度固定 216 vp，单手靠相应侧、常规边距 16 vp，双手或未知居中；320 ms 防抖，260 ms 动画。关闭会清理计时器、退订并回中；页面销毁也退订。原生背板的 `adaptToHandedness` 保持 `false`，避免重复控制。
+
+## 改动与回归清单
+
+1. 增加或改名时同步名称表、首页卡片、[路由常量](../main/src/main/ets/constant/PageNames.ets)、模块清单及 [入口页清单](../main/src/main/resources/base/profile/main_pages.json)。声明启动图标、背景、标签和必要权限范围。改 Ability 名需迁移旧偏好键；新增独立工具要给 `ToolTask` 显式分支，不能误入 Web 默认分支。
+2. 对照新装与已有偏好，检查默认入口、显示后和重新隐藏后的设置列表；通过「⋯」临时反选后，下一次普通点按仍应使用原偏好。重启检查持久配置。
+3. 分别验证重复打开单例与 H5 多实例、笔记编辑返回、Web 记录返回、快捷卡片冷/热启动。切回工具箱应保留原导航状态。
+4. 测试握姿开关、左右手切换、关闭回中；滚动至末尾确认最后一行可滚到悬浮栏上方，点胶囊边缘不触发下方工具，胶囊外仍能滚动。
