@@ -1064,6 +1064,31 @@ export struct HomePage {
     PreferencesUtil.putSync(SpKeys.TOOL_SIZES, JSON.stringify(next));
   }
 
+  // 以拖动前的行布局计算落点，预览让位后仍使用同一条插入边界。
+  private toolDropTarget(item: ToolCardItem, x: number, y: number): string {
+    const slots = this.toolSlots;
+    const width = this.gridWidth - 24;
+    if (x < 0 || x >= width || y < 0) { return ''; }
+    let last = -1;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      if (slot.y > y) { break; }
+      if (y >= slot.y + slot.height) { continue; }
+      if (x >= slot.x && x < slot.x + slot.width) {
+        return slot.item === item ? '' : String(slot.item.name);
+      }
+      last = i;
+    }
+    if (last < 0) { return ''; }
+    const source = slots.findIndex((slot: ToolSlot) => slot.item === item);
+    const freeStart = slots[last].x + slots[last].width + 8;
+    // 排除卡间缝隙和不足一张卡的余量，容忍六等分计算的浮点误差。
+    if (source < 0 || x < freeStart || freeStart + slots[source].width > width + 0.01) { return ''; }
+    // 行尾空位在最后一项之后。源项在前时，移除它会让插入索引减一。
+    const index = source <= last ? last : last + 1;
+    return index === source ? '' : String(slots[index].item.name);
+  }
+
   private toolTouch(item: ToolCardItem, event: TouchEvent): void {
     if (event.type === TouchType.Cancel || event.touches.length > 1) {
       this.resetToolDrag();
@@ -1092,8 +1117,7 @@ export struct HomePage {
     const x = this.downX + this.dragX - this.gridLeft - 12;
     const localY = this.downY + this.dragY - this.gridTop;
     const y = localY - 12 + this.toolScroller.currentOffset().yOffset;
-    const hit = this.toolSlots.find((s: ToolSlot) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height);
-    const target = localY >= 0 && localY <= this.gridHeight && hit && hit.item !== item ? String(hit.item.name) : '';
+    const target = localY >= 0 && localY < this.gridHeight ? this.toolDropTarget(item, x, y) : '';
     if (target !== this.dropTarget) {
       animateTo({ duration: 180, curve: Curve.Friction }, () => { this.dropTarget = target; });
     }
