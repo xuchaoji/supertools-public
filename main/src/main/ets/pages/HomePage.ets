@@ -18,6 +18,7 @@ import { LightSense } from '../utils/LightSense';
 import { PhotoHelper } from '@pura/picker_utils';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
+import { PanelTabs } from "../components/PanelTabs";
 import { SettingGroup } from "../components/SettingGroup";
 import { SettingSwitchItem } from "../components/SettingSwitchItem";
 import { SettingsLink } from '../components/SettingsLink';
@@ -103,6 +104,13 @@ export struct HomePage {
   /** 壁纸模糊度（0~100，0=不模糊），通过 AppStorage 与 Index 根级壁纸层同步 */
   @Local wallpaperBlur: number = 0;
   /** 全局光感档位（0=关闭 1=柔和 2=标准 3=精致），驱动 Tab 材质/卡片毛玻璃/点光源 */
+  @Local panelExperiment: boolean = false;
+
+  @Computed
+  get panelLevel(): number {
+    return this.panelExperiment && this.useOfficialBar() ? this.lightSense : 0;
+  }
+
   @Local lightSense: number = LightSense.LEVEL_EXQUISITE;
   /** 智感握姿：握持侧（0=未知/未握持/双手 1=左手 2=右手），驱动悬浮栏水平位置 */
   @Local gripSide: number = 0;
@@ -363,6 +371,7 @@ export struct HomePage {
     this.wallpaperPath = WallpaperUtil.getPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.lightSense = LightSense.getLevel();
+    this.panelExperiment = !TargetConstants.IS_AG_TARGET && PreferencesUtil.getBooleanSync('devPanelTabs13', false);
     this.loadWallpaperPm();
     // 首次隐私同意后才会来到首页；卡片冷启动也必须经过原有引导。
     GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.on('quickShowTools', this.quickShowTools);
@@ -1343,7 +1352,7 @@ export struct HomePage {
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
           .visibility(this.isDevEntriesVisible() ? Visibility.Visible : Visibility.None)
 
-        SettingGroup({ vis: this.isDevEntriesVisible() }) {
+        SettingGroup({ panelLevel: this.panelLevel, vis: this.isDevEntriesVisible() }) {
           SettingSwitchItem({
             title: '显示隐藏的开发者入口',
             isOn: this.isDevEntriesVisible(),
@@ -1371,7 +1380,7 @@ export struct HomePage {
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
         // 工具箱设置项：与工具箱卡片背景保持一致的沉浸光感配方
-        SettingGroup() {
+        SettingGroup({ panelLevel: this.panelLevel }) {
           SettingSwitchItem({
             title: '录屏是否启用H265',
             isOn: RecordViewModel.getInstance().preset === media.AVScreenCaptureRecordPreset.SCREEN_RECORD_PRESET_H265_AAC_MP4,
@@ -1396,7 +1405,7 @@ export struct HomePage {
           .fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-        SettingGroup() {
+        SettingGroup({ panelLevel: this.panelLevel }) {
           ListItem() {
             SettingsLink({
               title: '工具打开方式', destination: PageNames.TOOL_LAUNCH_SETTINGS,
@@ -1407,6 +1416,18 @@ export struct HomePage {
             title: 'Tab 栏智感握姿',
             isOn: this.gripEnabled,
             onChange: (enabled: boolean) => { this.setGripEnabled(enabled); }
+          })
+          SettingSwitchItem({
+            title: '原生卡片背板（实验）',
+            vis: !TargetConstants.IS_AG_TARGET,
+            isOn: this.panelExperiment,
+            onChange: (enabled: boolean) => {
+              this.panelExperiment = enabled;
+              PreferencesUtil.putSync('devPanelTabs13', enabled);
+              if (enabled && !this.useOfficialBar()) {
+                promptAction.showToast({ message: this.lightSense === 0 ? '请先开启光感' : '当前材质不可用，保留原背景' });
+              }
+            }
           })
         }
 
@@ -1420,7 +1441,7 @@ export struct HomePage {
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
         SettingGroup({
-          vis: !TargetConstants.IS_AG_TARGET
+          panelLevel: this.panelLevel, vis: !TargetConstants.IS_AG_TARGET
         }) {
           SettingSwitchItem({
             title: '启用悬浮时钟',
@@ -1470,7 +1491,7 @@ export struct HomePage {
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-        SettingGroup() {
+        SettingGroup({ panelLevel: this.panelLevel }) {
           SettingSwitchItem({
             title: '启用服务自启动',
             isOn: PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true),
@@ -1498,7 +1519,7 @@ export struct HomePage {
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-        SettingGroup() {
+        SettingGroup({ panelLevel: this.panelLevel }) {
           ListItem() {
             Row({ space: 12 }) {
               Column({ space: 2 }) {
@@ -1617,7 +1638,7 @@ export struct HomePage {
           }
         }
 
-        SettingGroup() {
+        SettingGroup({ panelLevel: this.panelLevel }) {
           ListItem() {
             SettingsLink({ title: '关于', destination: PageNames.ABOUT_PAGE })
           }
@@ -1763,23 +1784,27 @@ export struct HomePage {
           GridItem() {
               // 沉浸光感多层结构：毛玻璃基底 -> 光感渐变 -> 内容
               Stack() {
-                // 图层1：与设置分组共用通透基底
-                Stack()
-                  .width('100%')
-                  .height('100%')
-                  .borderRadius(ImmersiveStyles.cardRadius())
-                  .backgroundColor(ImmersiveStyles.panelBase(this.isDark))
-                  .backdropBlur(ImmersiveStyles.panelBlur())
+                if (this.panelLevel > 0) {
+                  PanelTabs({ level: this.panelLevel, panelHeight: 112 })
+                } else {
+                  // 图层1：与设置分组共用通透基底
+                  Stack()
+                    .width('100%')
+                    .height('100%')
+                    .borderRadius(ImmersiveStyles.cardRadius())
+                    .backgroundColor(ImmersiveStyles.panelBase(this.isDark))
+                    .backdropBlur(ImmersiveStyles.panelBlur())
 
-                // 图层2：表面光感渐变（左上光源 -> 右下微暗角）
-                Stack()
-                  .width('100%')
-                  .height('100%')
-                  .borderRadius(ImmersiveStyles.cardRadius())
-                  .linearGradient({
-                    angle: 135,
-                    colors: ImmersiveStyles.panelSurface(this.isDark)
-                  })
+                  // 图层2：表面光感渐变（左上光源 -> 右下微暗角）
+                  Stack()
+                    .width('100%')
+                    .height('100%')
+                    .borderRadius(ImmersiveStyles.cardRadius())
+                    .linearGradient({
+                      angle: 135,
+                      colors: ImmersiveStyles.panelSurface(this.isDark)
+                    })
+                }
 
                 // 图层3：实际内容
                 Column({ space: 4 }) {
@@ -1836,13 +1861,13 @@ export struct HomePage {
               .clip(true)
               .borderRadius(ImmersiveStyles.cardRadius())
               // 外边缘受光（非对称 rim light，模拟折射衰减）
-              .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.cardOuterRim(this.isDark) })
+              .border({ width: this.panelLevel > 0 ? 0 : ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.cardOuterRim(this.isDark) })
               // 点光源光效（官方视觉特效，照亮卡片边缘）
-              .visualEffect(LightSense.lightVisualEffect())
+              .visualEffect(this.panelLevel > 0 ? undefined : LightSense.lightVisualEffect())
               // 柔和投影（依据圆角边界生成）
               .shadow({
                 radius: 14,
-                color: ImmersiveStyles.cardShadow(this.isDark),
+                color: this.panelLevel > 0 ? Color.Transparent : ImmersiveStyles.cardShadow(this.isDark),
                 offsetX: 0,
                 offsetY: 4
               })

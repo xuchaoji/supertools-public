@@ -1,3 +1,4 @@
+import { PanelTabs } from './PanelTabs';
 import { mediaquery } from '@kit.ArkUI';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { LightSense } from '../utils/LightSense';
@@ -6,6 +7,8 @@ import { LightSense } from '../utils/LightSense';
 export struct SettingGroup {
   // 接受子组件内容
   @BuilderParam content: () => void;
+  @Param panelLevel: number = 0;
+  @Local panelHeight: number = 0;
   @Param vis:boolean = true;
   // 沉浸光感：跟随系统深/浅色模式
   @Local isDark: boolean = false;
@@ -29,38 +32,51 @@ export struct SettingGroup {
   }
 
   build() {
-    // 使用 List 的 ListItemGroup 样式来实现归类
-    List() {
-      ListItemGroup() {
-        this.content()
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.panelLevel > 0 && this.panelHeight > 0) {
+        PanelTabs({ level: this.panelLevel, panelHeight: this.panelHeight })
+          .position({ x: 0, y: 0 })
       }
-      .borderRadius(ImmersiveStyles.cardRadius())
-      .clip(true)
-      .backgroundColor(ImmersiveStyles.panelBase(this.isDark))
-      .backdropBlur(ImmersiveStyles.panelBlur())
-      .linearGradient({
-        angle: 135,
-        colors: ImmersiveStyles.panelSurface(this.isDark)
-      })
-      .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.cardOuterRim(this.isDark) })
-      .visualEffect(LightSense.lightVisualEffect())
-      // 核心功能：自动添加分割线
-      .divider({
-        strokeWidth: '1px',
-        color: ImmersiveStyles.cardDivider(this.isDark),
-        startMargin: '16vp',
-        endMargin: '16vp'
+      // 使用 List 的 ListItemGroup 样式来实现归类
+      List() {
+        ListItemGroup() {
+          this.content()
+        }
+        .borderRadius(ImmersiveStyles.cardRadius())
+        .clip(true)
+        .backgroundColor(this.panelLevel > 0 ? Color.Transparent : ImmersiveStyles.panelBase(this.isDark))
+        .backdropBlur(this.panelLevel > 0 ? 0 : ImmersiveStyles.panelBlur())
+        .linearGradient({
+          angle: 135,
+          colors: this.panelLevel > 0 ? [[Color.Transparent, 0], [Color.Transparent, 1]] : ImmersiveStyles.panelSurface(this.isDark)
+        })
+        .border({ width: this.panelLevel > 0 ? 0 : ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.cardOuterRim(this.isDark) })
+        .visualEffect(this.panelLevel > 0 ? undefined : LightSense.lightVisualEffect())
+        // 核心功能：自动添加分割线
+        .divider({
+          strokeWidth: '1px',
+          color: ImmersiveStyles.cardDivider(this.isDark),
+          startMargin: '16vp',
+          endMargin: '16vp'
+        })
+      }
+      .width('100%')
+      .height('auto') // 高度自适应内容
+      .scrollBar(BarState.Off)
+      .onAreaChange((_old: Area, area: Area) => {
+        const h = Number(area.height);
+        if (h !== this.panelHeight) {
+          this.panelHeight = h;
+        }
       })
     }
-    .visibility(this.vis ? Visibility.Visible : Visibility.None)
     .width('100%')
-    .height('auto') // 高度自适应内容
-    .scrollBar(BarState.Off)
+    .visibility(this.vis ? Visibility.Visible : Visibility.None)
     // 柔和投影（与工具箱卡片一致，依据圆角边界生成）
     .borderRadius(ImmersiveStyles.cardRadius())
     .shadow({
       radius: 14,
-      color: ImmersiveStyles.cardShadow(this.isDark),
+      color: this.panelLevel > 0 ? Color.Transparent : ImmersiveStyles.cardShadow(this.isDark),
       offsetX: 0,
       offsetY: 4
     })

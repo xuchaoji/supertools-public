@@ -128,10 +128,10 @@ export class LightSense {
       return false;
     }
     try {
-      // 当前 API 26 SDK 没有 isImmersiveMaterialSupported()；先做版本门槛，
-      // 再读取应用材质开关。真正创建材质时仍保留 try/catch 作为运行时兜底。
+      // 分别检查设备能力和应用材质开关。
       const materialInfo: uiMaterial.MaterialInfo = uiMaterial.getMaterialInfo();
-      LightSense.uiMaterialSupported = materialInfo.state !== uiMaterial.MaterialState.DISABLE;
+      LightSense.uiMaterialSupported = materialInfo.state !== uiMaterial.MaterialState.DISABLE &&
+        uiMaterial.isImmersiveMaterialSupported();
     } catch (e) {
       LightSense.uiMaterialSupported = false;
     }
