@@ -1951,36 +1951,51 @@ export struct HomePage {
   }
 
   @Builder
+  sizeMenuContent() {
+    Row({ space: 4 }) {
+      ForEach([3, 2, 1], (columns: number) => {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Column({ space: 6 }) {
+            // 同宽的缩略网格，第一格表示当前卡片会占用的宽度。
+            Row({ space: 3 }) {
+              ForEach([0, 1, 2].slice(0, columns), (cell: number) => {
+                Row()
+                  .layoutWeight(1).height(20).borderRadius(3)
+                  .backgroundColor(cell === 0 ? (this.sizeSelected(columns) ? this.sizeAccent() :
+                    (this.isDark ? '#DEE4ED' : '#485264')) : (this.isDark ? '#48FFFFFF' : '#30334455'))
+              })
+            }.width(40).height(20)
+            Text(this.sizeLabel(columns))
+              .fontSize(13).maxLines(1)
+              .textShadow(ImmersiveStyles.textShadow(this.isDark))
+              .fontWeight(this.sizeSelected(columns) ? FontWeight.Bold : FontWeight.Medium)
+              .fontColor(this.sizeSelected(columns) ? this.sizeAccent() : $r('sys.color.font_primary'))
+          }.justifyContent(FlexAlign.Center).width('100%').height('100%')
+        }
+        .layoutWeight(1).height(66).padding(0).borderRadius(15)
+        .backgroundColor(this.sizeSelected(columns) ? (this.isDark ? '#334C9FFF' : '#19006CE5') : Color.Transparent)
+        .accessibilityText(`${this.sizeLabel(columns)}，每行${columns}张${this.sizeSelected(columns) ? '，已选中' : ''}`)
+        .onClick(() => { this.resizeTool(columns); })
+      })
+    }
+    .width('100%').height(82).padding(8)
+  }
+
+  @Builder
   toolSizeMenu() {
     Column() {
-      GlassCard() {
-        Row({ space: 4 }) {
-          ForEach([3, 2, 1], (columns: number) => {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Column({ space: 6 }) {
-                // 同宽的缩略网格，第一格表示当前卡片会占用的宽度。
-                Row({ space: 3 }) {
-                  ForEach([0, 1, 2].slice(0, columns), (cell: number) => {
-                    Row()
-                      .layoutWeight(1).height(20).borderRadius(3)
-                      .backgroundColor(cell === 0 ? (this.sizeSelected(columns) ? this.sizeAccent() :
-                        (this.isDark ? '#DEE4ED' : '#485264')) : (this.isDark ? '#48FFFFFF' : '#30334455'))
-                  })
-                }.width(40).height(20)
-                Text(this.sizeLabel(columns))
-                  .fontSize(13).maxLines(1)
-                  .fontWeight(this.sizeSelected(columns) ? FontWeight.Bold : FontWeight.Medium)
-                  .fontColor(this.sizeSelected(columns) ? this.sizeAccent() : $r('sys.color.font_primary'))
-              }.justifyContent(FlexAlign.Center).width('100%').height('100%')
-            }
-            .layoutWeight(1).height(66).padding(0).borderRadius(15)
-            .backgroundColor(this.sizeSelected(columns) ? (this.isDark ? '#334C9FFF' : '#19006CE5') : Color.Transparent)
-            .accessibilityText(`${this.sizeLabel(columns)}，每行${columns}张${this.sizeSelected(columns) ? '，已选中' : ''}`)
-            .onClick(() => { this.resizeTool(columns); })
-          })
+      if (this.panelLevel > 0) {
+        // 已知高度，首帧直接使用与工具卡相同的原生背板，内容层不再盖底色。
+        Stack() {
+          PanelTabs({ level: this.panelLevel, panelHeight: 82 })
+          this.sizeMenuContent()
         }
-        .width('100%').height(82).padding(8)
-        .backgroundColor(this.isDark ? '#CD20232A' : '#DDF9FAFD')
+        .width('100%').height(82)
+        .borderRadius(ImmersiveStyles.cardRadius()).clip(true)
+      } else {
+        GlassCard() {
+          this.sizeMenuContent()
+        }
       }
     }
     .width(this.sizeMenuWidth)
