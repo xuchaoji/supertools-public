@@ -2201,28 +2201,30 @@ struct Index {
       .width('100%')
       .padding({ left: Theme.pagePadding, right: Theme.pagePadding })
 
-      GlassCard({ fillHeight: true }) {
-        List({ scroller: this.logScroller, space: 6, initialIndex: Math.max(0, this.visibleLogs.length - 1) }) {
-          ForEach(this.visibleLogs, (entry: LogEntry) => {
-            ListItem() {
-              Text(entry.line)
-                .fontSize(12)
-                .fontFamily('monospace')
-                .fontColor(Theme.textSecondary)
-                .maxLines(3)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-            }
-          }, (entry: LogEntry) => `${entry.id}`)
+      Column() {
+        GlassCard({ fillHeight: true }) {
+          List({ scroller: this.logScroller, space: 6, initialIndex: Math.max(0, this.visibleLogs.length - 1) }) {
+            ForEach(this.visibleLogs, (entry: LogEntry) => {
+              ListItem() {
+                Text(entry.line)
+                  .fontSize(12)
+                  .fontFamily('monospace')
+                  .fontColor(Theme.textSecondary)
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+            }, (entry: LogEntry) => `${entry.id}`)
+          }
+          .cachedCount(4)
+          .onWillScroll((offset: number, state: ScrollState, source: ScrollSource) => {
+            if (offset < 0 && state === ScrollState.Scroll && source === ScrollSource.DRAG) this.pausedLogs = true;
+          })
+          .height('100%').width('100%')
+          .padding(12)
+          .borderRadius(Theme.radiusCard)
+          .scrollBar(BarState.Off)
         }
-        .cachedCount(4)
-        .onWillScroll((offset: number, state: ScrollState, source: ScrollSource) => {
-          if (offset < 0 && state === ScrollState.Scroll && source === ScrollSource.DRAG) this.pausedLogs = true;
-        })
-        .height('100%').width('100%')
-        .padding(12)
-        .borderRadius(Theme.radiusCard)
-        .scrollBar(BarState.Off)
       }.layoutWeight(1).padding({ left: Theme.pagePadding, right: Theme.pagePadding })
     }
     .width('100%')

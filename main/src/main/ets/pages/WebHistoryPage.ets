@@ -70,19 +70,23 @@ export struct WebHistoryPage {
       if (this.onExit) this.onExit();
       else HMRouterMgr.pop();
     } }) {
-      GlassCard({ cardWidth: '92%' }) {
-        Row({ space: 8 }) {
-          Text('仅保留最近 200 次成功的文件传输').fontSize(13)
-            .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
-          Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
-            .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
-            .onClick(() => { this.confirmClear(); })
-        }.padding(12).width('100%')
+      Column() {
+        GlassCard({ cardWidth: '92%' }) {
+          Row({ space: 8 }) {
+            Text('仅保留最近 200 次成功的文件传输').fontSize(13)
+              .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
+            Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
+              .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
+              .onClick(() => { this.confirmClear(); })
+          }.padding(12).width('100%')
+        }
       }.margin({ bottom: 12 })
       if (this.hits.length === 0) {
-        GlassCard({ cardWidth: 'auto' }) {
-          Text('暂无访问记录').fontSize(16).fontColor($r('sys.color.font_primary'))
-            .padding(16)
+        Column() {
+          GlassCard({ cardWidth: 'auto' }) {
+            Text('暂无访问记录').fontSize(16).fontColor($r('sys.color.font_primary'))
+              .padding(16)
+          }
         }.margin({ top: 64 })
       } else {
         List({ space: 8 }) {

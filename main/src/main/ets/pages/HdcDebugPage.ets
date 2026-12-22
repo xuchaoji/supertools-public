@@ -1085,13 +1085,15 @@ export struct HdcDebugPage {
           }
           this.statusLine()
 
-          GlassCard({ fillHeight: true }) {
-            Column() { this.terminalColumns() }
-              .height("100%").width("100%")
-              // 终端区双指捏合 = 缩放输出字号（手写 TouchEvent：只吃双指，单指放行给列表滚动）
-              .onTouch((event: TouchEvent) => {
-                this.handleTerminalTouch(event);
-              })
+          Column() {
+            GlassCard({ fillHeight: true }) {
+              Column() { this.terminalColumns() }
+                .height("100%").width("100%")
+                // 终端区双指捏合 = 缩放输出字号（手写 TouchEvent：只吃双指，单指放行给列表滚动）
+                .onTouch((event: TouchEvent) => {
+                  this.handleTerminalTouch(event);
+                })
+            }
           }.layoutWeight(1)
 
           Column() {

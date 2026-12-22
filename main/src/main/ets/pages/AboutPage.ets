@@ -21,14 +21,16 @@ export struct AboutPage {
             .height(84)
             .borderRadius(20)
             .margin({ top: 36, bottom: 18 })
-          GlassCard({ cardWidth: 'auto' }) {
-            Column({ space: 8 }) {
-              Text($r('app.string.app_name'))
-                .fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
-              Text(`版本 ${this.versionName}`)
-                .fontSize(15).fontColor($r('sys.color.font_secondary'))
+          Column() {
+            GlassCard({ cardWidth: 'auto' }) {
+              Column({ space: 8 }) {
+                Text($r('app.string.app_name'))
+                  .fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+                Text(`版本 ${this.versionName}`)
+                  .fontSize(15).fontColor($r('sys.color.font_secondary'))
+              }
+              .padding({ left: 24, right: 24, top: 14, bottom: 14 })
             }
-            .padding({ left: 24, right: 24, top: 14, bottom: 14 })
           }.margin({ bottom: 32 })
 
           SettingGroup() {
