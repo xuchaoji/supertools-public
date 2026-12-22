@@ -103,14 +103,14 @@ export struct HomePage {
   @Local wallpaperPath: string = '';
   /** 壁纸模糊度（0~100，0=不模糊），通过 AppStorage 与 Index 根级壁纸层同步 */
   @Local wallpaperBlur: number = 0;
-  /** 全局光感档位（0=关闭 1=柔和 2=标准 3=精致），驱动 Tab 材质/卡片毛玻璃/点光源 */
-  @Local panelExperiment: boolean = false;
+  @Local panelExperiment: boolean = true;
 
   @Computed
   get panelLevel(): number {
     return this.panelExperiment && this.useOfficialBar() ? this.lightSense : 0;
   }
 
+  /** 全局光感档位（0=关闭 1=柔和 2=标准 3=精致），驱动 Tab 材质/卡片毛玻璃/点光源 */
   @Local lightSense: number = LightSense.LEVEL_EXQUISITE;
   /** 智感握姿：握持侧（0=未知/未握持/双手 1=左手 2=右手），驱动悬浮栏水平位置 */
   @Local gripSide: number = 0;
@@ -371,7 +371,7 @@ export struct HomePage {
     this.wallpaperPath = WallpaperUtil.getPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.lightSense = LightSense.getLevel();
-    this.panelExperiment = !TargetConstants.IS_AG_TARGET && PreferencesUtil.getBooleanSync('devPanelTabs13', false);
+    this.panelExperiment = PreferencesUtil.getBooleanSync('devPanelTabs13', true);
     this.loadWallpaperPm();
     // 首次隐私同意后才会来到首页；卡片冷启动也必须经过原有引导。
     GlobalContextHolder.getInstance().uiAbilityContext?.eventHub.on('quickShowTools', this.quickShowTools);
@@ -1419,7 +1419,6 @@ export struct HomePage {
           })
           SettingSwitchItem({
             title: '原生卡片背板（实验）',
-            vis: !TargetConstants.IS_AG_TARGET,
             isOn: this.panelExperiment,
             onChange: (enabled: boolean) => {
               this.panelExperiment = enabled;
@@ -1650,7 +1649,7 @@ export struct HomePage {
       // [Pad大屏适配] 限制最大宽度
       .constraintSize({ maxWidth: 800 })
     }
-    .scrollBar(BarState.Auto)
+    .scrollBar(BarState.Off)
     .padding({
       left: '16vp',
       right: '16vp'
