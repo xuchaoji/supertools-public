@@ -18,6 +18,7 @@ import { LightSense } from '../utils/LightSense';
 import { PhotoHelper } from '@pura/picker_utils';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
+import { GlassCard } from "../components/GlassCard";
 import { PanelTabs } from "../components/PanelTabs";
 import { SettingGroup } from "../components/SettingGroup";
 import { SettingSwitchItem } from "../components/SettingSwitchItem";
@@ -271,6 +272,8 @@ export struct HomePage {
   private defaultColumns: number = 3;
   @Local toolSizes: Record<string, number> = {};
   @Local menuTool: string = '';
+  @Local sizeMenuX: number = 12;
+  @Local sizeMenuY: number = 8;
   @Local draggingTool: string = '';
   @Local dropTarget: string = '';
   @Local dragX: number = 0;
@@ -1916,25 +1919,74 @@ export struct HomePage {
     .height('100%')
   }
 
+  @Computed
+  get sizeMenuWidth(): number {
+    return Math.max(1, Math.min(248, this.gridWidth - 24));
+  }
+
+  // 定位取卡片边缘而非手指，给放大后的卡片和底栏留出空隙。
+  private placeSizeMenu(item: ToolCardItem): void {
+    const slot = this.liveSlot(item);
+    const top = 12 + slot.y - this.toolScroller.currentOffset().yOffset;
+    const bottom = top + slot.height;
+    const limit = Math.max(8, this.gridHeight - this.getContentBottomInset() - 84);
+    const above = top - 84 - 16;
+    const below = bottom + 16;
+    const y = above >= 8 || above + below >= limit + 8 ? above : below;
+    this.sizeMenuX = Math.max(12, Math.min(this.gridWidth - 12 - this.sizeMenuWidth,
+      12 + slot.x + (slot.width - this.sizeMenuWidth) / 2));
+    this.sizeMenuY = Math.max(8, Math.min(limit, y));
+  }
+
+  private sizeLabel(columns: number): string {
+    return columns === 3 ? '小卡' : (columns === 2 ? '中卡' : '大卡');
+  }
+
+  private sizeSelected(columns: number): boolean {
+    return (this.toolSizes[this.menuTool] ?? this.defaultColumns) === columns;
+  }
+
+  private sizeAccent(): string {
+    return this.isDark ? '#91C8FF' : '#005FC9';
+  }
+
   @Builder
   toolSizeMenu() {
-    Row({ space: 4 }) {
-      ForEach([3, 2, 1], (columns: number) => {
-        Button(columns === 3 ? '小卡' : (columns === 2 ? '中卡' : '大卡'))
-          .layoutWeight(1).height(38).fontSize(14).padding(0)
-          .backgroundColor((this.toolSizes[this.menuTool] ?? this.defaultColumns) === columns ?
-            $r('sys.color.comp_background_emphasize') : Color.Transparent)
-          .fontColor((this.toolSizes[this.menuTool] ?? this.defaultColumns) === columns ?
-            Color.White : $r('sys.color.font_primary'))
-          .onClick(() => { this.resizeTool(columns); })
-      })
+    Column() {
+      GlassCard() {
+        Row({ space: 4 }) {
+          ForEach([3, 2, 1], (columns: number) => {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Column({ space: 6 }) {
+                // 同宽的缩略网格，第一格表示当前卡片会占用的宽度。
+                Row({ space: 3 }) {
+                  ForEach([0, 1, 2].slice(0, columns), (cell: number) => {
+                    Row()
+                      .layoutWeight(1).height(20).borderRadius(3)
+                      .backgroundColor(cell === 0 ? (this.sizeSelected(columns) ? this.sizeAccent() :
+                        (this.isDark ? '#DEE4ED' : '#485264')) : (this.isDark ? '#48FFFFFF' : '#30334455'))
+                  })
+                }.width(40).height(20)
+                Text(this.sizeLabel(columns))
+                  .fontSize(13).maxLines(1)
+                  .fontWeight(this.sizeSelected(columns) ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(this.sizeSelected(columns) ? this.sizeAccent() : $r('sys.color.font_primary'))
+              }.justifyContent(FlexAlign.Center).width('100%').height('100%')
+            }
+            .layoutWeight(1).height(66).padding(0).borderRadius(15)
+            .backgroundColor(this.sizeSelected(columns) ? (this.isDark ? '#334C9FFF' : '#19006CE5') : Color.Transparent)
+            .accessibilityText(`${this.sizeLabel(columns)}，每行${columns}张${this.sizeSelected(columns) ? '，已选中' : ''}`)
+            .onClick(() => { this.resizeTool(columns); })
+          })
+        }
+        .width('100%').height(82).padding(8)
+        .backgroundColor(this.isDark ? '#CD20232A' : '#DDF9FAFD')
+      }
     }
-    .width(Math.min(224, this.gridWidth - 16)).height(50).padding(6)
-    .borderRadius(25).backgroundColor($r('sys.color.background_primary'))
-    .border({ width: 1, color: this.isDark ? '#38FFFFFF' : '#18000000' })
-    .position({ x: Math.max(8, Math.min(this.downX - this.gridLeft - 112, this.gridWidth - 232)),
-      y: Math.max(8, Math.min(this.gridHeight - 58, this.downY - this.gridTop +
-        (this.downY - this.gridTop > 150 ? -142 : 88))) })
+    .width(this.sizeMenuWidth)
+    .position({ x: this.sizeMenuX, y: this.sizeMenuY })
+    .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }))
+      .animation({ duration: 140, curve: Curve.EaseOut }))
   }
 
   @Builder
@@ -2055,6 +2107,7 @@ export struct HomePage {
             .onTouch((event: TouchEvent) => { this.toolTouch(item, event); })
             .gesture(LongPressGesture({ repeat: false, duration: 400 })
               .onAction(() => {
+                this.placeSizeMenu(item);
                 this.draggingTool = String(item.name);
                 this.menuTool = this.draggingTool;
               })
