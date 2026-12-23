@@ -112,7 +112,7 @@ export struct ScreenRecordPage {
       .bindSheet(this.editing !== '', this.clipSheet(), {
         height: SheetSize.LARGE, showClose: false, dragBar: true,
         backgroundColor: LightSense.getLevel() > 0 ? Color.Transparent : $r('sys.color.background_secondary'),
-        backgroundBlurStyle: BlurStyle.NONE, onDisappear: () => this.editing = ''
+        onDisappear: () => this.editing = ''
       })
     }
   }
