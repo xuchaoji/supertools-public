@@ -2,6 +2,7 @@ import { media } from '@kit.MediaKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { GIF_COLORS, GIF_RATES, GIF_SIZES, MAX_CLIP_MS, RecordExport } from '../utils/RecordExport';
 import { Toast } from '../utils/Toast';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 
 function timestamp(ms: number): string {
   return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
@@ -33,7 +34,7 @@ struct GifOptionRow {
             .onClick(() => this.onSelect(option))
         }, (option: number) => option.toString())
       }.layoutWeight(1).padding(4).borderRadius(14)
-      .backgroundColor($r('sys.color.comp_background_tertiary'))
+      .backgroundColor(ImmersiveStyles.inputBg())
     }.width('100%')
   }
 }
@@ -149,6 +150,7 @@ export struct RecordClipEditor {
     Button(moving ? '实况图' : 'GIF 动图')
       .layoutWeight(1).height(36).fontSize(15)
       .buttonStyle(this.moving === moving ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL)
+      .backgroundColor(this.moving === moving ? $r('sys.color.comp_background_emphasize') : ImmersiveStyles.inputBg())
       .onClick(() => this.moving = moving)
   }
 
@@ -213,7 +215,7 @@ export struct RecordClipEditor {
           Text(this.busy).height(44)
         } else if (this.result) {
           Row({ space: 16 }) {
-            Button('重新截取').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => {
+            Button('重新截取').buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(ImmersiveStyles.inputBg()).onClick(() => {
               this.result?.dispose();
               this.result = undefined;
             })

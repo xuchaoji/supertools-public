@@ -6,6 +6,8 @@ import { image } from '@kit.ImageKit';
 import { RecordModel } from '../model/RecordModel';
 import { RecordViewModel } from '../viewmodel/RecordViewModel';
 import { Toast } from '../utils/Toast';
+import { GlassCard } from '../components/GlassCard';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 
 @ComponentV2
 export struct RecordCard {
@@ -84,6 +86,13 @@ export struct RecordCard {
   }
 
   build() {
+    GlassCard() {
+      this.recordContent()
+    }
+  }
+
+  @Builder
+  recordContent() {
     Column({ space: 10 }) {
       Row({ space: 12 }) {
         Stack() {
@@ -111,9 +120,9 @@ export struct RecordCard {
             else Toast.show('未获得图库保存权限');
           })
         Button('截取 GIF / 实况图').height(38).fontSize(14).layoutWeight(1)
-          .buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.editClip())
+          .buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(ImmersiveStyles.inputBg())
+          .onClick(() => this.editClip())
       }.width('100%')
-    }.padding(14).width('100%').borderRadius(18)
-    .backgroundColor($r('sys.color.ohos_fa_list_card_bg_blur'))
+    }.padding(14).width('100%')
   }
 }

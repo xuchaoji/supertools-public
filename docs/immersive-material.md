@@ -2,6 +2,8 @@
 
 基线 `cc655f7`，3.0.9。**新工具页使用 `GlassCard`，设置列表使用 `SettingGroup`，不要把 `systemMaterial` 直接挂到普通内容容器上。** 桌面服务卡片不在本方案内。
 
+录屏列表每条 `RecordCard` 使用独立 `GlassCard`，展开播放时跟随内容高度。剪辑和导出预览在同一张填满弹层的 `GlassCard` 内滚动；光感开启时 `bindSheet` 使用透明底，关闭时恢复系统背景。真机检查展开、收起、滑动选段、切换格式和下拉关闭。
+
 ## 为什么是两种 Tabs
 
 [API 26 Release 行为变更](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/changelogs-for-all-apps-7003)限制了普通容器的材质生效区域。接口可编译不表示任意位置可见。项目采用的“方案 A”是复用底部 TabBar 的实验布局，并非官方向所有卡片开放的新接口。系统支持范围与功耗建议分别见[官方 FAQ](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-faq)和[功耗优化](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-constraints)。

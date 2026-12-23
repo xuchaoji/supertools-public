@@ -1,5 +1,6 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { GlassCard } from '../components/GlassCard';
+import { LightSense } from '../utils/LightSense';
 import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter } from "@hadss/hmrouter";
 import { PreferencesUtil } from "@pura/harmony-utils";
@@ -49,7 +50,9 @@ export struct ScreenRecordPage {
 
   @Builder
   clipSheet() {
-    RecordClipEditor({ uri: this.editing, close: () => this.editing = '' })
+    GlassCard({ fillHeight: true }) {
+      RecordClipEditor({ uri: this.editing, close: () => this.editing = '' })
+    }
   }
 
   build() {
@@ -108,7 +111,8 @@ export struct ScreenRecordPage {
       }.width('100%').height('100%').padding(ToolLayout.fixedArea(this.safeBottom))
       .bindSheet(this.editing !== '', this.clipSheet(), {
         height: SheetSize.LARGE, showClose: false, dragBar: true,
-        backgroundColor: $r('sys.color.background_secondary'), onDisappear: () => this.editing = ''
+        backgroundColor: LightSense.getLevel() > 0 ? Color.Transparent : $r('sys.color.background_secondary'),
+        backgroundBlurStyle: BlurStyle.NONE, onDisappear: () => this.editing = ''
       })
     }
   }
