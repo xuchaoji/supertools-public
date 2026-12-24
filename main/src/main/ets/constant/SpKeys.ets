@@ -16,6 +16,7 @@ export class SpKeys {
   public static readonly WALLPAPER_PATH: string = 'wallpaper_path';
   /** 壁纸模糊度（0~100，0=不模糊） */
   public static readonly WALLPAPER_BLUR: string = 'wallpaper_blur';
+  public static readonly READING_LEVEL: string = 'wallpaper_reading_level';
   /** 全局光感档位（0=关闭 1=柔和 2=标准 3=精致） */
   public static readonly LIGHT_SENSE: string = 'light_sense';
   /** 二维码生成历史（JSON 数组，[QrHistoryItem]） */

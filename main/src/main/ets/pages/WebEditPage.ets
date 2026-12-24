@@ -152,7 +152,7 @@ export struct WebEditPage {
       Row({ space: 8 }) {
         Text(path).layoutWeight(1).fontSize(14).fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
         Text(folder ? '打开 ›' : (remove ? '移除' : (this.selected.includes(path) ? '已选' : '添加')))
-          .fontSize(14).fontColor($r('sys.color.font_emphasize'))
+          .fontSize(14).fontColor($r('app.color.reading_accent'))
       }.padding(14).width('100%').borderRadius(14)
       .accessibilityGroup(true).onClick(() => {
         if (folder) {
@@ -174,6 +174,8 @@ export struct WebEditPage {
     }, (path: string) => path)
     Row({ space: 8 }) {
       TextInput({ text: this.manual, placeholder: '相对路径，如 docs/config.json' })
+        .fontColor($r('sys.color.font_primary')).placeholderColor($r('app.color.reading_secondary'))
+        .backgroundColor($r('app.color.reading_input'))
         .layoutWeight(1).maxLength(1024).fontSize(14).onChange((value: string) => { this.manual = value; })
       Button('添加').fontSize(14).onClick(() => { this.addPath(this.manual.trim().replace(/^\/+/, '')); })
     }.width('100%')
@@ -192,7 +194,7 @@ export struct WebEditPage {
       }
     }.width('100%').margin({ top: 8 })
     Text(this.entries.length ? '每层最多列出 60 项，未列出的文件可手动添加。' : '暂无可选文件，可手动添加路径。')
-      .fontSize(13).fontColor($r('sys.color.font_secondary'))
+      .fontSize(13).fontColor($r('app.color.reading_secondary'))
     ForEach(this.entries, (entry: DirectoryEntry) => {
       this.fileRow(entry.path, entry.folder, false)
     }, (entry: DirectoryEntry) => entry.path)
@@ -210,7 +212,7 @@ export struct WebEditPage {
               }.width('100%')
             }
             Text(this.pinned ? '按添加顺序显示指定文件。同名文件按相对路径区分。' : '按最近成功传输时间排序，同一文件只显示一次。')
-              .fontSize(14).fontColor($r('sys.color.font_secondary'))
+              .fontSize(14).fontColor($r('app.color.reading_secondary'))
             if (this.cardSize === 8) {
               Row({ space: 8 }) {
                 Text('显示条数').layoutWeight(1).fontSize(16)
@@ -237,7 +239,7 @@ export struct WebEditPage {
                   Column({ space: 6 }) {
                     Text('忽略常见网页资源').fontSize(16)
                     Text('过滤下载的样式、脚本、字体及站点图标等，不影响上传和访问历史。')
-                      .fontSize(13).fontColor($r('sys.color.font_secondary'))
+                      .fontSize(13).fontColor($r('app.color.reading_secondary'))
                   }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                   Toggle({ type: ToggleType.Switch, isOn: this.filter }).onChange((on: boolean) => { this.filter = on; })
                 }.padding(14).width('100%').borderRadius(16)

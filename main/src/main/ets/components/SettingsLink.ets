@@ -43,7 +43,7 @@ export struct SettingsPage {
   @BuilderParam content: () => void;
 
   build() {
-    WallpaperHost() {
+    WallpaperHost({ readingScene: 'data' }) {
       Column() {
         PageHeader({ title: this.title, onBack: this.onBack })
           .padding(ToolLayout.headerArea())

@@ -15,6 +15,7 @@ import { motion } from '@kit.MultimodalAwarenessKit';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { WallpaperUtil } from '../utils/WallpaperUtil';
 import { LightSense } from '../utils/LightSense';
+import { Readability } from '../utils/Readability';
 import { PhotoHelper } from '@pura/picker_utils';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
@@ -105,6 +106,8 @@ export struct HomePage {
   @Local wallpaperPath: string = '';
   /** 壁纸模糊度（0~100，0=不模糊），通过 AppStorage 与 Index 根级壁纸层同步 */
   @Local wallpaperBlur: number = 0;
+  @Local readingLevel: number = 1;
+  private readonly readingLabels: string[] = ['通透', '均衡', '清晰', '高对比度'];
   @Local panelExperiment: boolean = true;
 
   @Computed
@@ -461,6 +464,8 @@ export struct HomePage {
     // 恢复已设置的壁纸
     this.wallpaperPath = WallpaperUtil.getPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
+    this.readingLevel = Readability.level();
+    Readability.setSettings(this.currentIndex === SETTING_TAB_INDEX);
     this.lightSense = LightSense.getLevel();
     this.panelExperiment = LightSense.panelsEnabled();
     this.loadWallpaperPm();
@@ -1297,6 +1302,11 @@ export struct HomePage {
 
       // 与官方 bar 的标签内容区对齐：胶囊 216 宽，左右各 12，两个入口各 96
       Stack({ alignContent: Alignment.TopStart }) {
+        if (this.wallpaperPm) {
+          Column().width(192).height(48).borderRadius(24)
+            .backgroundColor(Readability.button(this.readingLevel, true, this.isDark))
+            .hitTestBehavior(HitTestMode.None)
+        }
         this.selectedGlassPill(92, 2, 96)
 
         Row() {
@@ -1392,7 +1402,8 @@ export struct HomePage {
 
     Text(title)
       .fontSize(10)
-      .fontColor(this.currentIndex === index ? $r('sys.color.font_emphasize') : $r('sys.color.font_primary'))
+      .fontColor(this.currentIndex === index ? (this.wallpaperPm ? $r('app.color.reading_accent') : $r('sys.color.font_emphasize')) : $r('sys.color.font_primary'))
+      .textShadow(ImmersiveStyles.textShadow(this.isDark))
       .fontWeight(this.currentIndex === index ? FontWeight.Bold : FontWeight.Normal)
       .animation({ duration: 200 })
   }
@@ -1506,6 +1517,8 @@ export struct HomePage {
         }
       })
       .onChange((index: number) => {
+        // 点击和滑动可能已经提前修改 currentIndex，仍须同步根窗口的壁纸衬底。
+        Readability.setSettings(index === SETTING_TAB_INDEX);
         if (index !== this.currentIndex) {
           // 内容滑动/点击切换后，overlay 的滑动胶囊会自动平移到新位置
           this.currentIndex = index;
@@ -1530,7 +1543,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
           .visibility(this.isDevEntriesVisible() ? Visibility.Visible : Visibility.None)
@@ -1558,7 +1571,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
@@ -1585,7 +1598,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '8vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
         SettingGroup({ panelLevel: this.panelLevel }) {
@@ -1617,7 +1630,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '8vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           .visibility(!TargetConstants.IS_AG_TARGET ? Visibility.Visible:Visibility.None)
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
@@ -1669,7 +1682,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
@@ -1697,7 +1710,7 @@ export struct HomePage {
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
@@ -1714,7 +1727,7 @@ export struct HomePage {
 
                 Text('选择图片作为主页背景，毛玻璃卡片与悬浮导航将实时呈现光感效果')
                   .fontSize('12vp')
-                  .fontColor($r('sys.color.font_secondary'))
+                  .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
                   .maxLines(2)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
@@ -1767,7 +1780,7 @@ export struct HomePage {
 
               Text(this.wallpaperBlur <= 0 ? '无' : `${Math.round(this.wallpaperBlur)}%`)
                 .fontSize('13vp')
-                .fontColor($r('sys.color.font_secondary'))
+                .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
                 .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
               Slider({
@@ -1788,6 +1801,40 @@ export struct HomePage {
           }
           .visibility(this.wallpaperPath !== '' ? Visibility.Visible : Visibility.None)
           ListItem() {
+            Column({ space: 4 }) {
+              Row({ space: 8 }) {
+                Text('文字可读性')
+                  .fontColor($r('sys.color.font_primary'))
+                  .fontSize('16vp')
+                  .fontWeight(FontWeight.Medium)
+                  .layoutWeight(1)
+                  .textShadow(ImmersiveStyles.textShadow(this.isDark))
+                Text(this.readingLabels[this.readingLevel])
+                  .fontSize('13vp')
+                  .fontColor($r('sys.color.font_primary'))
+                  .textShadow(ImmersiveStyles.textShadow(this.isDark))
+              }.width('100%')
+              Text('向右调高文字与壁纸的对比度，不改变壁纸模糊度或光感。')
+                .fontSize('13vp')
+                .fontColor($r('sys.color.font_primary'))
+                .textShadow(ImmersiveStyles.textShadow(this.isDark))
+              Slider({ value: this.readingLevel, min: 0, max: 3, step: 1, style: SliderStyle.OutSet })
+                .width('100%')
+                .showSteps(true)
+                .accessibilityText(`文字可读性，${this.readingLabels[this.readingLevel]}`)
+                .onChange((value: number) => {
+                  const next = Math.min(3, Math.max(0, Math.round(value)));
+                  if (next !== this.readingLevel) {
+                    this.readingLevel = next;
+                    Readability.setLevel(next);
+                  }
+                })
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+          }
+          ListItem() {
             Row({ space: 12 }) {
               Text('光感')
                 .fontColor($r('sys.color.font_primary'))
@@ -1799,7 +1846,7 @@ export struct HomePage {
 
               Text(LightSense.levelName(this.lightSense))
                 .fontSize('13vp')
-                .fontColor($r('sys.color.font_secondary'))
+                .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
                 .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
               Slider({
@@ -1946,6 +1993,13 @@ export struct HomePage {
           .position({ y: `-${this.wallpaperLayerY}px` })
           .objectFit(ImageFit.Cover)
           .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
+        Column()
+          .width('100%')
+          .height(`${this.wallpaperLayerH}px`)
+          .position({ y: `-${this.wallpaperLayerY}px` })
+          .backgroundColor(Readability.tint(this.readingLevel,
+            this.currentIndex === SETTING_TAB_INDEX ? 'settings' : 'home', this.isDark))
+          .hitTestBehavior(HitTestMode.None)
       }
       // 底部悬浮 Tab 栏：固定短宽度 + 单手握持贴边（宽度不随握姿变化）
       this.mainTabs()
@@ -2084,6 +2138,11 @@ export struct HomePage {
                     })
                 }
 
+                if (this.wallpaperPm) {
+                  Column().width('100%').height('100%').borderRadius(ImmersiveStyles.cardRadius())
+                    .backgroundColor(Readability.button(this.readingLevel, true, this.isDark))
+                    .hitTestBehavior(HitTestMode.None)
+                }
                 // 图层3：实际内容
                 Column({ space: 4 }) {
                   Image(item.icon)
@@ -2105,7 +2164,7 @@ export struct HomePage {
 
                   Text(item.desc)
                     .fontSize(this.liveSlot(item).columns === 1 ? 14 : (this.liveSlot(item).columns === 2 ? 12 : 10))
-                    .fontColor($r('sys.color.font_secondary'))
+                    .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
                     .maxLines(2)
                     .ellipsisMode(EllipsisMode.END)
                     .textAlign(TextAlign.Center)
@@ -2124,7 +2183,7 @@ export struct HomePage {
                 if (ToolLaunch.supports(String(item.name))) {
                   Text('⋯')
                     .fontSize(18)
-                    .fontColor($r('sys.color.font_secondary'))
+                    .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
                     .textAlign(TextAlign.Center)
                     .width(28)
                     .height(32)

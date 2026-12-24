@@ -1,6 +1,7 @@
 import { HMRouterMgr } from '@hadss/hmrouter';
 import { mediaquery } from '@kit.ArkUI';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
+import { Readability } from '../utils/Readability';
 
 /**
  * 子页面统一标题栏 —— 全项目**唯一**的页面头部实现。
@@ -18,6 +19,7 @@ import { ImmersiveStyles } from '../utils/ImmersiveStyles';
  */
 @ComponentV2
 export struct PageHeader {
+  private reading = Readability.state();
   /** 主标题 */
   @Param title: string = '';
   /** 副标题（留空则不占位） */
@@ -63,7 +65,9 @@ export struct PageHeader {
         .borderRadius(19)
         .accessibilityText('返回')
         // 返回按钮玻璃圆底：任意壁纸背景下都清晰可见
-        .backgroundColor(this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)')
+        .backgroundColor(this.isDark && this.reading.hasWallpaper ?
+          Readability.button(this.reading.level, this.reading.hasWallpaper, this.isDark) :
+          (this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)'))
         .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
         .shadow({ radius: 8, color: ImmersiveStyles.cardShadow(this.isDark), offsetX: 0, offsetY: 2 })
         .onClick(() => {
@@ -75,13 +79,13 @@ export struct PageHeader {
         Text(this.title)
           .fontSize(22)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_emphasize'))
+          .fontColor(this.reading.hasWallpaper ? $r('sys.color.font_primary') : $r('sys.color.font_emphasize'))
           // 深色/浅色模式可读性：阴影颜色与文字相反
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
         if (this.subtitle !== '') {
           Text(this.subtitle)
             .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor(this.reading.hasWallpaper ? $r('sys.color.font_primary') : $r('sys.color.font_secondary'))
             .textShadow(ImmersiveStyles.textShadow(this.isDark))
         }
       }

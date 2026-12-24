@@ -7,7 +7,6 @@ import { RecordModel } from '../model/RecordModel';
 import { RecordViewModel } from '../viewmodel/RecordViewModel';
 import { Toast } from '../utils/Toast';
 import { GlassCard } from '../components/GlassCard';
-import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 
 @ComponentV2
 export struct RecordCard {
@@ -103,9 +102,9 @@ export struct RecordCard {
         Column({ space: 6 }) {
           Text(DateUtil.getFormatDateStr(new Date(Number(this.record.fineName.replace('.mp4', '')))))
             .fontSize(16).fontWeight(FontWeight.Medium)
-          Text('MP4  ·  本地录屏').fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Text('MP4  ·  本地录屏').fontSize(13).fontColor($r('app.color.reading_secondary'))
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        Button('删除').buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('sys.color.font_secondary'))
+        Button('删除').buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('app.color.reading_secondary'))
           .fontSize(14).enabled(!this.saving).onClick(() => this.confirmDelete())
       }.width('100%').onClick(() => this.toggle())
       if (this.playing) {
@@ -120,7 +119,7 @@ export struct RecordCard {
             else Toast.show('未获得图库保存权限');
           })
         Button('截取 GIF / 实况图').height(38).fontSize(14).layoutWeight(1)
-          .buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(ImmersiveStyles.inputBg())
+          .buttonStyle(ButtonStyleMode.NORMAL).backgroundColor($r('app.color.reading_input'))
           .onClick(() => this.editClip())
       }.width('100%')
     }.padding(14).width('100%')

@@ -1,6 +1,8 @@
 {
   "color": [
-    { "name": "cpa_wallpaper", "value": "#B8FFFFFF" },
+    { "name": "reading_secondary", "value": "#242C38" },
+    { "name": "reading_accent", "value": "#00316B" },
+    { "name": "reading_input", "value": "#8CFFFFFF" },
     { "name": "cpa_secondary", "value": "#303844" },
     { "name": "cpa_accent", "value": "#003777" },
     { "name": "cpa_positive", "value": "#004B37" },

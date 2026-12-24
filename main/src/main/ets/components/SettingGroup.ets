@@ -2,9 +2,11 @@ import { PanelTabs } from './PanelTabs';
 import { mediaquery } from '@kit.ArkUI';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { LightSense } from '../utils/LightSense';
+import { Readability } from '../utils/Readability';
 
 @ComponentV2
 export struct SettingGroup {
+  private reading = Readability.state();
   // 接受子组件内容
   @BuilderParam content: () => void;
   @Param panelLevel: number = LightSense.panelLevel();
@@ -62,6 +64,8 @@ export struct SettingGroup {
       }
       .width('100%')
       .height('auto') // 高度自适应内容
+      .borderRadius(ImmersiveStyles.cardRadius())
+      .backgroundColor(Readability.surface(this.reading.level, this.reading.hasWallpaper, this.isDark))
       .scrollBar(BarState.Off)
       .onAreaChange((_old: Area, area: Area) => {
         const h = Number(area.height);

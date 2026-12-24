@@ -1881,7 +1881,7 @@ struct Index {
 
   @Builder
   private ApprovalCardView(item: PendingApprovalView) {
-    GlassCard() {
+    GlassCard({ wallpaperSurface: false }) {
       Column({ space: 10 }) {
         Row({ space: 8 }) {
           Text(this.riskLabel(item.riskLevel))
@@ -1991,7 +1991,7 @@ struct Index {
         }
 
         this.SectionTitle('运行信息', '')
-        GlassCard() {
+        GlassCard({ wallpaperSurface: false }) {
           Column({ space: 0 }) {
             this.InfoLineNode()
             Divider().color(Theme.divider).strokeWidth(1)
@@ -2103,7 +2103,7 @@ struct Index {
       List({ space: 8 }) {
         ForEach(this.sessions, (row: SessionRow) => {
           ListItem() {
-            GlassCard() {
+            GlassCard({ wallpaperSurface: false }) {
               Row({ space: 12 }) {
                 Circle({ width: 8, height: 8 })
                   .fill(row.running ? Theme.success : Theme.divider)
@@ -2202,7 +2202,7 @@ struct Index {
       .padding({ left: Theme.pagePadding, right: Theme.pagePadding })
 
       Column() {
-        GlassCard({ fillHeight: true }) {
+        GlassCard({ fillHeight: true, wallpaperSurface: false }) {
           List({ scroller: this.logScroller, space: 6, initialIndex: Math.max(0, this.visibleLogs.length - 1) }) {
             ForEach(this.visibleLogs, (entry: LogEntry) => {
               ListItem() {

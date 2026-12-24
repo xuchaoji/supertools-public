@@ -55,10 +55,10 @@ export struct WebHistoryPage {
           .fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
         Row({ space: 8 }) {
           Text(hit.direction === 'up' ? '↑ 上传' : '↓ 下载').fontSize(13)
-            .fontColor($r('sys.color.font_emphasize'))
-          Text(transferSize(hit.bytes)).fontSize(12).fontColor($r('sys.color.font_secondary'))
+            .fontColor($r('app.color.reading_accent'))
+          Text(transferSize(hit.bytes)).fontSize(12).fontColor($r('app.color.reading_secondary'))
           Blank()
-          Text(transferTime(hit.at)).fontSize(12).fontColor($r('sys.color.font_secondary'))
+          Text(transferTime(hit.at)).fontSize(12).fontColor($r('app.color.reading_secondary'))
         }.width('100%')
       }.width('100%').alignItems(HorizontalAlign.Start).padding(14).borderRadius(16)
       .accessibilityGroup(true)
@@ -74,8 +74,8 @@ export struct WebHistoryPage {
         GlassCard({ cardWidth: '92%' }) {
           Row({ space: 8 }) {
             Text('仅保留最近 200 次成功的文件传输').fontSize(13)
-              .fontColor($r('sys.color.font_secondary')).layoutWeight(1)
-            Button('清空').height(36).fontSize(14).fontColor($r('sys.color.font_emphasize'))
+              .fontColor($r('app.color.reading_secondary')).layoutWeight(1)
+            Button('清空').height(36).fontSize(14).fontColor($r('app.color.reading_accent'))
               .backgroundColor($r('sys.color.background_primary')).enabled(this.hits.length > 0)
               .onClick(() => { this.confirmClear(); })
           }.padding(12).width('100%')

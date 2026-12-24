@@ -2,7 +2,6 @@ import { media } from '@kit.MediaKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { GIF_COLORS, GIF_RATES, GIF_SIZES, MAX_CLIP_MS, RecordExport } from '../utils/RecordExport';
 import { Toast } from '../utils/Toast';
-import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 
 function timestamp(ms: number): string {
   return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
@@ -26,7 +25,7 @@ struct GifOptionRow {
             .layoutWeight(1).height(36).padding(0).borderRadius(10)
             .fontSize(14).labelStyle({ minFontSize: 10, maxFontSize: 14, maxLines: 1 })
             .fontWeight(this.selected === option ? FontWeight.Bold : FontWeight.Medium)
-            .fontColor(this.selected === option ? Color.White : $r('sys.color.font_secondary'))
+            .fontColor(this.selected === option ? Color.White : $r('app.color.reading_secondary'))
             .backgroundColor(this.selected === option ? $r('sys.color.comp_background_emphasize') : Color.Transparent)
             .accessibilityText(`${this.label} ${option === 0 ? '原图' : option}`)
             .accessibilitySelected(this.selected === option)
@@ -34,7 +33,7 @@ struct GifOptionRow {
             .onClick(() => this.onSelect(option))
         }, (option: number) => option.toString())
       }.layoutWeight(1).padding(4).borderRadius(14)
-      .backgroundColor(ImmersiveStyles.inputBg())
+      .backgroundColor($r('app.color.reading_input'))
     }.width('100%')
   }
 }
@@ -150,7 +149,7 @@ export struct RecordClipEditor {
     Button(moving ? '实况图' : 'GIF 动图')
       .layoutWeight(1).height(36).fontSize(15)
       .buttonStyle(this.moving === moving ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL)
-      .backgroundColor(this.moving === moving ? $r('sys.color.comp_background_emphasize') : ImmersiveStyles.inputBg())
+      .backgroundColor(this.moving === moving ? $r('sys.color.comp_background_emphasize') : $r('app.color.reading_input'))
       .onClick(() => this.moving = moving)
   }
 
@@ -194,7 +193,7 @@ export struct RecordClipEditor {
                 Text('GIF 参数').fontSize(15).fontWeight(FontWeight.Bold)
                 Blank()
                 Text(`${this.gifSize ? this.gifSize + ' px' : '原图'} · ${this.fps} FPS · ${this.colors} 色`)
-                  .fontSize(13).fontColor($r('sys.color.font_secondary'))
+                  .fontSize(13).fontColor($r('app.color.reading_secondary'))
               }.width('100%').margin({ top: 4, bottom: 2 })
               GifOptionRow({ label: '长边', choices: GIF_SIZES, selected: this.gifSize,
                 onSelect: (v: number) => { this.gifSize = v } })
@@ -204,18 +203,18 @@ export struct RecordClipEditor {
                 onSelect: (v: number) => { this.colors = v } })
               if (this.gifSize === 0 || this.gifSize > 1080 || this.fps > 20) {
                 Text('高分辨率或高帧率会增加生成时间和文件大小').fontSize(12)
-                  .fontColor($r('sys.color.font_secondary'))
+                  .fontColor($r('app.color.reading_secondary'))
               }
             }
           }.enabled(!this.busy)
         }
         Text(`已选 ${((this.end - this.start) / 1000).toFixed(1)} 秒 · ${this.moving ? '首帧封面，保留原声' : '循环播放，无声音'}`)
-          .fontColor($r('sys.color.font_secondary')).fontSize(14)
+          .fontColor($r('app.color.reading_secondary')).fontSize(14)
         if (this.busy) {
           Text(this.busy).height(44)
         } else if (this.result) {
           Row({ space: 16 }) {
-            Button('重新截取').buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(ImmersiveStyles.inputBg()).onClick(() => {
+            Button('重新截取').buttonStyle(ButtonStyleMode.NORMAL).backgroundColor($r('app.color.reading_input')).onClick(() => {
               this.result?.dispose();
               this.result = undefined;
             })
@@ -230,7 +229,7 @@ export struct RecordClipEditor {
           Button(this.moving ? '生成实况图' : '生成 GIF').width('100%').height(44)
             .enabled(this.end > this.start).onClick(() => this.render())
           Text('移动起点定位片段，调整终点改变时长，最长 9 秒')
-            .fontSize(12).fontColor($r('sys.color.font_secondary'))
+            .fontSize(12).fontColor($r('app.color.reading_secondary'))
         }
       }.width('100%').padding({ left: 20, right: 20, bottom: 36 })
     }

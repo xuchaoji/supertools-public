@@ -615,7 +615,7 @@ struct CpamcPage {
 
   build() {
     Stack() {
-      WallpaperHost({ fullScreen: true, wallpaperTint: $r('app.color.cpa_wallpaper') }) {
+      WallpaperHost({ fullScreen: true, readingScene: 'cpamc' }) {
         this.pageContent()
       }
     }.width('100%').height('100%')

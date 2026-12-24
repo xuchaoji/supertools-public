@@ -1,5 +1,6 @@
 import { image } from '@kit.ImageKit';
-import { display } from '@kit.ArkUI';
+import { Readability } from '../utils/Readability';
+import { display, mediaquery } from '@kit.ArkUI';
 import { AppUtil } from '@pura/harmony-utils';
 import { WallpaperUtil } from '../utils/WallpaperUtil';
 
@@ -19,7 +20,7 @@ export struct WallpaperHost {
   /** 独立全屏入口未被 Index 下移，不需要抵消状态栏。 */
   @Prop fullScreen: boolean = false;
   /** 仅在壁纸实际显示时叠加，默认不影响其他页面。 */
-  @Prop wallpaperTint: ResourceColor = Color.Transparent;
+  @Prop readingScene: string = 'tool';
   /** 页面内容（渲染在壁纸之上） */
   @BuilderParam content: () => void;
   @StorageProp('WallpaperPath') @Watch('onWallpaperChanged') wallpaperPath: string = '';
@@ -75,10 +76,7 @@ export struct WallpaperHost {
           .position({ y: this.fullScreen ? '0px' : `-${this.layerY}px` })
           .objectFit(ImageFit.Cover)
           .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
-        if (this.wallpaperTint !== Color.Transparent) {
-          Column().width('100%').height('100%').backgroundColor(this.wallpaperTint)
-            .hitTestBehavior(HitTestMode.None)
-        }
+        ReadingBackdrop({ scene: this.readingScene })
       }
 
       // 页面内容
@@ -89,5 +87,31 @@ export struct WallpaperHost {
     // 与主页一致的底版色：有壁纸时透明透出壁纸，无壁纸时用与主页相同的灰底，
     // 避免子页面透出 NavDestination 白底 / 根级灰底，造成观感不一致
     .backgroundColor(this.wallpaperPm ? Color.Transparent : $r('sys.color.background_secondary'))
+  }
+}
+
+// 和图片分层绘制，不对正文、网页、视频、二维码做混色或透明度处理。
+@Component
+export struct ReadingBackdrop {
+  @Prop scene: string = 'tool';
+  @StorageProp('ReadingLevel') level: number = 1;
+  @State private dark: boolean = false;
+  private listener?: mediaquery.MediaQueryListener;
+
+  aboutToAppear(): void {
+    this.listener = this.getUIContext().getMediaQuery().matchMediaSync('(dark-mode: true)');
+    this.dark = this.listener.matches;
+    this.listener.on('change', (event: mediaquery.MediaQueryResult) => { this.dark = event.matches; });
+  }
+
+  aboutToDisappear(): void {
+    this.listener?.off('change');
+    this.listener = undefined;
+  }
+
+  build() {
+    Column().width('100%').height('100%')
+      .backgroundColor(Readability.tint(this.level, this.scene, this.dark))
+      .hitTestBehavior(HitTestMode.None)
   }
 }

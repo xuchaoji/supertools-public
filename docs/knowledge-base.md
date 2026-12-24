@@ -411,6 +411,8 @@ hdc -t "<target>" shell "uitest dumpLayout -p /data/local/tmp/l.xml"  # 看元�
 
 ### 5.8 样式契约（新建/改造子页面必须遵守）
 
+壁纸页默认使用 [四档文字可读性](immersive-material.md#壁纸文字可读性)，数据密集页指定 readingScene，不对媒体本身叠色。
+
 #### 5.8.0 材质选型与生效范围
 
 1. 新的应用内内容卡片复用 `GlassCard`，设置列表复用 `SettingGroup`。它们优先使用 `PanelTabs`，没有能力或用户关闭时保留玻璃兜底。不要在每个页面复制一套滤镜。

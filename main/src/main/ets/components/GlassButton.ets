@@ -1,6 +1,7 @@
 import { mediaquery } from '@kit.ArkUI';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { LightSense } from '../utils/LightSense';
+import { Readability } from '../utils/Readability';
 
 /**
  * 沉浸光感玻璃按钮 —— 全项目**唯一**的按钮实现。
@@ -40,6 +41,7 @@ import { LightSense } from '../utils/LightSense';
  */
 @ComponentV2
 export struct GlassButton {
+  private reading = Readability.state();
   /** 按钮文字 */
   @Param label: string = '';
   /** 可选前置图标 */
@@ -106,7 +108,13 @@ export struct GlassButton {
   }
 
   private effectiveBg(): ResourceColor {
-    return this.useGlass() ? ImmersiveStyles.cardBase(this.isDark) : this.bgColor;
+    if (!this.useGlass()) {
+      return this.bgColor;
+    }
+    if (!this.reading.hasWallpaper || LightSense.getLevel() <= LightSense.LEVEL_OFF) {
+      return ImmersiveStyles.cardBase(this.isDark);
+    }
+    return Readability.button(this.reading.level, this.reading.hasWallpaper, this.isDark);
   }
 
   private effectiveTextColor(): ResourceColor {

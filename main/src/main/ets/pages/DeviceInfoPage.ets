@@ -202,7 +202,7 @@ export struct DeviceInfoPage {
   build() {
     // @Entry 根节点必须是容器组件，外层包 Stack，内层 WallpaperHost 提供全局壁纸背景
     Stack() {
-      WallpaperHost() {
+      WallpaperHost({ readingScene: 'data' }) {
         Column() {
           ToolScroll({
             safeBottom: this.safeBottom,
@@ -216,36 +216,36 @@ export struct DeviceInfoPage {
               Column() {
                 Row({ space: '8vp' }) {
                   Text('内存信息')
-                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
+                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.reading_accent'))
                   Circle({ width: 6, height: 6 }).fill('#4CAF50')
-                  Text('实时').fontSize(10).fontColor('#4CAF50')
+                  Text('实时').fontSize(10).fontColor($r('app.color.reading_secondary'))
                 }
                 .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
 
                 GlassCard() {
                   Row() {
-                    Text('总内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('总内存').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.memory.total).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('已用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('已用内存').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.memory.used).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('可用内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('可用内存').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.memory.available).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('空闲内存').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('空闲内存').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.memory.free).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
@@ -258,43 +258,43 @@ export struct DeviceInfoPage {
               Column() {
                 Row({ space: '8vp' }) {
                   Text('电池信息')
-                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
+                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.reading_accent'))
                   Circle({ width: 6, height: 6 }).fill('#4CAF50')
-                  Text('实时').fontSize(10).fontColor('#4CAF50')
+                  Text('实时').fontSize(10).fontColor($r('app.color.reading_secondary'))
                 }
                 .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
 
                 GlassCard() {
                   Row() {
-                    Text('电量').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('电量').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.battery.soc).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('充电状态').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('充电状态').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.battery.charging).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('电池健康').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('电池健康').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.battery.health).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('电池技术').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('电池技术').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.battery.technology).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
                   .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_background_gray') })
 
                   Row() {
-                    Text('电压').fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+                    Text('电压').fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
                     Text(this.battery.voltage).fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
                   }
                   .width('100%').padding({ top: '10vp', bottom: '10vp', left: ToolLayout.card, right: ToolLayout.card })
@@ -323,13 +323,13 @@ export struct DeviceInfoPage {
   StaticSection(title: string, items: InfoItem[]) {
     Column() {
       Text(title)
-        .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_emphasize'))
+        .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.reading_accent'))
         .alignSelf(ItemAlign.Start).margin({ left: ToolLayout.card, bottom: '8vp' })
       GlassCard() {
         ForEach(items, (item: InfoItem) => {
           Row() {
             Text(item.label)
-              .fontSize(14).fontColor($r('sys.color.font_secondary')).layoutWeight(0.4)
+              .fontSize(14).fontColor($r('app.color.reading_secondary')).layoutWeight(0.4)
             Text(item.value)
               .fontSize(14).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Medium).layoutWeight(0.6).textAlign(TextAlign.End)
           }

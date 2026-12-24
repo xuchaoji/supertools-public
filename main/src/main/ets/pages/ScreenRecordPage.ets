@@ -56,7 +56,7 @@ export struct ScreenRecordPage {
   }
 
   build() {
-    WallpaperHost() {
+    WallpaperHost({ readingScene: 'data' }) {
       Column({ space: ToolLayout.gap }) {
         if (!this.scrollHeader.hidden || this.viewModel.recordings.length === 0) {
           Column() {
@@ -72,7 +72,7 @@ export struct ScreenRecordPage {
             Column({ space: 5 }) {
               Text(this.viewModel.isInRecording ? '正在录制' : '屏幕录制').fontSize(18).fontWeight(FontWeight.Bold)
               Text(this.viewModel.recordMic ? '麦克风已开启' : '麦克风已关闭')
-                .fontSize(13).fontColor($r('sys.color.font_secondary'))
+                .fontSize(13).fontColor($r('app.color.reading_secondary'))
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             Button(this.viewModel.transitioning ? '处理中…' : (this.viewModel.isInRecording ? '停止录制' : '开始录制'))
               .fontSize(15).enabled(!this.viewModel.transitioning).onClick(() => this.toggleRecordAction())
@@ -81,13 +81,13 @@ export struct ScreenRecordPage {
         Row() {
           Text('我的录屏').fontSize(18).fontWeight(FontWeight.Bold)
           Blank()
-          Text(`${this.viewModel.recordings.length} 条`).fontSize(14).fontColor($r('sys.color.font_secondary'))
+          Text(`${this.viewModel.recordings.length} 条`).fontSize(14).fontColor($r('app.color.reading_secondary'))
         }.width('100%')
         if (this.viewModel.recordings.length === 0) {
           Column({ space: 12 }) {
             Image($r('app.media.empty')).width(64).height(64)
             Text($r('app.string.empty_recording_list')).fontSize(18)
-            Text('录制完成后，可在这里制作 GIF 和实况图').fontSize(14).fontColor($r('sys.color.font_secondary'))
+            Text('录制完成后，可在这里制作 GIF 和实况图').fontSize(14).fontColor($r('app.color.reading_secondary'))
           }.justifyContent(FlexAlign.Center).layoutWeight(1)
         } else {
           List({ space: ToolLayout.gap, scroller: this.bodyScroller }) {

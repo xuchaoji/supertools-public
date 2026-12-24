@@ -4,6 +4,14 @@
 
 录屏列表每条 `RecordCard` 使用独立 `GlassCard`，展开播放时跟随内容高度。剪辑和导出预览在同一张填满弹层的 `GlassCard` 内滚动；光感开启时 `bindSheet` 使用透明底，关闭时恢复系统背景。真机检查展开、收起、滑动选段、切换格式和下拉关闭。
 
+## 壁纸文字可读性
+
+在首页设置的壁纸分组调整「文字可读性」：通透、均衡（默认）、清晰、高对比度。仅调阅读衬底，不修改图片、模糊或光感偏好。[Readability](../main/src/main/ets/utils/Readability.ets) 通过 SpKeys.READING_LEVEL 保存，V1 读取 ReadingLevel，V2 通过可观察状态更新。
+
+- Index 负责状态栏，HomePage 负责首页内容；首页比设置保留更多壁纸。工具页使用 WallpaperHost（默认 tool），数据密集页传 readingScene: 'data'，笔记用 notes，CPAMC 用 cpamc。深色加深、浅色提亮。纯色主题或媒体无需添加壁纸。
+- 衬底只在壁纸下方容器的图片与正文之间，卡片在内容背后补色；独立 DSH 面板关闭 wallpaperSurface。按钮保留显式底色。不要在视频、二维码、网页、裁切预览之上盖层。
+- 回归：用黑白交错照片检查浅深色、开关光感、四档切换及冷启动恢复；确认移除壁纸、未设置壁纸时无额外衬底，底栏不截断、独立任务切换正常。
+
 ## 为什么是两种 Tabs
 
 [API 26 Release 行为变更](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/changelogs-for-all-apps-7003)限制了普通容器的材质生效区域。接口可编译不表示任意位置可见。项目采用的“方案 A”是复用底部 TabBar 的实验布局，并非官方向所有卡片开放的新接口。系统支持范围与功耗建议分别见[官方 FAQ](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-faq)和[功耗优化](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-constraints)。

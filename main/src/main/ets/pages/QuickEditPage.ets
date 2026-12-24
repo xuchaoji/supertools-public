@@ -91,7 +91,7 @@ export struct QuickEditPage {
         .backgroundColor($r('sys.color.comp_background_emphasize'))
       Text(item.label)
         .fontSize(13).minFontSize(10).maxFontSize(13).maxLines(1)
-        .fontColor(this.selected === index ? $r('sys.color.font_emphasize') : $r('sys.color.font_primary'))
+        .fontColor(this.selected === index ? $r('app.color.reading_accent') : $r('sys.color.font_primary'))
     }
     .width('100%').padding(8).borderRadius(16)
     .backgroundColor(this.selected === index ? '#140A59F7' : Color.Transparent)
@@ -107,7 +107,7 @@ export struct QuickEditPage {
       Row({ space: 8 }) {
         Text(item.icon)
           .fontSize(17).fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_emphasize'))
+          .fontColor($r('app.color.reading_accent'))
           .width(32).height(32).textAlign(TextAlign.Center)
           .backgroundColor('#140A59F7').borderRadius(10)
         Column({ space: 2 }) {
@@ -115,10 +115,10 @@ export struct QuickEditPage {
             .fontSize(15).fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_primary'))
           if (this.keys[this.selected] === item.key) {
-            Text('当前工具').fontSize(12).fontColor($r('sys.color.font_emphasize'))
+            Text('当前工具').fontSize(12).fontColor($r('app.color.reading_accent'))
           } else if (this.keys.includes(item.key)) {
             Text(`与位置 ${this.keys.indexOf(item.key) + 1} 交换`)
-              .fontSize(12).fontColor($r('sys.color.font_secondary'))
+              .fontSize(12).fontColor($r('app.color.reading_secondary'))
           }
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -137,7 +137,7 @@ export struct QuickEditPage {
         Scroll() {
           Column({ space: 12 }) {
             Text('点击卡片上的位置，再从下方选择工具。')
-              .fontSize(14).fontColor($r('sys.color.font_secondary'))
+              .fontSize(14).fontColor($r('app.color.reading_secondary'))
             GlassCard() {
               GridRow({ columns: this.keys.length <= 4 ? 2 : 4, gutter: 4 }) {
                 ForEach(this.keys, (key: string, index: number) => {
@@ -166,7 +166,7 @@ export struct QuickEditPage {
         .align(Alignment.Top).width('100%').layoutWeight(1).scrollBar(BarState.Off)
         Row({ space: 12 }) {
           Button('恢复默认')
-            .fontColor($r('sys.color.font_emphasize')).backgroundColor($r('sys.color.background_primary'))
+            .fontColor($r('app.color.reading_accent')).backgroundColor($r('sys.color.background_primary'))
             .height(48).layoutWeight(1)
             .onClick(() => {
               this.keys = defaultKeys(this.cardSize);
@@ -181,7 +181,7 @@ export struct QuickEditPage {
         .padding({ left: 16, right: 16, top: 10, bottom: 12 })
       } else {
         Text('未找到卡片，请从桌面卡片重新进入。')
-          .fontColor($r('sys.color.font_secondary')).margin({ top: 48 })
+          .fontColor($r('app.color.reading_secondary')).margin({ top: 48 })
       }
     }
   }

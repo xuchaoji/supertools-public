@@ -4,6 +4,8 @@ import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppUtil } from '@pura/harmony-utils';
 import { PageNames } from '../constant/PageNames';
+import { Readability } from '../utils/Readability';
+import { ReadingBackdrop } from '../components/WallpaperHost';
 import { WallpaperUtil } from '../utils/WallpaperUtil';
 import { getQuickRoute } from '../widget/QuickData';
 import { ToolLaunch } from '../utils/ToolLaunch';
@@ -85,9 +87,11 @@ struct Index {
   @StorageProp('WallpaperBlur') wallpaperBlur: number = 0;
   @State wallpaperPm: image.PixelMap | undefined = undefined;
 
+  @StorageProp('ReadingSettings') readingSettings: boolean = false;
   modifier: MyNavModifier = new MyNavModifier();
 
   aboutToAppear(): void {
+    Readability.level();
     // 直接用持久化路径初始化 AppStorage：
     // 注意不能用 AppStorage.get() === undefined 判断——@StorageProp 创建时
     // 已把该键注册为默认值 ''，undefined 判断永远不成立，导致壁纸路径丢失
@@ -102,6 +106,7 @@ struct Index {
     hilog.info(0x0000, 'IndexWallpaper', 'reloadWallpaper path=%{public}s pm=%{public}s',
       path, this.wallpaperPm ? 'set' : 'none');
     if (path === '') {
+      Readability.setWallpaper(false);
       this.wallpaperPm = undefined;
       return;
     }
@@ -116,6 +121,8 @@ struct Index {
     }
     WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
       hilog.info(0x0000, 'IndexWallpaper', 'loadPixelMap done pm=%{public}s', pm ? 'set' : 'undefined');
+      if (path !== WallpaperUtil.getPath()) return;
+      Readability.setWallpaper(pm !== undefined);
       this.wallpaperPm = pm;
     });
   }
@@ -129,6 +136,7 @@ struct Index {
           .height('100%')
           .objectFit(ImageFit.Cover)
           .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
+        ReadingBackdrop({ scene: this.readingSettings ? 'settings' : 'home' })
       }
 
       // 内容层：从状态栏下方开始；有壁纸时透明让壁纸透出，无壁纸时保持原灰底
