@@ -45,7 +45,9 @@ export function saveResponse(s: ProxySession, response: http.HttpResponse): void
   if (!mime || mime.startsWith('text/') || /json|xml|javascript|urlencoded/.test(mime)) {
     try {
       s.truncated = bytes.length > 65536;
-      s.responseBody = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes.slice(0, 65536));
+      let end = Math.min(65536, bytes.length);
+      while (end < bytes.length && end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
+      s.responseBody = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes.slice(0, end));
       return;
     } catch {
       // Preserve undecodable bytes rather than silently replacing characters.
@@ -53,7 +55,7 @@ export function saveResponse(s: ProxySession, response: http.HttpResponse): void
   }
   s.responseBase64 = true;
   s.truncated = bytes.length > 49152;
-  s.responseBody = new util.Base64Helper().encodeToStringSync(bytes.slice(0, 49152));
+  if (!s.truncated) s.responseBody = new util.Base64Helper().encodeToStringSync(bytes);
 }
 
 export class TreeLine {
