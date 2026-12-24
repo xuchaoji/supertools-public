@@ -1,6 +1,9 @@
 import { rcp } from '@kit.RemoteCommunicationKit';
+import { quotaBody, QuotaLine, quotaLines } from './CpaQuota';
 
 export interface CredentialRow {
+  quotaKind?: string;
+  plugin?: string;
   name: string;
   provider: string;
   index: string;
@@ -20,7 +23,13 @@ function count(value?: number | string): number {
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
-interface CredentialWire {
+interface AccountRef { chatgpt_account_id?: string; chatgptAccountId?: string }
+interface CredentialWire extends AccountRef {
+  quota_plugin_id?: string;
+  quota_provider?: string;
+  id_token?: AccountRef;
+  attributes?: AccountRef;
+  metadata?: AccountRef;
   name?: string;
   provider?: string;
   type?: string;
@@ -59,6 +68,7 @@ export class CpamcClient {
   } });
   private base: string;
   private key: string;
+  private accounts: Map<string, string> = new Map();
 
   constructor(base: string, key: string) {
     this.base = base;
@@ -66,8 +76,18 @@ export class CpamcClient {
   }
 
   close(): void {
+    this.accounts.clear();
     this.key = '';
     this.session.close();
+  }
+
+  async quota(row: CredentialRow): Promise<QuotaLine[]> {
+    if (!row.index || !row.quotaKind || row.disabled) throw new Error('该凭据不能查询额度');
+    if (row.quotaKind === 'plugin' && row.plugin && /^[\w-]+$/.test(row.plugin)) {
+      return quotaLines('plugin', await this.request(`/plugins/${row.plugin}/quota`, 'POST', JSON.stringify({auth_index: row.index})));
+    }
+    const body = quotaBody(row.quotaKind, row.index, this.accounts.get(row.index) || '');
+    return quotaLines(row.quotaKind, await this.request('/requests/api-call', 'POST', body));
   }
 
   async request(path: string, method: 'GET' | 'PUT' | 'PATCH' | 'POST' = 'GET', body?: string): Promise<Object> {
@@ -106,13 +126,24 @@ export class CpamcClient {
   async list(): Promise<CredentialRow[]> {
     const files = (await this.call('')).files;
     if (!Array.isArray(files)) throw new Error('凭据列表格式不正确。');
+    this.accounts.clear();
     // Never retain account, token, metadata or raw error details in view state.
     return files.map((file: CredentialWire): CredentialRow => {
       if (!file || !label(file.name)) throw new Error('凭据缺少名称。');
       const status = label(file.status);
       const disabled = file.disabled === true || status === 'disabled';
+      const index = typeof file.auth_index === 'number' ? String(file.auth_index) : label(file.auth_index);
+      const plugin = label(file.quota_plugin_id);
+      const candidates = [label(file.quota_provider), label(file.type), label(file.provider)];
+      const kind = /^[\w-]+$/.test(plugin) ? 'plugin' : candidates.some((s: string) => /^kimi[-_.]ai$/i.test(s)) ? 'kimi-ai' : candidates.map((s: string) => s.toLowerCase())
+        .find((s: string) => ['codex', 'claude', 'kimi'].includes(s));
+      if (kind === 'codex' && index) {
+        const id = file.chatgpt_account_id || file.chatgptAccountId || file.id_token?.chatgpt_account_id ||
+          file.metadata?.chatgpt_account_id || file.attributes?.chatgpt_account_id;
+        if (typeof id === 'string') this.accounts.set(index, id);
+      }
       return { name: label(file.name), provider: label(file.provider) || label(file.type) || '其他',
-        index: typeof file.auth_index === 'number' ? String(file.auth_index) : label(file.auth_index),
+        index: index, quotaKind: kind, plugin: plugin,
         status: status || '未知', disabled: disabled, success: count(file.success), failed: count(file.failed),
         priority: typeof file.priority === 'number' ? file.priority : undefined,
         recent: Array.isArray(file.recent_requests) ? file.recent_requests.slice(-20).map((b: RequestBucket) =>

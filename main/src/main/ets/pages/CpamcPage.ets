@@ -4,6 +4,8 @@ import { GlassCard } from '../components/GlassCard';
 import { CpaConfig } from '../components/CpaConfig';
 import { CpaLogs } from '../components/CpaLogs';
 import { CpaProviders } from '../components/CpaProviders';
+import { CpaQuotas } from '../components/CpaQuotas';
+import { CpaVault } from '../utils/CpaVault';
 import { SafeArea } from '../utils/SafeArea';
 import { CpamcClient, cpamcBase, CredentialRow } from '../utils/CpamcClient';
 
@@ -31,7 +33,9 @@ struct CpamcPage {
   private client?: CpamcClient;
   @State private tab: number = 0;
   @State private saved: string[] = [];
-  @State private remember: boolean = false;
+  @State private remember: boolean = true;
+  @State private hasKey: boolean = false;
+  private selection: number = 0;
   @State private updated: string = '';
   @State private delay: number = 0;
   @State private provider: string = '';
@@ -41,8 +45,8 @@ struct CpamcPage {
   @State private preview: boolean = false;
   @State private pools: Pool[] = [];
   private scroll: Scroller = new Scroller();
-  private titles: string[] = ['总览', '凭据', '渠道', '日志', '设置'];
-  private icons: Resource[] = [$r('app.media.cpa_home'), $r('app.media.cpa_keys'), $r('app.media.cpa_cloud'),
+  private titles: string[] = ['总览', '凭据', '额度', '渠道', '日志', '设置'];
+  private icons: Resource[] = [$r('app.media.cpa_home'), $r('app.media.cpa_keys'), $r('app.media.cpa_quota'), $r('app.media.cpa_cloud'),
     $r('app.media.cpa_logs'), $r('app.media.cpa_config')];
 
   aboutToAppear(): void {
@@ -50,6 +54,33 @@ struct CpamcPage {
       const list = JSON.parse(PreferencesUtil.getStringSync(FAVORITES, '[]')) as string[];
       if (Array.isArray(list)) this.saved = list.filter((s: string) => typeof s === 'string' && !!s && cpamcBase(s) === s).slice(0, 8);
     } catch { this.saved = []; }
+    if (this.saved.length) this.selectBase(this.saved[0]);
+  }
+
+  private async selectBase(s: string): Promise<void> {
+    const ticket = ++this.selection;
+    this.address = s;
+    this.secret = '';
+    this.warning = '';
+    this.hasKey = false;
+    if (!this.saved.includes(s)) return;
+    try {
+      const present = !!(await CpaVault.load(s));
+      if (ticket === this.selection) this.hasKey = present;
+    } catch {
+      if (ticket === this.selection) this.warning = '安全存储暂不可用，请解锁设备后重试或手动输入。';
+    }
+  }
+
+  private async forget(s: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await CpaVault.remove(s);
+      this.save(this.saved.filter((x: string) => x !== s));
+      if (this.address === s) await this.selectBase(this.saved[0] || '');
+    } catch { this.warning = '未能删除安全存储中的密钥，请重试。'; }
+    finally { this.busy = false; }
   }
 
   private save(list: string[]): void {
@@ -107,6 +138,7 @@ struct CpamcPage {
   }
 
   private disconnect(): void {
+    this.selection++;
     const previous = this.client;
     this.client = undefined;
     this.busy = false;
@@ -128,14 +160,23 @@ struct CpamcPage {
 
   private async reload(change?: CredentialRow, operation: string = 'toggle', value: number = 0): Promise<void> {
     if (this.busy || this.preview) return;
+    let loginKey = '';
     if (!this.client) {
       const base = cpamcBase(this.address);
-      if (!base || !/^[!-~]+$/.test(this.secret.trim())) {
+      loginKey = this.secret.trim();
+      if (base && !loginKey && this.hasKey && this.saved.includes(base)) {
+        const ticket = ++this.selection;
+        this.busy = true;
+        try { loginKey = await CpaVault.load(base); } catch { loginKey = ''; }
+        if (ticket !== this.selection) return;
+        this.busy = false;
+      }
+      if (!base || !/^[!-~]+$/.test(loginKey)) {
         this.warning = '请输入 HTTPS 地址或本机隧道地址，并填写管理密钥。';
         return;
       }
       this.address = base;
-      this.client = new CpamcClient(base, this.secret.trim());
+      this.client = new CpamcClient(base, loginKey);
       this.secret = '';
     }
     const active = this.client;
@@ -157,7 +198,23 @@ struct CpamcPage {
       this.updated = new Date().toTimeString().slice(0, 8);
       this.summarize(data);
       this.detail = '';
-      if (!this.online && this.remember) this.save([this.address, ...this.saved.filter((s: string) => s !== this.address)].slice(0, 8));
+      if (!this.online && this.remember) {
+        if (this.saved.length >= 8 && !this.saved.includes(this.address)) {
+          this.warning = '已连接，收藏已满。请先移除一个实例再保存新登录。';
+        } else {
+          const base = this.address;
+          this.save([base, ...this.saved.filter((s: string) => s !== base)]);
+          if (this.saved.includes(base)) {
+            try {
+              await CpaVault.save(base, loginKey);
+              if (this.client === active) this.hasKey = true;
+            } catch {
+              if (this.client === active) this.warning = '已连接，但系统未能保存密钥。请解锁设备后重试。';
+            }
+            if (this.client !== active) return;
+          }
+        }
+      }
       if (!this.online) this.navigate(0);
       this.online = true;
       if (change) this.getUIContext().getPromptAction().showToast({message: '已提交并重新读取凭据'});
@@ -276,20 +333,21 @@ struct CpamcPage {
           Text('连接实例').fontSize(19).fontWeight(FontWeight.Bold)
           Blank()
           Button('本机隧道').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
-            .onClick(() => { this.address = 'http://127.0.0.1:8317'; this.secret = ''; this.warning = ''; })
+            .onClick(() => this.selectBase('http://127.0.0.1:8317'))
         }.width('100%')
         Text('服务地址').fontSize(13).fontColor(MUTED)
         TextInput({placeholder: 'https://example.com', text: this.address}).borderRadius(14).height(48)
-          .onChange((s: string) => { this.address = s; this.secret = ''; this.warning = ''; })
+          .onChange((s: string) => { this.selectBase(s); })
         Text('管理密钥').fontSize(13).fontColor(MUTED)
-        TextInput({placeholder: 'Management Key，非客户端 API Key', text: this.secret}).borderRadius(14).height(48)
+        TextInput({placeholder: this.hasKey ? '已安全保存 · 输入新密钥可替换' : 'Management Key，非客户端 API Key', text: this.secret}).borderRadius(14).height(48)
           .type(InputType.Password).enableAutoFill(false).onChange((s: string) => { this.secret = s; })
           .onSubmit(() => this.reload())
         Row() {
-          Text('收藏地址，不保存密钥').fontSize(14).layoutWeight(1)
+          Text('在此设备记住地址和管理密钥').fontSize(14).layoutWeight(1)
           Toggle({type: ToggleType.Switch, isOn: this.remember}).onChange((v: boolean) => { this.remember = v; })
         }.width('100%')
-        Button('连接管理中心').width('100%').height(48).backgroundColor(BLUE).onClick(() => this.reload())
+        Text('登录成功后保存至系统安全存储。关闭仅本次不保存；移除实例会一并删除密钥。').fontSize(12).fontColor(MUTED)
+        Button(this.hasKey && !this.secret ? '使用已保存密钥连接' : '连接管理中心').width('100%').height(48).backgroundColor(BLUE).onClick(() => this.reload())
         Text('仅连接可信 HTTPS 实例。本机模式需提前建立 SSH 隧道。').fontSize(12).fontColor(MUTED).lineHeight(18)
       }.width('100%').padding(18).alignItems(HorizontalAlign.Start).enabled(!this.busy)
     }
@@ -300,10 +358,11 @@ struct CpamcPage {
           ForEach(this.saved, (s: string) => {
             Row() {
               Text(s).fontSize(14).layoutWeight(1).padding({top: 10,bottom: 10}).onClick(() => {
-                this.address = s; this.secret = ''; this.warning = ''; this.scroll.scrollEdge(Edge.Top);
+                this.selectBase(s); this.scroll.scrollEdge(Edge.Top);
               })
               Button('移除').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL)
-                .onClick(() => this.save(this.saved.filter((x: string) => x !== s)))
+                .onClick(() => this.getUIContext().showAlertDialog({title: '移除地址和已保存密钥？', message: s,
+                  primaryButton: {value: '取消', action: () => {}}, secondaryButton: {value: '移除', action: () => { this.forget(s); }} }))
             }
           })
         }.padding(16).width('100%').alignItems(HorizontalAlign.Start).enabled(!this.busy)
@@ -533,8 +592,10 @@ struct CpamcPage {
             Text('此分区需要连接实际实例。示例模式只提供总览与凭据预览。').fontColor(MUTED).padding(24)
             Button('连接自己的实例').onClick(() => this.disconnect())
           } else if (this.tab === 2) {
-            CpaProviders({client: this.client!})
+            CpaQuotas({client: this.client!, rows: this.rows})
           } else if (this.tab === 3) {
+            CpaProviders({client: this.client!})
+          } else if (this.tab === 4) {
             CpaLogs({client: this.client!})
           } else {
             CpaConfig({client: this.client!})
