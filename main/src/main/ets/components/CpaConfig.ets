@@ -105,8 +105,10 @@ export struct CpaConfig {
   routeMode: boolean = false;
   openRoute: () => void = () => {};
   @State private editable: boolean = false;
-  @State private routing: string[] = [];
-  @State private logs: string[] = [];
+  // One page instance owns one section. Read state directly in build(), not through
+  // a by-value @Builder argument that can retain the initial empty array.
+  @State private values: string[] = [];
+  @State private loaded: boolean = false;
   @State private busy: boolean = false;
   @State private notice: string = '';
   @State private failed: boolean = false;
@@ -125,9 +127,9 @@ export struct CpaConfig {
     return projectSettings(group, sectionData(group, snapshot.data));
   }
 
-  private setGroup(group: string, values: string[]): void {
-    if (group === ROUTING) this.routing = values;
-    else this.logs = values;
+  private showValues(values: string[]): void {
+    this.values = values;
+    this.loaded = true;
   }
 
   private async refresh(): Promise<void> {
@@ -141,14 +143,15 @@ export struct CpaConfig {
     try {
       const snapshot = await client.configSnapshot();
       if (ticket !== this.generation || client !== this.client) return;
-      this.setGroup(group, projectSettings(group, sectionData(group, snapshot.data)));
+      this.showValues(projectSettings(group, sectionData(group, snapshot.data)));
       this.editable = !!snapshot.etag;
       if (!this.editable) this.notice = '当前只读：未收到配置版本 ETag，请检查反向代理。';
     } catch (e) {
       if (ticket !== this.generation || client !== this.client) return;
-      this.setGroup(group, []);
+      this.loaded = false;
+      this.values = [];
       this.failed = true;
-      this.notice = (e as Error).message;
+      this.notice = '配置读取失败：' + ((e as Error).message || '请检查响应格式与连接状态。');
     }
     this.busy = false;
   }
@@ -179,7 +182,7 @@ export struct CpaConfig {
       const latest = projectSettings(spec.group, sectionData(spec.group, snapshot.data));
       if (ticket !== this.generation || client !== this.client) return;
       if (latest[index] !== before) {
-        this.setGroup(spec.group, latest);
+        this.showValues(latest);
         this.failed = true;
         this.notice = `${spec.title}已被其他操作更改，已刷新，请重新确认。`;
         return;
@@ -189,7 +192,7 @@ export struct CpaConfig {
       if (ticket !== this.generation || client !== this.client) return;
       const verified = await this.readGroup(client, spec.group);
       if (ticket !== this.generation || client !== this.client) return;
-      this.setGroup(spec.group, verified);
+      this.showValues(verified);
       this.failed = verified[index] !== next;
       this.notice = this.failed ? '回读结果与预期不一致，请核对服务器配置。' : `${spec.title}已更新并核对`;
     } catch (e) {
@@ -241,27 +244,6 @@ export struct CpaConfig {
     }.alignItems(HorizontalAlign.Start).width('100%')
   }
 
-  @Builder
-  private section(title: string, group: string, values: string[]) {
-    Column({ space: 14 }) {
-      Text(title).fontSize(18).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
-      if (values.length) {
-        ForEach(SETTINGS, (spec: SettingSpec, i: number) => {
-          if (spec.group === group) {
-            this.field(spec, i, values[i])
-          }
-        }, (spec: SettingSpec, i: number) => `${spec.path}:${values[i]}`)
-      } else if (!this.busy) {
-        Text('此分区未配置或暂时无法读取，请检查服务版本和访问权限。')
-          .fontSize(14).lineHeight(21).fontColor($r('sys.color.font_secondary'))
-        Button('重新读取').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).onClick(() => this.refresh())
-      } else {
-        LoadingProgress().width(22).height(22).color('#246BFD')
-      }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(18)
-    .backgroundColor($r('sys.color.comp_background_primary'))
-  }
-
   build() {
     Column({ space: 16 }) {
       Row({ space: 10 }) {
@@ -279,11 +261,25 @@ export struct CpaConfig {
         Text(this.notice).fontSize(14).fontColor($r('sys.color.font_primary')).width('100%').padding(14)
           .borderRadius(14).backgroundColor(this.failed ? '#24E58A00' : '#20246BFD')
       }
-      if (this.routeMode) {
-        GlassCard() { this.section('策略与重试', ROUTING, this.routing) }
-      } else {
+      if (!this.routeMode) {
         Button('路由策略与成员权重   ›').width('100%').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.openRoute())
-        GlassCard() { this.section('日志记录', LOGS, this.logs) }
+      }
+      if (this.loaded) {
+        Text(this.routeMode ? '策略与重试' : '日志记录').fontSize(18).fontWeight(FontWeight.Bold)
+          .width('100%').padding({left: 6})
+        ForEach(SETTINGS, (spec: SettingSpec, i: number) => {
+          if (spec.group === (this.routeMode ? ROUTING : LOGS)) {
+            GlassCard() {
+              Column() {
+                this.field(spec, i, this.values[i])
+              }.width('100%').padding(16)
+            }
+          }
+        }, (spec: SettingSpec, i: number) => `${spec.path}:${this.values[i]}`)
+      } else if (this.busy) {
+        Text('正在读取服务配置…').fontSize(14).fontColor($r('sys.color.font_secondary'))
+      } else if (this.failed) {
+        Button('重新读取').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.refresh())
       }
     }.width('100%')
   }
