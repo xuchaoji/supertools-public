@@ -614,9 +614,11 @@ struct CpamcPage {
   }
 
   build() {
-    WallpaperHost({ fullScreen: true }) {
-      this.pageContent()
-    }
+    Stack() {
+      WallpaperHost({ fullScreen: true }) {
+        this.pageContent()
+      }
+    }.width('100%').height('100%')
   }
 
   @Builder
