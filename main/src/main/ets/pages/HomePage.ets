@@ -204,8 +204,8 @@ export struct HomePage {
     },
     {
       name: 'CPAMC',
-      desc: '管理 CLIProxyAPI 服务',
-      icon: $r('app.media.web_server'),
+      desc: '服务监控、凭据与路由',
+      icon: $r('app.media.cpa_brand'),
       onClick: () => {
         if (!this.isCpamcVisible) { return; }
         router.pushUrl({ url: PageNames.CPAMC_PAGE }, router.RouterMode.Single)

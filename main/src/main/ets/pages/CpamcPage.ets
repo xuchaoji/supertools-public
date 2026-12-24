@@ -1,7 +1,18 @@
 import { common } from '@kit.AbilityKit';
-import { AppUtil } from '@pura/harmony-utils';
+import { AppUtil, PreferencesUtil } from '@pura/harmony-utils';
+import { GlassCard } from '../components/GlassCard';
+import { CpaConfig } from '../components/CpaConfig';
+import { CpaLogs } from '../components/CpaLogs';
+import { CpaProviders } from '../components/CpaProviders';
 import { SafeArea } from '../utils/SafeArea';
 import { CpamcClient, cpamcBase, CredentialRow } from '../utils/CpamcClient';
+
+interface Pool { name: string; total: number; issues: number; disabled: number; active: number }
+const FAVORITES = 'cpamc.endpoints.v1';
+const BLUE = '#246BFD';
+const GREEN = '#079D84';
+const RED = '#D95047';
+const MUTED = $r('sys.color.font_secondary');
 
 @Entry
 @Component
@@ -18,6 +29,78 @@ struct CpamcPage {
   @State private modelText: string = '';
   @State private limit: number = 30;
   private client?: CpamcClient;
+  @State private tab: number = 0;
+  @State private saved: string[] = [];
+  @State private remember: boolean = false;
+  @State private updated: string = '';
+  @State private delay: number = 0;
+  @State private provider: string = '';
+  @State private sortFailures: boolean = false;
+  @State private detail: string = '';
+  @State private priority: string = '';
+  @State private preview: boolean = false;
+  @State private pools: Pool[] = [];
+  private scroll: Scroller = new Scroller();
+  private titles: string[] = ['总览', '凭据', '渠道', '日志', '设置'];
+  private icons: Resource[] = [$r('app.media.cpa_home'), $r('app.media.cpa_keys'), $r('app.media.cpa_cloud'),
+    $r('app.media.cpa_logs'), $r('app.media.cpa_config')];
+
+  aboutToAppear(): void {
+    try {
+      const list = JSON.parse(PreferencesUtil.getStringSync(FAVORITES, '[]')) as string[];
+      if (Array.isArray(list)) this.saved = list.filter((s: string) => typeof s === 'string' && !!s && cpamcBase(s) === s).slice(0, 8);
+    } catch { this.saved = []; }
+  }
+
+  private save(list: string[]): void {
+    try {
+      PreferencesUtil.putSync(FAVORITES, JSON.stringify(list));
+      this.saved = list;
+    } catch { this.warning = '地址未能保存，请检查本地存储。'; }
+  }
+
+  private navigate(index: number): void {
+    this.tab = index;
+    this.scroll.scrollEdge(Edge.Top);
+  }
+
+  private inspectPool(name: string, status: number): void {
+    this.query = '';
+    this.provider = name;
+    this.filter = status;
+    this.limit = 30;
+    this.navigate(1);
+  }
+
+  private summarize(data: CredentialRow[]): void {
+    const groups = new Map<string, Pool>();
+    data.forEach((r: CredentialRow) => {
+      const group: Pool = groups.get(r.provider) || { name: r.provider, total: 0, active: 0, disabled: 0, issues: 0 };
+      group.total++;
+      if (r.disabled) group.disabled++;
+      else if (r.issue) group.issues++;
+      else if (r.status === 'active') group.active++;
+      groups.set(r.provider, group);
+    });
+    this.pools = Array.from(groups.values()).sort((a: Pool, b: Pool) => b.issues - a.issues || b.total - a.total);
+    this.rows = data;
+  }
+
+  private demo(): void {
+    this.secret = '';
+    this.warning = '';
+    this.preview = true;
+    const data: CredentialRow[] = [];
+    const providers = ['Codex', 'Gemini', 'Claude'];
+    for (let i = 0; i < 9; i++) {
+      data.push({name: `示例节点 0${i + 1}`, provider: providers[i % 3], index: String(i),
+        disabled: i === 8, issue: i === 3, status: i === 3 ? 'error' : i === 8 ? 'disabled' : 'active',
+        success: 180 - i * 13, failed: i === 3 ? 32 : 1, recent: [1,1,0,1,1,1,2,1,1,1,1,0,1,1,1,1,1,1,1,i === 3 ? -1 : 1] });
+    }
+    this.summarize(data);
+    this.online = true;
+    this.navigate(0);
+  }
 
   aboutToDisappear(): void {
     this.disconnect();
@@ -30,7 +113,12 @@ struct CpamcPage {
     this.online = false;
     this.secret = '';
     this.warning = '';
-    this.rows = [];
+    this.summarize([]);
+    this.preview = false;
+    this.tab = 0;
+    this.detail = '';
+    this.provider = '';
+    this.sortFailures = false;
     this.filter = 0;
     this.query = '';
     this.expanded = '';
@@ -38,8 +126,8 @@ struct CpamcPage {
     previous?.close();
   }
 
-  private async reload(change?: CredentialRow): Promise<void> {
-    if (this.busy) return;
+  private async reload(change?: CredentialRow, operation: string = 'toggle', value: number = 0): Promise<void> {
+    if (this.busy || this.preview) return;
     if (!this.client) {
       const base = cpamcBase(this.address);
       if (!base || !/^[!-~]+$/.test(this.secret.trim())) {
@@ -56,18 +144,29 @@ struct CpamcPage {
     this.expanded = '';
     this.modelText = '';
     try {
-      if (change) await active.toggle(change);
+      if (change) {
+        if (operation === 'renew') await active.renew(change);
+        else if (operation === 'priority') await active.setPriority(change, value);
+        else await active.toggle(change);
+      }
       if (this.client !== active) return;
+      const start = Date.now();
       const data = await active.list();
       if (this.client !== active) return;
-      this.rows = data;
+      this.delay = Date.now() - start;
+      this.updated = new Date().toTimeString().slice(0, 8);
+      this.summarize(data);
+      this.detail = '';
+      if (!this.online && this.remember) this.save([this.address, ...this.saved.filter((s: string) => s !== this.address)].slice(0, 8));
+      if (!this.online) this.navigate(0);
       this.online = true;
+      if (change) this.getUIContext().getPromptAction().showToast({message: '已提交并重新读取凭据'});
       this.limit = 30;
     } catch (e) {
       if (this.client !== active) return;
       if (!this.online) this.disconnect();
       this.warning = (change ? '状态待核对，请刷新后再操作。' : '') + (e as Error).message;
-      if (change) this.rows = [];
+      if (change) this.summarize([]);
     } finally {
       if (this.client === active) this.busy = false;
     }
@@ -95,14 +194,19 @@ struct CpamcPage {
     }
   }
 
-  private confirmChange(row: CredentialRow): void {
-    const action = row.disabled ? '启用' : '停用';
+  private confirmChange(row: CredentialRow, operation: string = 'toggle'): void {
+    const value = Number(this.priority);
+    if (operation === 'priority' && !/^-?\d{1,5}$/.test(this.priority)) {
+      this.getUIContext().getPromptAction().showToast({message: '优先级应为 1 至 5 位整数'});
+      return;
+    }
+    const action = operation === 'priority' ? `设置优先级为 ${value}` : operation === 'renew' ? '刷新授权' : row.disabled ? '启用' : '停用';
     const active = this.client;
     this.getUIContext().showAlertDialog({
-      title: `${action}凭据？`, message: `${this.address}\n${row.name}\n更改将直接影响服务器的请求分配。`,
+      title: `${action}？`, message: `${this.address}\n${row.name}\n此操作会修改服务器上的凭据或请求分配。`,
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: { value: action, action: () => {
-        if (active && active === this.client) this.reload(row);
+        if (active && active === this.client) this.reload(row, operation, value);
       } }
     });
   }
@@ -118,102 +222,329 @@ struct CpamcPage {
 
   private filtered(): CredentialRow[] {
     const q = this.query.trim().toLowerCase();
-    return this.rows.filter((r: CredentialRow) => (this.filter === 0 || (this.filter === 1 ? r.issue : r.disabled)) &&
+    const list = this.rows.filter((r: CredentialRow) => (!this.provider || r.provider === this.provider) &&
+      (this.filter === 0 || (this.filter === 1 ? r.issue : this.filter === 2 ? r.disabled : r.status === 'active' && !r.issue && !r.disabled)) &&
       `${r.name} ${r.provider}`.toLowerCase().includes(q));
+    return this.sortFailures ? list.sort((a: CredentialRow, b: CredentialRow) => b.failed - a.failed) : list;
+  }
+
+  private success(): number {
+    return this.rows.reduce((sum: number, r: CredentialRow) => sum + r.success, 0);
+  }
+
+  private failed(): number {
+    return this.rows.reduce((sum: number, r: CredentialRow) => sum + r.failed, 0);
+  }
+
+  private rate(): string {
+    const n = this.success() + this.failed();
+    return n ? `${(this.success() * 100 / n).toFixed(1)}%` : '—';
+  }
+
+  private rowKey(row: CredentialRow): string {
+    return JSON.stringify([row.name, row.index]);
   }
 
   @Builder
-  private metric(title: string, count: number, id: number) {
-    Column({ space: 4 }) {
-      Text(`${count}`).fontSize(24).fontWeight(FontWeight.Bold)
-        .fontColor(this.filter === id ? Color.White : $r('sys.color.font_primary'))
-      Text(title).fontSize(13).fontColor(this.filter === id ? Color.White : $r('sys.color.font_secondary'))
-    }.layoutWeight(1).padding(12).borderRadius(16)
-    .backgroundColor(this.filter === id ? '#1465BC' : $r('sys.color.comp_background_primary'))
-    .onClick(() => { this.filter = id; this.limit = 30; })
+  private badge(text: string, color: string) {
+    Text(text).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).padding({left: 10, right: 10, top: 5, bottom: 5})
+      .backgroundColor('#16' + color.slice(1)).borderRadius(12)
+  }
+
+  @Builder
+  private login() {
+    Stack({alignContent: Alignment.Start}) {
+      Row() {
+        Blank()
+        Stack() {
+          ForEach([190, 146, 102], (size: number) => {
+            Circle().width(size).height(size).stroke('#32FFFFFF').strokeWidth(1).fill('#0AFFFFFF')
+          })
+          Image($r('app.media.cpa_brand')).width(68).height(68)
+        }.translate({ x: 24 })
+      }.width('100%')
+      Column({space: 8}) {
+        Text('CLIProxyAPI   /   v8').fontSize(13).fontColor('#CCEAFF').letterSpacing(1)
+        Text('管理中心').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
+        Text('节点状态 · 流量 · 路由').fontSize(13).fontColor('#DEF3FF')
+      }.alignItems(HorizontalAlign.Start).padding(20)
+    }.width('100%').height(154).linearGradient({angle: 128, colors: [['#12306F', 0], ['#2259CF', 0.65], ['#13ACC4', 1]]})
+    .borderRadius(24).clip(true)
+    GlassCard() {
+      Column({space: 12}) {
+        Row() {
+          Text('连接实例').fontSize(19).fontWeight(FontWeight.Bold)
+          Blank()
+          Button('本机隧道').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
+            .onClick(() => { this.address = 'http://127.0.0.1:8317'; this.secret = ''; this.warning = ''; })
+        }.width('100%')
+        Text('服务地址').fontSize(13).fontColor(MUTED)
+        TextInput({placeholder: 'https://example.com', text: this.address}).borderRadius(14).height(48)
+          .onChange((s: string) => { this.address = s; this.secret = ''; this.warning = ''; })
+        Text('管理密钥').fontSize(13).fontColor(MUTED)
+        TextInput({placeholder: 'Management Key，非客户端 API Key', text: this.secret}).borderRadius(14).height(48)
+          .type(InputType.Password).enableAutoFill(false).onChange((s: string) => { this.secret = s; })
+          .onSubmit(() => this.reload())
+        Row() {
+          Text('收藏地址，不保存密钥').fontSize(14).layoutWeight(1)
+          Toggle({type: ToggleType.Switch, isOn: this.remember}).onChange((v: boolean) => { this.remember = v; })
+        }.width('100%')
+        Button('连接管理中心').width('100%').height(48).backgroundColor(BLUE).onClick(() => this.reload())
+        Text('仅连接可信 HTTPS 实例。本机模式需提前建立 SSH 隧道。').fontSize(12).fontColor(MUTED).lineHeight(18)
+      }.width('100%').padding(18).alignItems(HorizontalAlign.Start).enabled(!this.busy)
+    }
+    if (this.saved.length) {
+      GlassCard() {
+        Column({space: 8}) {
+          Text('收藏的实例').fontSize(16).fontWeight(FontWeight.Bold)
+          ForEach(this.saved, (s: string) => {
+            Row() {
+              Text(s).fontSize(14).layoutWeight(1).padding({top: 10,bottom: 10}).onClick(() => {
+                this.address = s; this.secret = ''; this.warning = ''; this.scroll.scrollEdge(Edge.Top);
+              })
+              Button('移除').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL)
+                .onClick(() => this.save(this.saved.filter((x: string) => x !== s)))
+            }
+          })
+        }.padding(16).width('100%').alignItems(HorizontalAlign.Start).enabled(!this.busy)
+      }
+    }
+    Button('无需密钥 · 预览示例数据').buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.busy).onClick(() => this.demo())
+  }
+
+  @Builder
+  private metric(title: string, n: number, color: string, id: number) {
+    Column({space: 6}) {
+      Text(`${n}`).fontSize(24).fontWeight(FontWeight.Bold).fontColor(color)
+      Text(title).fontSize(12).fontColor(MUTED)
+    }.layoutWeight(1).padding({top: 16, bottom: 16}).onClick(() => this.inspectPool('', id))
+  }
+
+  @Builder
+  private overview() {
+    Column({space: 16}) {
+      Row({space: 8}) {
+        Circle().width(8).height(8).fill('#65F0CA')
+        Text(this.preview ? '示例数据 · 未连接' : this.address).fontSize(14).fontColor(Color.White).layoutWeight(1)
+          .maxLines(1).textOverflow({overflow: TextOverflow.Ellipsis})
+        if (!this.preview) {
+          Text(`${this.delay} ms`).fontColor('#BDEAFF').fontSize(13)
+        }
+      }.width('100%')
+      Row() {
+        Column({space: 5}) {
+          Text('凭据累计请求').fontColor('#BDDBFF').fontSize(13)
+          Text(this.success() + this.failed() ? `${this.success() + this.failed()}` : '—').fontColor(Color.White)
+            .fontSize(34).fontWeight(FontWeight.Bold).maxLines(1).minFontSize(18)
+          Text(`成功 ${this.success()}   /   失败 ${this.failed()}`).fontColor('#E4F6FF').fontSize(13)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Stack() {
+          Progress({value: this.success(), total: Math.max(1, this.success() + this.failed()), type: ProgressType.Ring})
+            .width(98).height(98).color('#68F6D2').backgroundColor('#36FFFFFF').style({strokeWidth: 7})
+          Column({space: 2}) {
+            Text(this.rate()).fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White)
+            Text('成功率').fontSize(11).fontColor('#D0E4FF')
+          }
+        }
+      }.width('100%')
+      Text(this.preview ? '仅供预览，不会请求服务器' : `凭据列表更新于 ${this.updated}   ·   ${this.pools.length} 个提供商`)
+        .fontSize(12).fontColor('#BFDEFF')
+    }.alignItems(HorizontalAlign.Start).width('100%').padding(19).borderRadius(24)
+      .linearGradient({angle: 125, colors: [['#132957', 0], ['#2058B6', 0.65], ['#117F98', 1]]})
+    GlassCard() {
+      Row() {
+        this.metric('全部凭据', this.rows.length, BLUE, 0)
+        this.metric('活跃', this.rows.filter((r: CredentialRow) => r.status === 'active' && !r.disabled && !r.issue).length, GREEN, 3)
+        this.metric('需检查', this.rows.filter((r: CredentialRow) => r.issue).length, RED, 1)
+        this.metric('已停用', this.rows.filter((r: CredentialRow) => r.disabled).length, '#8793AA', 2)
+      }.width('100%')
+    }
+    GlassCard() {
+      Column({space: 16}) {
+        Row() {
+          Text('提供商分布').fontSize(18).fontWeight(FontWeight.Bold)
+          Blank()
+          Text('活跃 / 总数').fontSize(12).fontColor(MUTED)
+        }.width('100%')
+        if (!this.pools.length) {
+          Text('暂无凭据，接入提供商后将在此展示。').fontColor(MUTED).fontSize(14)
+        }
+        ForEach(this.pools, (pool: Pool) => {
+          Column({space: 9}) {
+            Row({space: 8}) {
+              Text(pool.name).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+              if (pool.issues) { this.badge(`${pool.issues} 异常`, RED) }
+              Text(`${pool.active} / ${pool.total}   ›`).fontSize(14).fontColor(MUTED)
+            }.width('100%')
+            Row() {
+              if (pool.active) { Blank().layoutWeight(pool.active).backgroundColor(GREEN).height(6) }
+              if (pool.issues) { Blank().layoutWeight(pool.issues).backgroundColor(RED).height(6) }
+              if (pool.total > pool.active + pool.issues) {
+                Blank().layoutWeight(pool.total - pool.active - pool.issues).backgroundColor('#4492A4BC').height(6)
+              }
+            }.width('100%').height(6).borderRadius(3).clip(true)
+          }.onClick(() => this.inspectPool(pool.name, 0))
+        }, (p: Pool) => JSON.stringify(p))
+      }.padding(18).width('100%').alignItems(HorizontalAlign.Start)
+    }
+    if (!this.preview) {
+      Button('在浏览器打开官方面板 · 单独登录').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).onClick(() => this.openPanel())
+    }
   }
 
   @Builder
   private credential(row: CredentialRow) {
-    Column({ space: 8 }) {
-      Text(row.name).fontSize(16).fontWeight(FontWeight.Medium).wordBreak(WordBreak.BREAK_ALL)
-      Text(`${row.provider}  ·  ${row.disabled ? '已停用' : row.issue ? '异常 / 暂不可用' : row.status}`)
-        .fontSize(14).fontColor(row.issue ? '#D46A12' : $r('sys.color.font_secondary'))
-      Row({ space: 10 }) {
-        Button(this.expanded === JSON.stringify([row.name, row.index]) ? '收起' : '查看模型')
-          .buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).onClick(() => this.showModels(row))
-        Blank()
-        Button(row.disabled ? '启用' : '停用').buttonStyle(ButtonStyleMode.NORMAL).fontSize(14)
-          .onClick(() => this.confirmChange(row))
-      }.width('100%').enabled(!this.busy)
-      if (this.expanded === JSON.stringify([row.name, row.index])) {
-        Divider()
-        Text(this.modelText).fontSize(14).lineHeight(23).copyOption(CopyOptions.InApp)
+    GlassCard() {
+      Column({space: 12}) {
+        Row({space: 10}) {
+          Text(row.provider.slice(0, 1).toUpperCase()).fontColor(BLUE).backgroundColor('#16246BFD').borderRadius(13)
+            .fontSize(19).fontWeight(FontWeight.Bold).width(42).height(42).textAlign(TextAlign.Center)
+          Column({space: 3}) {
+            Text(row.name).fontSize(15).maxLines(2).textOverflow({overflow: TextOverflow.Ellipsis}).fontWeight(FontWeight.Medium)
+            Text(row.provider).fontSize(12).fontColor(MUTED)
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          this.badge(row.disabled ? '停用' : row.issue ? '异常' : row.status === 'active' ? '活跃' : row.status,
+            row.disabled ? '#8793AA' : row.issue ? RED : row.status === 'active' ? GREEN : BLUE)
+        }.width('100%')
+        if (row.recent.length) {
+          Row({space: 3}) {
+            ForEach(row.recent, (v: number) => {
+              Blank().layoutWeight(1).height(12).borderRadius(3)
+                .backgroundColor(v === 1 ? GREEN : v === -1 ? RED : v === 2 ? '#EEA538' : '#448699AA')
+            }, (v: number, i: number) => `${i}:${v}`)
+          }.width('100%').height(12)
+        }
+        Row() {
+          Text(`成功 ${row.success}    失败 ${row.failed}`).fontSize(13).fontColor(MUTED).layoutWeight(1)
+          Text(this.detail === this.rowKey(row) ? '收起  ↑' : '详情  ↓').fontSize(14).fontColor(BLUE)
+        }.width('100%').padding({bottom: 3})
+        if (this.detail === this.rowKey(row)) {
+          Divider()
+          if (row.recent.length) {
+            Text('近期请求从左到右：绿 成功 · 橙 混合 · 红 失败 · 灰 空闲').fontSize(12).fontColor(MUTED)
+          }
+          Text(row.name).fontSize(14).wordBreak(WordBreak.BREAK_ALL)
+          if (!this.preview) {
+            Row() {
+              Button('模型').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).layoutWeight(1).onClick(() => this.showModels(row))
+              Button('刷新授权').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).layoutWeight(1.4)
+                .onClick(() => this.confirmChange(row, 'renew'))
+              Button(row.disabled ? '启用' : '停用').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
+                .fontColor(row.disabled ? GREEN : RED).onClick(() => this.confirmChange(row))
+            }.width('100%').enabled(!this.busy)
+            if (this.expanded === this.rowKey(row)) {
+              Text(this.modelText).fontSize(14).lineHeight(23).copyOption(CopyOptions.InApp)
+            }
+            if (this.rows.filter((r: CredentialRow) => r.name === row.name).length === 1) {
+              Row({space: 8}) {
+                Text('优先级').fontSize(14).fontColor(MUTED)
+                TextInput({text: this.priority, placeholder: '未指定'}).layoutWeight(1).maxLength(6)
+                  .onChange((v: string) => { this.priority = v; })
+                Button('应用').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.confirmChange(row, 'priority'))
+              }.enabled(!this.busy)
+            }
+          }
+        }
+      }.alignItems(HorizontalAlign.Start).width('100%').padding(16).onClick(() => {
+        if (this.busy) return;
+        this.detail = this.detail === this.rowKey(row) ? '' : this.rowKey(row);
+        this.priority = row.priority === undefined ? '' : String(row.priority);
+        this.expanded = '';
+      })
+    }
+  }
+
+  @Builder
+  private credentials() {
+    Search({placeholder: '查找凭据或提供商', value: this.query}).onChange((v: string) => { this.query = v; this.limit = 30; })
+    Row({space: 6}) {
+      ForEach(['全部', '异常', '停用', '活跃'], (label: string, i: number) => {
+        Text(label).fontSize(14).textAlign(TextAlign.Center).layoutWeight(1).height(36).borderRadius(18)
+          .fontColor(this.filter === i ? Color.White : MUTED).backgroundColor(this.filter === i ? BLUE : '#118797AB')
+          .onClick(() => { this.filter = i; this.limit = 30; })
+      })
+    }.width('100%')
+    Row() {
+      Text(`${this.filtered().length} 项`).fontSize(14).fontColor(MUTED)
+      if (this.provider) {
+        Button(this.provider + ' ×').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => { this.provider = ''; })
       }
-    }.alignItems(HorizontalAlign.Start).padding(16).width('100%').borderRadius(18)
-    .backgroundColor($r('sys.color.comp_background_primary'))
+      Blank()
+      Button(this.sortFailures ? '失败数 ↓' : '默认排序').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL)
+        .onClick(() => { this.sortFailures = !this.sortFailures; })
+    }.width('100%')
+    if (!this.filtered().length) {
+      Text('没有匹配的凭据').fontColor(MUTED).padding(24)
+    }
+    ForEach(this.filtered().slice(0, this.limit), (row: CredentialRow) => {
+      this.credential(row)
+    }, (row: CredentialRow, i: number) => JSON.stringify([i, row]))
+    if (this.filtered().length > this.limit) {
+      Button('加载更多').onClick(() => { this.limit += 30; })
+    }
+  }
+
+  @Builder
+  private navigation() {
+    GlassCard() {
+      Row() {
+        ForEach(this.titles, (title: string, i: number) => {
+          Column({space: 4}) {
+            Image(this.icons[i]).width(22).height(22).fillColor(this.tab === i ? BLUE : MUTED)
+            Text(title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tab === i ? BLUE : MUTED)
+          }.layoutWeight(1).height(54).justifyContent(FlexAlign.Center).borderRadius(18)
+            .backgroundColor(this.tab === i ? '#16246BFD' : Color.Transparent)
+            .onClick(() => { if (!this.busy) this.navigate(i); })
+        })
+      }.width('100%').padding(5)
+    }
   }
 
   build() {
     Column() {
-      Row({ space: 10 }) {
-        Button('返回').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.getUIContext().getRouter().back())
-        Text('CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
+      Row({space: 10}) {
+        Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
+          .accessibilityText('返回').onClick(() => this.getUIContext().getRouter().back())
+        Text(this.online ? this.titles[this.tab] : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
         Blank()
+        if (this.busy) {
+          LoadingProgress().width(24).height(24)
+        } else if (this.online && !this.preview && this.tab < 2) {
+          Image($r('app.media.cpa_refresh')).width(38).height(38).padding(8).fillColor(BLUE)
+            .accessibilityText('刷新凭据').onClick(() => this.reload())
+        }
         if (this.online || this.busy) {
-          Button(this.online ? '断开' : '取消').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.disconnect())
+          Button(this.preview ? '退出示例' : this.online ? '断开' : '取消').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL)
+            .onClick(() => this.disconnect())
         }
-      }.width('100%').padding(8)
-      if (this.busy) {
-        Row({ space: 8 }) {
-          LoadingProgress().width(20).height(20)
-          Text('正在请求…').fontSize(13)
-        }
-      }
+      }.width('100%').padding({left: 10, right: 16, top: 6, bottom: 6})
       if (this.warning) {
-        Text(this.warning).fontSize(14).fontColor($r('sys.color.font_primary')).padding(12).backgroundColor('#28FF9400')
+        Text(this.warning).fontSize(14).padding(12).backgroundColor('#28FF9400').onClick(() => { this.warning = ''; })
       }
-      Scroll() {
-        Column({ space: 14 }) {
+      Scroll(this.scroll) {
+        Column({space: 14}) {
           if (!this.online) {
-            Column({ space: 16 }) {
-              Text('连接 CLIProxyAPI').fontSize(21).fontWeight(FontWeight.Bold)
-              Text('管理接口 v8 · 请仅连接可信服务器').fontSize(14).fontColor($r('sys.color.font_secondary'))
-              TextInput({ placeholder: 'https://example.com', text: this.address })
-                .onChange((v: string) => { this.address = v; })
-              TextInput({ placeholder: '管理密钥（不是客户端 API Key）', text: this.secret })
-                .type(InputType.Password).enableAutoFill(false).onChange((v: string) => { this.secret = v; })
-              Button('连接并读取凭据').width('100%').onClick(() => this.reload())
-              Text('仅本次连接使用密钥，退出页面后清除。若管理接口仅本机开放，先建立 SSH 隧道，再填写 http://127.0.0.1:8317。')
-                .fontSize(14).lineHeight(22).fontColor($r('sys.color.font_secondary'))
-            }.alignItems(HorizontalAlign.Start).width('100%').padding(20).borderRadius(20)
-            .backgroundColor($r('sys.color.comp_background_primary')).enabled(!this.busy)
+            this.login()
+          } else if (this.tab === 0) {
+            this.overview()
+          } else if (this.tab === 1) {
+            this.credentials()
+          } else if (this.preview) {
+            Text('此分区需要连接实际实例。示例模式只提供总览与凭据预览。').fontColor(MUTED).padding(24)
+            Button('连接自己的实例').onClick(() => this.disconnect())
+          } else if (this.tab === 2) {
+            CpaProviders({client: this.client!})
+          } else if (this.tab === 3) {
+            CpaLogs({client: this.client!})
           } else {
-            Row() {
-              Text(this.address).layoutWeight(1).fontSize(15).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-              Button('刷新').enabled(!this.busy).onClick(() => this.reload())
-            }.width('100%')
-            Row({ space: 8 }) {
-              this.metric('全部凭据', this.rows.length, 0)
-              this.metric('异常', this.rows.filter((r: CredentialRow) => r.issue).length, 1)
-              this.metric('已停用', this.rows.filter((r: CredentialRow) => r.disabled).length, 2)
-            }.width('100%')
-            Button('浏览器打开完整面板（单独登录）').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.openPanel())
-            Search({ placeholder: '搜索凭据名称或提供商', value: this.query })
-              .onChange((v: string) => { this.query = v; this.limit = 30; })
-            if (!this.filtered().length && !this.warning) {
-              Text(this.rows.length ? '没有匹配项' : '当前没有凭据').padding(24)
-            }
-            ForEach(this.filtered().slice(0, this.limit), (row: CredentialRow) => {
-              this.credential(row)
-            }, (row: CredentialRow, i: number) => JSON.stringify([i, row]))
-            if (this.filtered().length > this.limit) {
-              Button('加载更多').onClick(() => { this.limit += 30; })
-            }
+            CpaConfig({client: this.client!})
           }
-        }.width('100%').constraintSize({ maxWidth: 620 }).padding(16)
+        }.width('100%').constraintSize({maxWidth: 680}).padding(16)
       }.align(Alignment.Top).width('100%').layoutWeight(1)
+      if (this.online) {
+        Column() { this.navigation() }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, bottom: 8})
+      }
     }.width('100%').height('100%').backgroundColor($r('sys.color.background_primary'))
-    .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
+      .padding({top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom()})
   }
 }

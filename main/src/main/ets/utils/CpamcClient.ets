@@ -7,13 +7,28 @@ export interface CredentialRow {
   status: string;
   disabled: boolean;
   issue: boolean;
+  success: number;
+  failed: number;
+  recent: number[];
+  priority?: number;
+}
+
+interface RequestBucket { success: number; failed: number }
+
+function count(value?: number | string): number {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
 interface CredentialWire {
   name?: string;
   provider?: string;
   type?: string;
-  auth_index?: string;
+  auth_index?: string | number;
+  priority?: number;
+  success?: number | string;
+  failed?: number | string;
+  recent_requests?: RequestBucket[];
   status?: string;
   unavailable?: boolean;
   disabled?: boolean;
@@ -55,8 +70,9 @@ export class CpamcClient {
     this.session.close();
   }
 
-  private async call(path: string, body?: string): Promise<ApiReply> {
-    const req = new rcp.Request(this.base + '/v8/management/credentials' + path, body ? 'PATCH' : 'GET', {
+  async request(path: string, method: 'GET' | 'PUT' | 'PATCH' | 'POST' = 'GET', body?: string): Promise<Object> {
+    if (!this.key || !path.startsWith('/') || path.includes('..')) throw new Error('连接已关闭或路径无效。');
+    const req = new rcp.Request(this.base + '/v8/management' + path, method, {
       'Authorization': 'Bearer ' + this.key, 'Content-Type': 'application/json', 'Cache-Control': 'no-store'
     }, body);
     let response: rcp.Response;
@@ -69,9 +85,22 @@ export class CpamcClient {
     if (code === 401 || code === 403) throw new Error('管理密钥不正确或服务器禁止此来源访问。');
     if (code === 404) throw new Error('未找到 v8 管理接口，请检查地址及反向代理访问策略。');
     if (code < 200 || code >= 300) throw new Error(`请求失败（HTTP ${code}），请确认最终地址。`);
-    const result = response.toJSON() as ApiReply | null;
+    if (code === 204 || path === '/credentials/refresh') return {};
+    const result = response.toJSON();
     if (!result) throw new Error('返回的不是 v8 管理数据。');
     return result;
+  }
+
+  private async call(path: string, body?: string): Promise<ApiReply> {
+    return await this.request('/credentials' + path, body ? 'PATCH' : 'GET', body) as ApiReply;
+  }
+
+  async renew(row: CredentialRow): Promise<void> {
+    await this.request('/credentials/refresh', 'POST', JSON.stringify({name: row.name, auth_index: row.index || undefined}));
+  }
+
+  async setPriority(row: CredentialRow, priority: number): Promise<void> {
+    await this.request('/credentials/fields', 'PATCH', JSON.stringify({name: row.name, priority: priority}));
   }
 
   async list(): Promise<CredentialRow[]> {
@@ -83,7 +112,11 @@ export class CpamcClient {
       const status = label(file.status);
       const disabled = file.disabled === true || status === 'disabled';
       return { name: label(file.name), provider: label(file.provider) || label(file.type) || '其他',
-        index: label(file.auth_index), status: status || '未知', disabled: disabled,
+        index: typeof file.auth_index === 'number' ? String(file.auth_index) : label(file.auth_index),
+        status: status || '未知', disabled: disabled, success: count(file.success), failed: count(file.failed),
+        priority: typeof file.priority === 'number' ? file.priority : undefined,
+        recent: Array.isArray(file.recent_requests) ? file.recent_requests.slice(-20).map((b: RequestBucket) =>
+          !b ? 0 : count(b.failed) ? (count(b.success) ? 2 : -1) : count(b.success) ? 1 : 0) : [],
         issue: !disabled && (file.unavailable === true || status === 'error' || status === 'unavailable') };
     });
   }

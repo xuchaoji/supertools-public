@@ -35,6 +35,8 @@
 
 以 [HomePage](../main/src/main/ets/pages/HomePage.ets) 的 `aboutToAppear`、`handleHiddenEntryCombo`、`visibleTools` 和 [SpKeys](../main/src/main/ets/constant/SpKeys.ets) 为准。
 
+CPAMC 的 [客户端](../main/src/main/ets/utils/CpamcClient.ets) 共用实例级会话，退出即关闭。仅选择收藏时写入 `cpamc.endpoints.v1`（最多八个地址，不含密钥，请勿在路径嵌入秘密）；移除收藏不会修改服务器。总览和凭据支持本地示例，示例不调用 API。联网后按需读取[渠道](../main/src/main/ets/components/CpaProviders.ets)、[日志](../main/src/main/ets/components/CpaLogs.ets)和[设置](../main/src/main/ets/components/CpaConfig.ets)。验证需区分配置和运行状态，测试实例中检查冲突拦截、写后回读、断开及重新隐藏。
+
 - CPAMC 只从首页进入 [CpamcPage](../main/src/main/ets/pages/CpamcPage.ets)（系统 Router，`pages/CpamcPage`，无参数），不加入搜索、桌面快捷项或独立任务。所有 target 单独读取 `enable_cpamc_visible`，缺省关闭；升级不继承其他入口的解锁状态，也不重置已有版本 3 的偏好。若旧版已显示开发者入口，先在设置中关闭，再使用下述组合重新解锁。关闭分组时同步隐藏 CPAMC；显隐不替代服务鉴权。
 
 - `DEV_ENTRY_VISIBILITY_VERSION < 3` 时一次性重置旧显隐标志并记录版本 3。H5、广告测试、Router 示例、模拟游戏分别按各自标志过滤。App Linking 解析和 DSH 面板跟随 `isDevEntriesVisible()`，默认隐藏。Markdown 和本地 Web 不走开发入口过滤。
