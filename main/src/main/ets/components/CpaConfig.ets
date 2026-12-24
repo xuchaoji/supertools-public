@@ -49,9 +49,18 @@ function settingPatch(spec: SettingSpec, encoded: string): Record<string, Object
   const path = spec.path.split('/');
   const leaf: Record<string, Object> = {};
   leaf[path[path.length - 1]] = JSON.parse(encoded) as Object;
-  if (spec.group === LOGS) return { observability: { logs: leaf } };
-  if (path.length === 2) return { routing: { retry: leaf } };
-  return { routing: leaf };
+  const result: Record<string, Object> = {};
+  const nested: Record<string, Object> = {};
+  if (spec.group === LOGS) {
+    nested['logs'] = leaf;
+    result['observability'] = nested;
+  } else if (path.length === 2) {
+    nested['retry'] = leaf;
+    result['routing'] = nested;
+  } else {
+    result['routing'] = leaf;
+  }
+  return result;
 }
 
 function strategy(raw: string): string {
