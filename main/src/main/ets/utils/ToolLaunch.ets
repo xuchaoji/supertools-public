@@ -1,3 +1,4 @@
+import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { HMRouterMgr } from '@hadss/hmrouter';
 import { PreferencesUtil } from '@pura/harmony-utils';
@@ -10,6 +11,7 @@ interface LaunchTarget {
 }
 
 const targets: LaunchTarget[] = [
+  { name: 'CPAMC', ability: 'CpamcAbility', route: PageNames.CPAMC_PAGE },
   { name: 'DSH 面板', ability: 'DSHPanelAbility', route: 'dsh/pages/Index' },
   { name: 'HDC 调试', ability: 'HdcAbility', route: PageNames.HDC_DEBUG_PAGE },
   { name: 'Markdown', ability: 'MarkdownAbility', route: PageNames.MARKDOWN_NOTES_PAGE },
@@ -47,6 +49,8 @@ export class ToolLaunch {
     if (independent ?? ToolLaunch.isIndependent(name)) {
       const context = ui.getHostContext() as common.UIAbilityContext;
       await context.startAbility({ bundleName: context.abilityInfo.bundleName, abilityName: target.ability });
+    } else if (target.ability === 'CpamcAbility') {
+      await ui.getRouter().pushUrl({ url: target.route }, router.RouterMode.Single);
     } else if (target.ability === 'DSHPanelAbility') {
       await ui.getRouter().pushUrl({ url: target.route });
     } else {

@@ -47,6 +47,15 @@
         "backgroundModes": ["dataTransfer"]
       },
       {
+        "name": "CpamcAbility",
+        "label": "$string:task_cpamc",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "startWindowIcon": "$media:chaoji_bust_style",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "singleton",
+        "exported": false
+      },
+      {
         "name": "HdcAbility",
         "label": "$string:task_terminal",
         "srcEntry": "./ets/mainability/ToolAbility.ets",

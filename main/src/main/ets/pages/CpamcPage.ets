@@ -1,6 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { AppUtil, PreferencesUtil } from '@pura/harmony-utils';
+import { mediaquery } from '@kit.ArkUI';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
+import { WallpaperHost } from '../components/WallpaperHost';
+import { GlassButton } from '../components/GlassButton';
 import { GlassCard } from '../components/GlassCard';
+import { CpaAction, CpaSearch } from '../components/CpaControls';
 import { CpaConfig } from '../components/CpaConfig';
 import { CpaRouteBoard } from '../components/CpaRouteBoard';
 import { CpaLogs } from '../components/CpaLogs';
@@ -60,7 +65,15 @@ struct CpamcPage {
   private icons: Resource[] = [$r('app.media.cpa_home'), $r('app.media.cpa_keys'), $r('app.media.cpa_quota'), $r('app.media.cpa_cloud'),
     $r('app.media.cpa_route'), $r('app.media.cpa_logs'), $r('app.media.cpa_config')];
 
+  @State private isDark: boolean = false;
+  private themeMq: mediaquery.MediaQueryListener | null = null;
+
   aboutToAppear(): void {
+    try {
+      this.themeMq = this.getUIContext().getMediaQuery().matchMediaSync('(dark-mode: true)');
+      this.isDark = this.themeMq.matches;
+      this.themeMq.on('change', (event: mediaquery.MediaQueryResult) => { this.isDark = event.matches; });
+    } catch { this.isDark = false; }
     try {
       const list = JSON.parse(PreferencesUtil.getStringSync(FAVORITES, '[]')) as string[];
       if (Array.isArray(list)) this.saved = list.filter((s: string) => typeof s === 'string' && !!s && cpamcBase(s) === s).slice(0, 8);
@@ -150,7 +163,18 @@ struct CpamcPage {
   }
 
   aboutToDisappear(): void {
+    this.themeMq?.off('change');
+    this.themeMq = null;
     this.disconnect();
+  }
+
+  private goBack(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (ctx.abilityInfo.name === 'CpamcAbility') {
+      ctx.terminateSelf().catch(() => { this.getUIContext().getRouter().back(); });
+    } else {
+      this.getUIContext().getRouter().back();
+    }
   }
 
   private disconnect(): void {
@@ -320,6 +344,14 @@ struct CpamcPage {
     return JSON.stringify([row.name, row.index]);
   }
 
+  @Styles
+  private inputSurface() {
+    .backgroundColor(ImmersiveStyles.inputBg())
+    .backdropBlur(ImmersiveStyles.inputBlur())
+    .borderRadius(ImmersiveStyles.inputRadius())
+    .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.inputRim(this.isDark) })
+  }
+
   @Builder
   private badge(text: string, color: string) {
     Text(text).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).padding({left: 10, right: 10, top: 5, bottom: 5})
@@ -350,14 +382,16 @@ struct CpamcPage {
         Row() {
           Text('连接实例').fontSize(19).fontWeight(FontWeight.Bold)
           Blank()
-          Button('本机隧道').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
-            .onClick(() => this.selectBase('http://127.0.0.1:8317'))
+          CpaAction({ label: '本机隧道', inset: 12, tall: 34,
+            onAction: () => { this.selectBase('http://127.0.0.1:8317'); } })
         }.width('100%')
         Text('服务地址').fontSize(13).fontColor(MUTED)
-        TextInput({placeholder: 'https://example.com', text: this.address}).borderRadius(14).height(48)
+        TextInput({placeholder: 'https://example.com', text: this.address}).height(48)
+          .inputSurface().fontColor($r('sys.color.font_primary')).placeholderColor(MUTED)
           .onChange((s: string) => { this.selectBase(s); })
         Text('管理密钥').fontSize(13).fontColor(MUTED)
-        TextInput({placeholder: this.hasKey ? '已安全保存 · 输入新密钥可替换' : 'Management Key，非客户端 API Key', text: this.secret}).borderRadius(14).height(48)
+        TextInput({placeholder: this.hasKey ? '已安全保存 · 输入新密钥可替换' : 'Management Key，非客户端 API Key', text: this.secret}).height(48)
+          .inputSurface().fontColor($r('sys.color.font_primary')).placeholderColor(MUTED)
           .type(InputType.Password).enableAutoFill(false).onChange((s: string) => { this.secret = s; })
           .onSubmit(() => this.reload())
         Row() {
@@ -365,7 +399,9 @@ struct CpamcPage {
           Toggle({type: ToggleType.Switch, isOn: this.remember}).onChange((v: boolean) => { this.remember = v; })
         }.width('100%')
         Text('登录成功后保存至系统安全存储。关闭仅本次不保存；移除实例会一并删除密钥。').fontSize(12).fontColor(MUTED)
-        Button(this.hasKey && !this.secret ? '使用已保存密钥连接' : '连接管理中心').width('100%').height(48).backgroundColor(BLUE).onClick(() => this.reload())
+        CpaAction({ label: this.hasKey && !this.secret ? '使用已保存密钥连接' : '连接管理中心',
+          wide: true, tall: 48, primary: true,
+          onAction: () => { this.reload(); } }).width('100%')
         Text('仅连接可信 HTTPS 实例。本机模式需提前建立 SSH 隧道。').fontSize(12).fontColor(MUTED).lineHeight(18)
       }.width('100%').padding(18).alignItems(HorizontalAlign.Start).enabled(!this.busy)
     }
@@ -378,15 +414,15 @@ struct CpamcPage {
               Text(s).fontSize(14).layoutWeight(1).padding({top: 10,bottom: 10}).onClick(() => {
                 this.selectBase(s); this.scroll.scrollEdge(Edge.Top);
               })
-              Button('移除').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL)
-                .onClick(() => this.getUIContext().showAlertDialog({title: '移除地址和已保存密钥？', message: s,
-                  primaryButton: {value: '取消', action: () => {}}, secondaryButton: {value: '移除', action: () => { this.forget(s); }} }))
+              GlassButton({ label: '移除', fontSize: 13, padX: 12, btnHeight: 34, textColor: RED,
+                onAction: () => { this.getUIContext().showAlertDialog({title: '移除地址和已保存密钥？', message: s,
+                  primaryButton: {value: '取消', action: () => {}}, secondaryButton: {value: '移除', action: () => { this.forget(s); }} }); } })
             }
           })
         }.padding(16).width('100%').alignItems(HorizontalAlign.Start).enabled(!this.busy)
       }
     }
-    Button('无需密钥 · 预览示例数据').buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.busy).onClick(() => this.demo())
+    CpaAction({ label: '无需密钥 · 预览示例数据', inset: 16, active: !this.busy, onAction: () => { this.demo(); } })
   }
 
   @Builder
@@ -465,7 +501,7 @@ struct CpamcPage {
       }.padding(18).width('100%').alignItems(HorizontalAlign.Start)
     }
     if (!this.preview) {
-      Button('在浏览器打开官方面板 · 单独登录').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).onClick(() => this.openPanel())
+      CpaAction({ label: '在浏览器打开官方面板 · 单独登录', inset: 16, onAction: () => { this.openPanel(); } })
     }
   }
 
@@ -502,12 +538,12 @@ struct CpamcPage {
           }
           Text(row.name).fontSize(14).wordBreak(WordBreak.BREAK_ALL)
           if (!this.preview) {
-            Row() {
-              Button('模型').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).layoutWeight(1).onClick(() => this.showModels(row))
-              Button('刷新授权').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14).layoutWeight(1.4)
-                .onClick(() => this.confirmChange(row, 'renew'))
-              Button(row.disabled ? '启用' : '停用').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-                .fontColor(row.disabled ? GREEN : RED).onClick(() => this.confirmChange(row))
+            Row({space: 6}) {
+              CpaAction({ label: '模型', wide: true, onAction: () => { this.showModels(row); } }).layoutWeight(1)
+              CpaAction({ label: '刷新授权', wide: true,
+                onAction: () => { this.confirmChange(row, 'renew'); } }).layoutWeight(1.4)
+              GlassButton({ label: row.disabled ? '启用' : '停用', fillWidth: true, textColor: row.disabled ? GREEN : RED,
+                onAction: () => { this.confirmChange(row); } }).layoutWeight(1)
             }.width('100%').enabled(!this.busy)
             if (this.expanded === this.rowKey(row)) {
               Text(this.modelText).fontSize(14).lineHeight(23).copyOption(CopyOptions.InApp)
@@ -516,8 +552,9 @@ struct CpamcPage {
               Row({space: 8}) {
                 Text('优先级').fontSize(14).fontColor(MUTED)
                 TextInput({text: this.priority, placeholder: '未指定'}).layoutWeight(1).maxLength(6)
+                  .inputSurface().fontColor($r('sys.color.font_primary')).placeholderColor(MUTED)
                   .onChange((v: string) => { this.priority = v; })
-                Button('应用').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.confirmChange(row, 'priority'))
+                CpaAction({ label: '应用', inset: 12, onAction: () => { this.confirmChange(row, 'priority'); } })
               }.enabled(!this.busy)
             }
           }
@@ -533,22 +570,21 @@ struct CpamcPage {
 
   @Builder
   private credentials() {
-    Search({placeholder: '查找凭据或提供商', value: this.query}).onChange((v: string) => { this.query = v; this.limit = 30; })
+    CpaSearch({ hint: '查找凭据或提供商', value: this.query, onEdit: (v: string) => { this.query = v; this.limit = 30; } })
     Row({space: 6}) {
       ForEach(['全部', '异常', '停用', '活跃'], (label: string, i: number) => {
-        Text(label).fontSize(14).textAlign(TextAlign.Center).layoutWeight(1).height(36).borderRadius(18)
-          .fontColor(this.filter === i ? Color.White : MUTED).backgroundColor(this.filter === i ? BLUE : '#118797AB')
-          .onClick(() => { this.filter = i; this.limit = 30; })
+        CpaAction({ label: label, selected: this.filter === i, wide: true, tall: 36,
+          onAction: () => { this.filter = i; this.limit = 30; } }).layoutWeight(1)
       })
     }.width('100%')
     Row() {
       Text(`${this.filtered().length} 项`).fontSize(14).fontColor(MUTED)
       if (this.provider) {
-        Button(this.provider + ' ×').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => { this.provider = ''; })
+        CpaAction({ label: this.provider + ' ×', inset: 8, fontSize: 13, tall: 34, onAction: () => { this.provider = ''; } })
       }
       Blank()
-      Button(this.sortFailures ? '失败数 ↓' : '默认排序').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL)
-        .onClick(() => { this.sortFailures = !this.sortFailures; })
+      CpaAction({ label: this.sortFailures ? '失败数 ↓' : '默认排序', inset: 10, fontSize: 13, tall: 34,
+        onAction: () => { this.sortFailures = !this.sortFailures; } })
     }.width('100%')
     if (!this.filtered().length) {
       Text('没有匹配的凭据').fontColor(MUTED).padding(24)
@@ -557,7 +593,7 @@ struct CpamcPage {
       this.credential(row)
     }, (row: CredentialRow, i: number) => JSON.stringify([i, row]))
     if (this.filtered().length > this.limit) {
-      Button('加载更多').onClick(() => { this.limit += 30; })
+      CpaAction({ label: '加载更多', inset: 16, onAction: () => { this.limit += 30; } })
     }
   }
 
@@ -567,10 +603,10 @@ struct CpamcPage {
       Row() {
         ForEach(this.titles, (title: string, i: number) => {
           Column({space: 4}) {
-            Image(this.icons[i]).width(22).height(22).fillColor(this.tab === i ? BLUE : MUTED)
-            Text(title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tab === i ? BLUE : MUTED)
+            Image(this.icons[i]).width(22).height(22).fillColor(this.tab === i ? $r('sys.color.font_emphasize') : MUTED)
+            Text(title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tab === i ? $r('sys.color.font_emphasize') : MUTED)
           }.layoutWeight(1).height(54).justifyContent(FlexAlign.Center).borderRadius(18)
-            .backgroundColor(this.tab === i ? '#16246BFD' : Color.Transparent)
+            .backgroundColor(this.tab === i ? ImmersiveStyles.tabSelectedBg(this.isDark) : Color.Transparent)
             .onClick(() => { if (!this.busy) this.navigate(i); })
         })
       }.width('100%').padding(5)
@@ -578,25 +614,37 @@ struct CpamcPage {
   }
 
   build() {
+    WallpaperHost({ fullScreen: true }) {
+      this.pageContent()
+    }
+  }
+
+  @Builder
+  private pageContent() {
     Column() {
-      Row({space: 10}) {
-        Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
-          .accessibilityText('返回').onClick(() => this.getUIContext().getRouter().back())
-        Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
-        Blank()
-        if (this.busy) {
-          LoadingProgress().width(24).height(24)
-        } else if (this.online && !this.preview && this.tab < 2) {
-          Image($r('app.media.cpa_refresh')).width(38).height(38).padding(8).fillColor(BLUE)
-            .accessibilityText('刷新凭据').onClick(() => this.reload())
-        }
-        if (this.online || this.busy) {
-          Button(this.preview ? '退出示例' : this.online ? '断开' : '取消').fontSize(14).buttonStyle(ButtonStyleMode.NORMAL)
-            .onClick(() => this.disconnect())
-        }
-      }.width('100%').padding({left: 10, right: 16, top: 6, bottom: 6})
+      GlassCard() {
+        Row({space: 10}) {
+          Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
+            .accessibilityText('返回').onClick(() => { this.goBack(); })
+          Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
+          Blank()
+          if (this.busy) {
+            LoadingProgress().width(24).height(24)
+          } else if (this.online && !this.preview && this.tab < 2) {
+            Image($r('app.media.cpa_refresh')).width(38).height(38).padding(8).fillColor(BLUE)
+              .accessibilityText('刷新凭据').onClick(() => this.reload())
+          }
+          if (this.online || this.busy) {
+            CpaAction({ label: this.preview ? '退出示例' : this.online ? '断开' : '取消', inset: 12, tall: 36,
+              onAction: () => { this.disconnect(); } })
+          }
+        }.width('100%').padding({left: 10, right: 16, top: 6, bottom: 6})
+      }
       if (this.warning) {
-        Text(this.warning).fontSize(14).padding(12).backgroundColor('#28FF9400').onClick(() => { this.warning = ''; })
+        GlassCard() {
+          Text(this.warning).width('100%').fontSize(14).padding(12).backgroundColor('#28FF9400')
+            .onClick(() => { this.warning = ''; })
+        }
       }
       Scroll(this.scroll) {
         Column({space: 14}) {
@@ -608,7 +656,7 @@ struct CpamcPage {
             this.credentials()
           } else if (this.preview) {
             Text('此分区需要连接实际实例。示例模式只提供总览与凭据预览。').fontColor(MUTED).padding(24)
-            Button('连接自己的实例').onClick(() => this.disconnect())
+            CpaAction({ label: '连接自己的实例', inset: 16, onAction: () => { this.disconnect(); } })
           } else if (this.tab === 2) {
             CpaQuotas({client: this.client!, rows: this.rows})
           } else if (this.tab === 3) {
@@ -616,16 +664,14 @@ struct CpamcPage {
           } else if (this.tab === 4) {
             Row({space: 4}) {
               ForEach(['全局策略', '成员与权重'], (label: string, i: number) => {
-                Text(label).fontSize(15).fontWeight(FontWeight.Medium).height(40).layoutWeight(1)
-                  .textAlign(TextAlign.Center).borderRadius(18).fontColor(this.routePart === i ? Color.White : MUTED)
-                  .backgroundColor(this.routePart === i ? BLUE : Color.Transparent)
-                  .onClick(() => {
+                CpaAction({ label: label, selected: this.routePart === i, wide: true, tall: 40, fontSize: 15,
+                  onAction: () => {
                     this.routePart = i;
                     if (i === 1) this.boardOpened = true;
                     this.scroll.scrollEdge(Edge.Top);
-                  })
+                  } }).layoutWeight(1)
               })
-            }.width('100%').padding(4).backgroundColor('#138797AB').borderRadius(22)
+            }.width('100%')
             Column() {
               CpaConfig({client: this.client!, routeMode: true})
             }.width('100%').visibility(this.routePart === 0 ? Visibility.Visible : Visibility.None)
@@ -644,7 +690,7 @@ struct CpamcPage {
       if (this.online) {
         Column() { this.navigation() }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, bottom: 8})
       }
-    }.width('100%').height('100%').backgroundColor($r('sys.color.background_primary'))
+    }.width('100%').height('100%').backgroundColor(Color.Transparent)
       .padding({top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom()})
   }
 }

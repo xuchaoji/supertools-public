@@ -1,3 +1,5 @@
+import { CpaAction, CpaSearch } from './CpaControls';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { CpamcClient, CredentialRow } from '../utils/CpamcClient';
 import { QuotaLine } from '../utils/CpaQuota';
 import { GlassCard } from './GlassCard';
@@ -61,11 +63,11 @@ export struct CpaQuotas {
       Column({space: 10}) {
         Row({space: 8}) {
           Column({space: 3}) {
-            Text(row.provider).fontSize(13).fontColor('#246BFD')
+            Text(row.provider).fontSize(13).fontColor($r('sys.color.font_emphasize'))
             Text(row.name).fontSize(15).fontWeight(FontWeight.Medium).wordBreak(WordBreak.BREAK_ALL)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button(this.current === this.quotaId(row) ? '查询中' : result.lines.length ? '刷新' : '查询').fontSize(14)
-            .buttonStyle(ButtonStyleMode.NORMAL).enabled(!this.current).onClick(() => this.run([row]))
+          CpaAction({ label: this.current === this.quotaId(row) ? '查询中' : result.lines.length ? '刷新' : '查询',
+            active: !this.current, onAction: () => this.run([row]) })
         }.width('100%')
         ForEach(result.lines, (line: QuotaLine) => {
           Column({space: 5}) {
@@ -75,7 +77,7 @@ export struct CpaQuotas {
                 .fontColor(line.remaining <= 10 ? '#D95047' : '#079D84')
             }.width('100%')
             Progress({value: line.remaining, total: 100, type: ProgressType.Linear}).width('100%')
-              .color(line.remaining <= 10 ? '#D95047' : '#079D84').style({strokeWidth: 7})
+              .backgroundColor(ImmersiveStyles.inputBg()).color(line.remaining <= 10 ? '#D95047' : '#079D84').style({strokeWidth: 7})
             if (line.reset) { Text(`重置 ${line.reset}`).fontSize(12).fontColor($r('sys.color.font_secondary')) }
           }.alignItems(HorizontalAlign.Start)
         }, (v: QuotaLine, i: number) => `${i}:${JSON.stringify(v)}`)
@@ -86,29 +88,36 @@ export struct CpaQuotas {
 
   build() {
     Column({space: 12}) {
-      Row() {
-        Text(`可查 ${this.eligible().length} / ${this.rows.length}`).fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1)
-        if (this.current) {
-          Button(`停止 ${this.progress}`).fontSize(13).onClick(() => { this.generation++; this.current = ''; })
-        } else {
-          Button('刷新本页').fontSize(14).enabled(this.visible().length > 0).onClick(() => this.run(this.visible()))
-        }
-      }.width('100%')
-      Text('仅列出已启用且有索引的 Codex、Claude、Kimi 或额度插件凭据。按上游返回显示剩余比例，重置时间为本地时间。')
-        .fontSize(13).lineHeight(20).fontColor($r('sys.color.font_secondary'))
-      Search({placeholder: '搜索提供商、凭据名称', value: this.search}).enabled(!this.current)
-        .onChange((s: string) => { this.search = s; this.page = 0; })
+      GlassCard() {
+        Column({ space: 12 }) {
+          Row() {
+            Text(`可查 ${this.eligible().length} / ${this.rows.length}`).fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1)
+            if (this.current) {
+              CpaAction({ label: `停止 ${this.progress}`, fontSize: 13,
+                onAction: () => { this.generation++; this.current = ''; } })
+            } else {
+              CpaAction({ label: '刷新本页', primary: true, active: this.visible().length > 0,
+                onAction: () => this.run(this.visible()) })
+            }
+          }.width('100%')
+          Text('仅列出已启用且有索引的 Codex、Claude、Kimi 或额度插件凭据。按上游返回显示剩余比例，重置时间为本地时间。')
+            .fontSize(13).lineHeight(20).fontColor($r('sys.color.font_secondary'))
+          CpaSearch({ hint: '搜索提供商、凭据名称', value: this.search, active: !this.current,
+            onEdit: (s: string) => { this.search = s; this.page = 0; } })
+        }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
+      }
       if (!this.visible().length) { Text('没有匹配的可查询凭据').padding(18).fontSize(14) }
       ForEach(this.visible(), (r: CredentialRow) => {
         this.card(r, this.snapshot(r))
       }, (r: CredentialRow) => JSON.stringify([this.quotaId(r), this.snapshot(r)]))
       if (this.filtered().length > 10) {
         Row() {
-          Button('上一页').enabled(this.page > 0).onClick(() => { this.page--; })
+          CpaAction({ label: '上一页', active: !this.current && this.page > 0, onAction: () => { this.page--; } })
           Blank()
           Text(`${this.page + 1} / ${Math.ceil(this.filtered().length / 10)}`)
           Blank()
-          Button('下一页').enabled((this.page + 1) * 10 < this.filtered().length).onClick(() => { this.page++; })
+          CpaAction({ label: '下一页', active: !this.current && (this.page + 1) * 10 < this.filtered().length,
+            onAction: () => { this.page++; } })
         }.width('100%').enabled(!this.current)
       }
     }.width('100%')

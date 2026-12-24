@@ -1,3 +1,6 @@
+import { CpaAction, CpaSearch } from './CpaControls';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
+import { GlassCard } from './GlassCard';
 import { CpamcClient } from '../utils/CpamcClient';
 
 interface LogReply {
@@ -122,7 +125,7 @@ export struct CpaLogs {
         .fontColor(this.selected === id ? Color.White : $r('sys.color.font_primary'))
       Text(label).fontSize(12).fontColor(this.selected === id ? Color.White : $r('sys.color.font_secondary'))
     }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(12)
-    .backgroundColor(this.selected === id ? '#246BFD' : '#12246BFD')
+    .backgroundColor(this.selected === id ? $r('sys.color.comp_background_emphasize') : ImmersiveStyles.inputBg())
     .onClick(() => { this.selected = id; this.visibleCount = 20; })
   }
 
@@ -131,7 +134,7 @@ export struct CpaLogs {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
         Text(item.status ? `${item.status}` : item.level).fontSize(14).fontWeight(FontWeight.Bold)
-          .fontColor(isAlert(item) ? $r('sys.color.font_primary') : '#246BFD')
+          .fontColor(isAlert(item) ? $r('sys.color.font_primary') : $r('sys.color.font_emphasize'))
           .padding({ top: 4, bottom: 4, left: 8, right: 8 }).borderRadius(8)
           .backgroundColor(isAlert(item) ? '#34FF9500' : '#15246BFD')
         Text(item.status ? `${item.method} · ${item.route}` : item.route)
@@ -146,53 +149,52 @@ export struct CpaLogs {
   }
 
   build() {
-    Column({ space: 14 }) {
-      Row() {
-        Text('日志诊断').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
-        Blank()
-        if (this.pending) {
-          LoadingProgress().width(24).height(24).color('#246BFD')
-        } else {
-          Button(this.failure ? '重试' : '刷新').fontSize(14).backgroundColor('#246BFD').fontColor(Color.White)
-            .onClick(() => this.refresh())
+    GlassCard() {
+      Column({ space: 14 }) {
+        Row() {
+          Text('日志诊断').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+          Blank()
+          if (this.pending) {
+            LoadingProgress().width(24).height(24).color($r('sys.color.font_emphasize'))
+          } else {
+            CpaAction({ label: this.failure ? '重试' : '刷新', onAction: () => this.refresh() })
+          }
+        }.width('100%')
+        if (this.failure) {
+          Text('无法读取日志，请检查管理权限、连接及服务端是否已开启文件日志。')
+            .fontSize(14).lineHeight(21).fontColor($r('sys.color.font_primary'))
+        } else if (this.items.length > 0) {
+          Text(`最近 ${this.received} 行中识别 ${this.items.length} 条，按服务器时间倒序。统计仅含本次样本。`)
+            .fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Row({ space: 8 }) {
+            this.counter('全部', 0)
+            this.counter('请求', 5)
+            this.counter('告警', 4)
+          }.width('100%')
+          Row({ space: 8 }) {
+            this.counter('2xx', 1)
+            this.counter('4xx', 2)
+            this.counter('5xx', 3)
+          }.width('100%')
+          CpaSearch({ hint: '状态码、级别、时间或接口分类', value: this.keyword,
+            onEdit: (value: string) => { this.keyword = value; this.visibleCount = 20; } })
+          Text(`匹配 ${this.filtered().length} 条`).fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Column() {
+            ForEach(this.filtered().slice(0, this.visibleCount), (item: LogSummary) => {
+              Divider()
+              this.entry(item)
+            }, (item: LogSummary, index: number) => `${index}:${JSON.stringify(item)}`)
+          }.width('100%')
+          if (this.filtered().length > this.visibleCount) {
+            CpaAction({ label: '显示更多', wide: true, onAction: () => { this.visibleCount += 20; } })
+          }
+        } else if (!this.pending) {
+          Text(this.received ? '未识别出标准日志格式，已隐藏原文。' : '暂无日志，请确认服务端已启用文件日志。')
+            .fontSize(14).fontColor($r('sys.color.font_secondary'))
         }
-      }.width('100%')
-      if (this.failure) {
-        Text('无法读取日志，请检查管理权限、连接及服务端是否已开启文件日志。')
-          .fontSize(14).lineHeight(21).fontColor($r('sys.color.font_primary'))
-      } else if (this.items.length > 0) {
-        Text(`最近 ${this.received} 行中识别 ${this.items.length} 条，按服务器时间倒序。统计仅含本次样本。`)
-          .fontSize(13).fontColor($r('sys.color.font_secondary'))
-        Row({ space: 8 }) {
-          this.counter('全部', 0)
-          this.counter('请求', 5)
-          this.counter('告警', 4)
-        }.width('100%')
-        Row({ space: 8 }) {
-          this.counter('2xx', 1)
-          this.counter('4xx', 2)
-          this.counter('5xx', 3)
-        }.width('100%')
-        Search({ placeholder: '状态码、级别、时间或接口分类', value: this.keyword })
-          .onChange((value: string) => { this.keyword = value; this.visibleCount = 20; })
-        Text(`匹配 ${this.filtered().length} 条`).fontSize(13).fontColor($r('sys.color.font_secondary'))
-        Column() {
-          ForEach(this.filtered().slice(0, this.visibleCount), (item: LogSummary) => {
-            Divider()
-            this.entry(item)
-          }, (item: LogSummary, index: number) => `${index}:${JSON.stringify(item)}`)
-        }.width('100%')
-        if (this.filtered().length > this.visibleCount) {
-          Button('显示更多').buttonStyle(ButtonStyleMode.TEXTUAL).fontColor('#246BFD')
-            .onClick(() => { this.visibleCount += 20; })
-        }
-      } else if (!this.pending) {
-        Text(this.received ? '未识别出标准日志格式，已隐藏原文。' : '暂无日志，请确认服务端已启用文件日志。')
-          .fontSize(14).fontColor($r('sys.color.font_secondary'))
-      }
-      Text('仅读取最近 300 行，显示分类摘要，不展示原文、地址、参数或请求标识。')
-        .fontSize(12).lineHeight(18).fontColor($r('sys.color.font_secondary'))
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(18)
-    .backgroundColor($r('sys.color.comp_background_primary'))
+        Text('仅读取最近 300 行，显示分类摘要，不展示原文、地址、参数或请求标识。')
+          .fontSize(12).lineHeight(18).fontColor($r('sys.color.font_secondary'))
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
+    }
   }
 }

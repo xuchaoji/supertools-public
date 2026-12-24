@@ -1,3 +1,5 @@
+import { CpaAction } from './CpaControls';
+import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { CpamcClient } from '../utils/CpamcClient';
 import { GlassCard } from './GlassCard';
 
@@ -223,21 +225,19 @@ export struct CpaConfig {
                 .fontSize(13).fontColor($r('sys.color.font_secondary')).lineHeight(19)
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             if (value === current || (!current && slot === 0)) {
-              Text('当前').fontColor('#246BFD').fontSize(13).fontWeight(FontWeight.Bold)
+              Text('当前').fontColor($r('sys.color.font_emphasize')).fontSize(13).fontWeight(FontWeight.Bold)
             }
           }.width('100%').padding(14).borderRadius(14)
-            .backgroundColor(value === current || (!current && slot === 0) ? '#20246BFD' : '#118797AB')
+            .backgroundColor(value === current || (!current && slot === 0) ? '#20246BFD' : ImmersiveStyles.inputBg())
             .enabled(this.editable && !this.busy && current !== 'invalid')
             .onClick(() => this.confirm(spec, index, current, value))
         }, (value: string) => value)
       } else if (current !== 'invalid') {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(spec.values, (value: string, slot: number) => {
-            Button(spec.labels[slot]).fontSize(14).constraintSize({ minHeight: 36 })
-              .padding({ left: 14, right: 14 }).margin({ right: 7, top: 4, bottom: 2 })
-              .fontColor(value === current ? Color.White : $r('sys.color.font_primary'))
-              .backgroundColor(value === current ? '#246BFD' : '#18246BFD')
-              .onClick(() => this.confirm(spec, index, current, value))
+            CpaAction({ label: spec.labels[slot], selected: value === current,
+              active: !this.busy && this.editable, onAction: () => this.confirm(spec, index, current, value) })
+              .margin({ right: 7, top: 4, bottom: 2 })
           }, (value: string) => value)
         }.width('100%').enabled(!this.busy && this.editable)
       }
@@ -246,23 +246,25 @@ export struct CpaConfig {
 
   build() {
     Column({ space: 16 }) {
-      Row({ space: 10 }) {
-        Column({ space: 5 }) {
-          Text(this.routeMode ? '全局调度' : '服务设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
-          Text('逐项确认修改，保存后自动核对').fontSize(13).fontColor($r('sys.color.font_secondary'))
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        if (this.busy) {
-          LoadingProgress().width(24).height(24).color('#246BFD')
-        } else {
-          Button('刷新').backgroundColor('#246BFD').fontColor(Color.White).fontSize(14).onClick(() => this.refresh())
-        }
-      }.width('100%')
+      GlassCard() {
+        Row({ space: 10 }) {
+          Column({ space: 5 }) {
+            Text(this.routeMode ? '全局调度' : '服务设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+            Text('逐项确认修改，保存后自动核对').fontSize(13).fontColor($r('sys.color.font_secondary'))
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          if (this.busy) {
+            LoadingProgress().width(24).height(24).color($r('sys.color.font_emphasize'))
+          } else {
+            CpaAction({ label: '刷新', onAction: () => this.refresh() })
+          }
+        }.width('100%').padding(16)
+      }
       if (this.notice) {
         Text(this.notice).fontSize(14).fontColor($r('sys.color.font_primary')).width('100%').padding(14)
           .borderRadius(14).backgroundColor(this.failed ? '#24E58A00' : '#20246BFD')
       }
       if (!this.routeMode) {
-        Button('路由策略与成员权重   ›').width('100%').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.openRoute())
+        CpaAction({ label: '路由策略与成员权重   ›', wide: true, tall: 44, onAction: () => this.openRoute() })
       }
       if (this.loaded) {
         Text(this.routeMode ? '策略与重试' : '日志记录').fontSize(18).fontWeight(FontWeight.Bold)
@@ -279,7 +281,7 @@ export struct CpaConfig {
       } else if (this.busy) {
         Text('正在读取服务配置…').fontSize(14).fontColor($r('sys.color.font_secondary'))
       } else if (this.failed) {
-        Button('重新读取').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.refresh())
+        CpaAction({ label: '重新读取', onAction: () => this.refresh() })
       }
     }.width('100%')
   }

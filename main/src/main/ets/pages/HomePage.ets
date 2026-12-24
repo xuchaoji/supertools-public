@@ -208,10 +208,7 @@ export struct HomePage {
       icon: $r('app.media.cpa_brand'),
       onClick: () => {
         if (!this.isCpamcVisible) { return; }
-        router.pushUrl({ url: PageNames.CPAMC_PAGE }, router.RouterMode.Single)
-          .catch((err: BusinessError) => {
-            Toast.show(`打开 CPAMC 失败：${err.code}`);
-          });
+        this.openTool('CPAMC');
       }
     },
     {
