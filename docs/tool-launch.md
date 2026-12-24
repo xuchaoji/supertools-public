@@ -20,6 +20,8 @@
 
 ## 点按卡片时如何分流
 
+[网络抓包](proxy.md)由首页通过系统 Router 单实例压入当前窗口，不在独立任务列表内。返回首页不等于关闭代理。
+
 [ToolLaunch](../main/src/main/ets/utils/ToolLaunch.ets) 的 `targets` 是名称、Ability 与应用内路由的对应表；[模块清单](../main/src/main/module.json5) 决定启动模式和窗口资源。所有下列 Ability 均为 `exported: false`。
 
 | 首页名称（精确匹配） | 独立任务 | 清单中的 launchType | 应用内目的地 |

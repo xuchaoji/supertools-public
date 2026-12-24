@@ -1,0 +1,37 @@
+export class ProxySession {
+  id: string = `${Date.now()}-${Math.random()}`;
+  time: number = Date.now();
+  duration: number = 0;
+  source: string = '';
+  method: string = 'GET';
+  url: string = '';
+  host: string = '';
+  status: number = 0;
+  requestHeaders: string = '';
+  responseHeaders: string = '';
+  requestBody: string = '';
+  responseBody: string = '';
+  requestBase64: boolean = false;
+  responseBase64: boolean = false;
+  uploaded: number = 0;
+  downloaded: number = 0;
+  truncated: boolean = false;
+  error: string = '';
+  favorite: boolean = false;
+}
+
+export class ProxyConfig {
+  port: number = 8888;
+  lan: boolean = false;
+  clientIp: string = '';
+  include: string = '';
+  exclude: string = '';
+  block: string = '';
+  mockUrl: string = '';
+  mockBody: string = '';
+  replaceFrom: string = '';
+  replaceTo: string = '';
+  upstreamHost: string = '';
+  upstreamPort: number = 8080;
+  persist: boolean = false;
+}

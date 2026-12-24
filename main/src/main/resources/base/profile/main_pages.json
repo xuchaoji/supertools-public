@@ -3,6 +3,7 @@
     "pages/Index",
     "pages/ToolTask",
     "pages/CpamcPage",
+    "pages/ProxyPage",
     "dsh/pages/Index",
     "dsh/pages/Nodes",
     "dsh/pages/PetOverlayLive",

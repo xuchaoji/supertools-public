@@ -4,7 +4,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 /**
- * Web 服务与录屏共用的连续后台任务协调器。
+ * Web 服务、调试代理与录屏共用的连续后台任务协调器。
  * 这是项目中唯一允许直接调用 start/stopBackgroundRunning 的 owner。
  */
 export class BackgroundServiceManager {
@@ -12,6 +12,7 @@ export class BackgroundServiceManager {
 
   /** 业务服务状态。 */
   private static isServerRunning: boolean = false;
+  private static proxyActive: boolean = false;
   private static isRecording: boolean = false;
   private static currentServiceInfo: string = '';
 
@@ -36,6 +37,13 @@ export class BackgroundServiceManager {
   static async stopWebServer(): Promise<void> {
     BackgroundServiceManager.isServerRunning = false;
     await BackgroundServiceManager.enqueueRefresh();
+  }
+
+  static async setProxyActive(active: boolean): Promise<boolean> {
+    BackgroundServiceManager.proxyActive = active;
+    await BackgroundServiceManager.enqueueRefresh(active);
+    return BackgroundServiceManager.taskActive && BackgroundServiceManager.currentMode ===
+      backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
   }
 
   static async startRecordingTask(): Promise<void> {
@@ -63,7 +71,7 @@ export class BackgroundServiceManager {
     if (BackgroundServiceManager.isRecording) {
       return backgroundTaskManager.BackgroundMode.AUDIO_RECORDING;
     }
-    if (BackgroundServiceManager.isServerRunning) {
+    if (BackgroundServiceManager.isServerRunning || BackgroundServiceManager.proxyActive) {
       return backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
     }
     return -1;
@@ -150,10 +158,11 @@ export class BackgroundServiceManager {
 
     const title: string = BackgroundServiceManager.isRecording ?
       '超熵实验室：正在录屏' : '超熵实验室：服务运行中';
-    const text: string = BackgroundServiceManager.isRecording ?
-      (BackgroundServiceManager.isServerRunning ?
-        `录屏服务运行中: ${BackgroundServiceManager.currentServiceInfo}` : '正在后台运行录制任务...') :
-      `本地服务: ${BackgroundServiceManager.currentServiceInfo}`;
+    const services: string[] = [];
+    if (BackgroundServiceManager.isRecording) services.push('录屏中');
+    if (BackgroundServiceManager.isServerRunning) services.push(`本地服务: ${BackgroundServiceManager.currentServiceInfo}`);
+    if (BackgroundServiceManager.proxyActive) services.push('网络抓包代理已开启');
+    const text: string = services.join(' · ');
 
     try {
       const wantAgentObj: WantAgent = await BackgroundServiceManager.createWantAgent(context);

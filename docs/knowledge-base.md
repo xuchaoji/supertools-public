@@ -11,6 +11,7 @@
 | 修改工具显隐、独立任务、打开方式或握姿 | [工具启动](tool-launch.md) |
 | 修改桌面快捷卡片、监控卡片、编辑和直达 | [桌面卡片](desktop-widgets.md) |
 | 修改传输、服务恢复、访问记录或统计 | [本地 Web 服务](web-service.md) |
+| Wi-Fi 显式代理、过滤、会话和 HAR | [网络抓包](proxy.md) |
 | 排查 HDC 输出串流、超时、取消或日志 | [HDC 调试](hdc-debug.md) |
 | 构建、验签、安装和交付 | [构建与发布](build-and-release.md) |
 | 找故障验证步骤、追踪版本变化 | [排障索引](troubleshooting.md) · [变更记录](changelog.md) |
