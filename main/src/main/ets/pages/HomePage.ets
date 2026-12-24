@@ -92,6 +92,7 @@ export struct HomePage {
   @Local isRouterDemoVisible: boolean = false;
   /** 模拟游戏入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isGameVisible: boolean = false;
+  @Local isCpamcVisible: boolean = false;
   private adsKitPushInProgress: boolean = false;
   /** 模拟游戏页跳转中：防止快速连点把同一个页面压入多次 */
   private gamePushInProgress: boolean = false;
@@ -200,6 +201,18 @@ export struct HomePage {
       desc: '扫码连接 DSH，查看会话、日志并处理审批',
       icon: $r('app.media.hdc_debug'),
       onClick: () => { this.openTool('DSH 面板'); }
+    },
+    {
+      name: 'CPAMC',
+      desc: '管理 CLIProxyAPI 服务',
+      icon: $r('app.media.web_server'),
+      onClick: () => {
+        if (!this.isCpamcVisible) { return; }
+        router.pushUrl({ url: PageNames.CPAMC_PAGE }, router.RouterMode.Single)
+          .catch((err: BusinessError) => {
+            Toast.show(`打开 CPAMC 失败：${err.code}`);
+          });
+      }
     },
     {
       name: 'HDC 调试',
@@ -393,6 +406,7 @@ export struct HomePage {
       PreferencesUtil.putSync(SpKeys.ENABLE_ADS_KIT_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_GAME_DEMO_VISIBLE, false);
+      PreferencesUtil.putSync(SpKeys.ENABLE_CPAMC_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.ENABLE_H5_VISIBLE, false);
       PreferencesUtil.putSync(SpKeys.DEV_ENTRY_VISIBILITY_VERSION, 3);
     }
@@ -410,6 +424,7 @@ export struct HomePage {
     this.isRouterDemoVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, false);
     // 模拟游戏入口：所有 target 默认隐藏，靠底部 Tab 组合点击解锁
     this.isGameVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_GAME_DEMO_VISIBLE, false);
+    this.isCpamcVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_CPAMC_VISIBLE, false);
     // 设备信息：default / dev 两个 target 均默认可见
     this.listData.push({
       name: '设备信息',
@@ -990,7 +1005,7 @@ export struct HomePage {
   /** 隐藏入口当前是否处于显示状态（设置页据此渲染「开发者入口」分组，并支持一键隐藏） */
   private isDevEntriesVisible(): boolean {
     return this.isH5Visible || this.isAdsKitVisible || this.isRouterDemoVisible || this.isGameVisible ||
-      (TargetConstants.IS_AG_TARGET && this.isHdcVisible);
+      this.isCpamcVisible || (TargetConstants.IS_AG_TARGET && this.isHdcVisible);
   }
 
   /** 统一切换所有隐藏入口的显隐并持久化，可反复开启/隐藏 */
@@ -1001,6 +1016,7 @@ export struct HomePage {
     PreferencesUtil.put(SpKeys.ENABLE_ADS_KIT_VISIBLE, visible);
     PreferencesUtil.put(SpKeys.ENABLE_ROUTER_DEMO_VISIBLE, visible);
     PreferencesUtil.put(SpKeys.ENABLE_GAME_DEMO_VISIBLE, visible);
+    PreferencesUtil.put(SpKeys.ENABLE_CPAMC_VISIBLE, visible);
     // dev target 的 HDC 入口默认可见，不受该开关影响；AG target 跟随开关
     this.isHdcVisible = TargetConstants.HDC_DEBUG_ENABLED &&
       (!TargetConstants.IS_AG_TARGET || visible);
@@ -1008,6 +1024,7 @@ export struct HomePage {
     this.isAdsKitVisible = visible;
     this.isRouterDemoVisible = visible;
     this.isGameVisible = visible;
+    this.isCpamcVisible = visible;
   }
 
   /** 当前实际渲染的工具列表；拖拽索引必须与此列表保持一致。 */
@@ -1019,6 +1036,7 @@ export struct HomePage {
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
       !(item.name === '模拟游戏' && !this.isGameVisible) &&
+      !(item.name === 'CPAMC' && !this.isCpamcVisible) &&
       !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||
         item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
   }

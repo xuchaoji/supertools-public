@@ -35,6 +35,8 @@
 
 以 [HomePage](../main/src/main/ets/pages/HomePage.ets) 的 `aboutToAppear`、`handleHiddenEntryCombo`、`visibleTools` 和 [SpKeys](../main/src/main/ets/constant/SpKeys.ets) 为准。
 
+- CPAMC 只从首页进入 [CpamcPage](../main/src/main/ets/pages/CpamcPage.ets)（系统 Router，`pages/CpamcPage`，无参数），不加入搜索、桌面快捷项或独立任务。所有 target 单独读取 `enable_cpamc_visible`，缺省关闭；升级不继承其他入口的解锁状态，也不重置已有版本 3 的偏好。若旧版已显示开发者入口，先在设置中关闭，再使用下述组合重新解锁。关闭分组时同步隐藏 CPAMC；显隐不替代服务鉴权。
+
 - `DEV_ENTRY_VISIBILITY_VERSION < 3` 时一次性重置旧显隐标志并记录版本 3。H5、广告测试、Router 示例、模拟游戏分别按各自标志过滤。App Linking 解析和 DSH 面板跟随 `isDevEntriesVisible()`，默认隐藏。Markdown 和本地 Web 不走开发入口过滤。
 - HDC 首页判断为 `HDC_DEBUG_ENABLED && (!IS_AG_TARGET || ENABLE_HDC_VISIBLE)`，其中最后一项指对应偏好值。[dev](../main/src/dev/ets/TargetConstants.ets) 默认显示 HDC，不会仅因 HDC 可见而显示 DSH；[product](../main/src/product/ets/TargetConstants.ets) 默认隐藏 HDC，打开后计入开发者入口。两个目标的 `HDC_DEBUG_ENABLED` 当前都是 `true`。隐藏入口不是权限校验或剔除原生能力。
 - 底部按「设置 ×3 → 工具箱 ×2 → 设置 ×3」切换开发者入口。实现检查**相邻点击**间隔，超过 8 秒重置；错按若恰好为首项则从第一步重新计。设置里的开发者分组可再次隐藏。网格拖拽用可见列表的索引找到原列表对象，不能直接用过滤后的下标改原列表。
