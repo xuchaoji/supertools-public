@@ -172,7 +172,8 @@ export class LightSense {
     try {
       return new uiMaterial.ImmersiveMaterial({
         style: level === LightSense.LEVEL_GENTLE ? uiMaterial.ImmersiveStyle.THICK : uiMaterial.ImmersiveStyle.REGULAR,
-        lightEffect: level >= LightSense.LEVEL_EXQUISITE ? {} : undefined
+        // null 显式关闭整页跟手高光；undefined 仍可能使用组件默认光效。
+        lightEffect: null
       });
     } catch {
       return undefined;
