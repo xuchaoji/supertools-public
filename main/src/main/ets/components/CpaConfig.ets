@@ -66,7 +66,7 @@ function displaySetting(spec: SettingSpec, encoded: string): string {
 
 @Component
 export struct CpaConfig {
-  client: CpamcClient;
+  client!: CpamcClient;
   @State private routing: string[] = [];
   @State private logs: string[] = [];
   @State private busy: boolean = false;

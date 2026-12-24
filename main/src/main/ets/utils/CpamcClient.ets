@@ -85,7 +85,7 @@ export class CpamcClient {
     if (code === 401 || code === 403) throw new Error('管理密钥不正确或服务器禁止此来源访问。');
     if (code === 404) throw new Error('未找到 v8 管理接口，请检查地址及反向代理访问策略。');
     if (code < 200 || code >= 300) throw new Error(`请求失败（HTTP ${code}），请确认最终地址。`);
-    if (code === 204 || path === '/credentials/refresh') return {};
+    if (code === 204 || path === '/credentials/refresh') return {} as ApiReply;
     const result = response.toJSON();
     if (!result) throw new Error('返回的不是 v8 管理数据。');
     return result;

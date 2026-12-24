@@ -102,7 +102,7 @@ function projectConfig(config: Object): CpaGroup[] {
 
 @Component
 export struct CpaProviders {
-  client: CpamcClient;
+  client!: CpamcClient;
   @State private groups: CpaGroup[] = [];
   @State private loading: boolean = false;
   @State private failed: boolean = false;

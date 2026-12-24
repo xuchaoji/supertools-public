@@ -57,7 +57,7 @@ function isAlert(item: LogSummary): boolean {
 
 @Component
 export struct CpaLogs {
-  client: CpamcClient;
+  client!: CpamcClient;
   @State private items: LogSummary[] = [];
   @State private pending: boolean = false;
   @State private failure: boolean = false;
