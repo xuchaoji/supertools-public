@@ -13,14 +13,16 @@ struct ProxyPage {
   }
 
   build() {
-    WallpaperHost({ fullScreen: true }) {
-      Column() {
-        ProxyPanel({
-          onExit: () => { this.getUIContext().getRouter().back(); },
-          bindBack: (handler: () => boolean) => { this.panelBack = handler; }
-        })
-      }.width('100%').height('100%')
-      .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
-    }
+    Stack() {
+      WallpaperHost({ fullScreen: true }) {
+        Column() {
+          ProxyPanel({
+            onExit: () => { this.getUIContext().getRouter().back(); },
+            bindBack: (handler: () => boolean) => { this.panelBack = handler; }
+          })
+        }.width('100%').height('100%')
+        .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
+      }
+    }.width('100%').height('100%')
   }
 }
