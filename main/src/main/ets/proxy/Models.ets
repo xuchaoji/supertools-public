@@ -35,6 +35,7 @@ export class ProxySession {
 
 export class ProxyConfig {
   port: number = 8888;
+  debugHost: string = '';
   lan: boolean = false;
   clientIp: string = '';
   include: string = '';

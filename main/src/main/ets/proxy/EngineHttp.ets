@@ -94,22 +94,26 @@ export class Request {
   length: number = 0;
   wire: Uint8Array = new Uint8Array(0);
 
+  private checkTarget(config: ProxyConfig, tls: boolean): void {
+    if (!validHost(this.host)) throw new Error('host');
+    if (this.port === config.port || (tls ? (this.port !== 443 && this.port !== 8443) :
+      (this.port !== 80 && this.port !== 8080)) || (ipv4(this.host) && !publicIp(this.host)) || blocked(this.host, config.block)) {
+      this.blocked = true;
+    }
+  }
+
   private target(url: string, config: ProxyConfig): string {
     const match = this.tunnel ? /^([a-z0-9.-]+):([1-9][0-9]{0,4})$/i.exec(url) :
       /^http:\/\/([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?([/?][^#\\]*)?$/i.exec(url);
     if (!match || !/^[\x21-\x7e]+$/.test(url) || url.length > 8192) throw new Error('target');
     this.host = match[1].toLowerCase();
     this.port = Number(match[2] || '80');
-    if (!validHost(this.host)) throw new Error('host');
-    if (this.port === config.port || (this.tunnel ? (this.port !== 443 && this.port !== 8443) :
-      (this.port !== 80 && this.port !== 8080)) || (ipv4(this.host) && !publicIp(this.host)) || blocked(this.host, config.block)) {
-      this.blocked = true;
-    }
+    this.checkTarget(config, this.tunnel);
     const path = match[3] || '/';
     return path.startsWith('?') ? '/' + path : path;
   }
 
-  parse(head: Header, config: ProxyConfig, s: ProxySession): void {
+  parse(head: Header, config: ProxyConfig, s: ProxySession, secureHost: string = '', securePort: number = 443): void {
     const start = /^(GET|HEAD|POST|PUT|DELETE|OPTIONS|PATCH|CONNECT) ([!-~]+) HTTP\/1\.[01]$/.exec(head.first);
     if (!start || head.values('host').length !== 1 || head.values('transfer-encoding').length ||
       head.values('upgrade').length || head.values('expect').length) throw new Error('unsupported');
@@ -117,15 +121,29 @@ export class Request {
     this.length = Math.max(size, 0);
     this.tunnel = start[1] === 'CONNECT';
     if (this.tunnel && this.length !== 0) throw new Error('body');
-    const url = start[2];
-    let path = this.target(url, config);
+    const secure = secureHost !== '';
+    let url = start[2];
+    let path = url;
+    if (secure) {
+      // Never let an inner request choose a different destination from the outer CONNECT.
+      const authority = /^([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?$/i.exec(head.values('host')[0]);
+      if (this.tunnel || !head.first.endsWith(' HTTP/1.1') || path.length > 8192 || !path.startsWith('/') ||
+        path.startsWith('//') || /[#\\]/.test(path) || !authority || authority[1].toLowerCase() !== secureHost.toLowerCase() ||
+        Number(authority[2] || '443') !== securePort) throw new Error('origin');
+      this.host = secureHost.toLowerCase();
+      this.port = securePort;
+      this.checkTarget(config, true);
+      url = `https://${this.host}${this.port === 443 ? '' : ':' + this.port}${path}`;
+    } else {
+      path = this.target(url, config);
+    }
     s.method = start[1];
     s.host = this.host;
     s.url = this.tunnel ? `https://${this.host}:${this.port}/` : url;
-    this.mock = !this.tunnel && config.mockUrl === url;
+    this.mock = !secure && !this.tunnel && config.mockUrl === url;
     const originalHost = this.host;
     const originalPort = this.port;
-    if (!this.mock && !this.tunnel && !this.blocked && config.replaceFrom && url.startsWith(config.replaceFrom)) {
+    if (!secure && !this.mock && !this.tunnel && !this.blocked && config.replaceFrom && url.startsWith(config.replaceFrom)) {
       path = this.target(config.replaceTo + url.substring(config.replaceFrom.length), config);
     }
     const skip = ['host', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate',
@@ -133,7 +151,7 @@ export class Request {
     if (originalHost !== this.host || originalPort !== this.port) this.blocked = true;
     head.values('connection').join(',').split(',').forEach((key: string) => skip.push(key.trim().toLowerCase()));
     const lines = head.lines.filter((line: string) => !skip.includes(line.substring(0, line.indexOf(':')).toLowerCase()));
-    lines.unshift('Host: ' + this.host + (this.port === 80 ? '' : ':' + this.port));
+    lines.unshift('Host: ' + this.host + (this.port === (secure ? 443 : 80) ? '' : ':' + this.port));
     if (!this.tunnel) {
       if (size >= 0) lines.push('Content-Length: ' + this.length);
       lines.push('Accept-Encoding: identity', 'Connection: close');

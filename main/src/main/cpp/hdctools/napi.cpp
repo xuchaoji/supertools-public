@@ -150,6 +150,8 @@ static napi_value hdcServer(napi_env env, napi_callback_info info) {
     return sum;
 }
 
+napi_value RegisterDebugTls(napi_env env, napi_value exports);
+
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
@@ -157,7 +159,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "hdcCmd", nullptr, HdcCmd, nullptr, nullptr, nullptr, napi_default, nullptr }
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
-    return exports;
+    return RegisterDebugTls(env, exports);
 }
 EXTERN_C_END
 

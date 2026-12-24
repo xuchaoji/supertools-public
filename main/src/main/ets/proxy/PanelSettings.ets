@@ -1,7 +1,9 @@
+import { common } from '@kit.AbilityKit';
 import { GlassCard } from '../components/GlassCard';
 import { CpaAction } from '../components/CpaControls';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { ProxyConfig } from './Models';
+import { controller, debugError } from './Controller';
 
 const MUTED = $r('app.color.cpa_secondary');
 
@@ -10,18 +12,66 @@ export struct PanelSettings {
   initial!: ProxyConfig;
   @Prop running: boolean = false;
   onApply: (config: ProxyConfig) => void = () => {};
+  onReset: () => void = () => {};
+  @State private authorized: boolean = false;
+  @State private exporting: boolean = false;
   @State private draft: ProxyConfig = new ProxyConfig();
   @State private port: string = '';
   @State private upstreamPort: string = '';
 
   aboutToAppear(): void {
     this.draft = JSON.parse(JSON.stringify(this.initial)) as ProxyConfig;
+    this.authorized = !!this.initial.debugHost;
     this.port = this.initial.port.toString();
     this.upstreamPort = this.initial.upstreamPort.toString();
   }
 
+  private notify(message: string): void {
+    this.getUIContext().getPromptAction().showToast({ message: message });
+  }
+
+  private async exportCa(): Promise<void> {
+    if (this.running || this.exporting || !this.authorized) return;
+    this.exporting = true;
+    try {
+      const host = this.draft.debugHost.trim().toLowerCase();
+      const error = debugError(host, this.draft.lan, this.draft.upstreamHost);
+      if (error) {
+        this.notify(error);
+        return;
+      }
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (await controller.exportCertificate(context, host, this.draft.lan, this.draft.upstreamHost)) {
+        this.notify('已导出 CA 公共证书，请信任后应用设置');
+      }
+    } catch (_) {
+      this.notify('证书未导出，请确认代理已停止并检查保存位置');
+    } finally {
+      this.exporting = false;
+    }
+  }
+
+  private resetCa(): void {
+    if (this.running || this.exporting) return;
+    this.getUIContext().showAlertDialog({ title: '销毁调试 CA？',
+      message: '立即关闭 HTTPS 调试并销毁内存中的密钥。请另行移除客户端对旧 CA 的信任并删除导出的证书。',
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '销毁', action: () => {
+        try {
+          controller.resetCertificate();
+          this.draft.debugHost = '';
+          this.authorized = false;
+          this.onReset();
+          this.notify('已重置，请手动撤销旧 CA 的信任');
+        } catch (_) {
+          this.notify('请先停止代理并等待导出完成');
+        }
+      } }
+    });
+  }
+
   private save(): void {
-    if (this.running) return;
+    if (this.running || this.exporting) return;
     const d = this.draft;
     d.port = Number(this.port);
     d.clientIp = d.lan ? d.clientIp.trim() : '';
@@ -30,7 +80,12 @@ export struct PanelSettings {
     d.mockUrl = d.mockUrl.trim();
     d.replaceFrom = d.replaceFrom.trim();
     d.replaceTo = d.replaceTo.trim();
-    let error = '';
+    d.debugHost = this.authorized ? d.debugHost.trim().toLowerCase() : '';
+    let error = this.authorized ? debugError(d.debugHost, d.lan, d.upstreamHost) : '';
+    if (error) {
+      this.notify(error);
+      return;
+    }
     if (!/^\d{1,5}$/.test(this.port) || d.port < 1024 || d.port > 65535) {
       error = '监听端口须在 1024–65535 之间';
     } else if (d.lan && (!/^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.\d{1,3}\.\d{1,3}$/.test(d.clientIp) ||
@@ -86,10 +141,32 @@ export struct PanelSettings {
             Column({ space: 12 }) {
               this.heading('如何使用')
               this.note('1  仅调试自己或已获授权的设备。先启动代理，再把应用或 WLAN 的手动 HTTP 代理设为实时页显示的地址和端口。不会自动更改系统设置。')
-              this.note('2  仅遵循代理设置的请求可见。HTTP 可查看明文，HTTPS 仅透传 CONNECT 隧道，不解密内容，也无需安装证书。')
+              this.note('2  仅遵循代理设置的请求可见。HTTP 可查看明文，HTTPS 默认透传，仅显示隧道信息。调试单个 HTTPS 域名请先在下方导出 CA。')
               this.note('3  优先保持应用在前台。暂停只停止记录；退出页面不停止代理。结束时先撤销客户端代理设置，再点停止，避免断网。')
               this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。不支持分块上传或协议升级。')
             }.padding(16).width('100%')
+          }
+          GlassCard() {
+            Column({ space: 12 }) {
+              this.heading('HTTPS 调试 · CA 证书')
+              Row({ space: 8 }) {
+                Text('我已获授权，开启单域解密').layoutWeight(1).fontSize(15).fontWeight(FontWeight.Medium)
+                Toggle({ type: ToggleType.Switch, isOn: this.authorized }).enabled(!this.running && !this.exporting)
+                  .onChange((v: boolean) => { this.authorized = v; })
+              }.width('100%')
+              this.note('仅限本机直连，支持 HTTP/1.1（443 / 8443）。只解密精确匹配的域名，不含子域。授权域名若被排除或阻止，代理将拒绝启动。')
+              if (this.authorized) {
+                this.field('授权域名', 'api.example.com', this.draft.debugHost, (v: string) => { this.draft.debugHost = v; })
+                this.note('导出后仅在自己的测试客户端信任此 CA，再点“应用设置”并在实时页开始抓包。证书固定或不信任用户 CA 的应用可能无法连接。')
+              }
+              Row({ space: 8 }) {
+                CpaAction({ label: this.exporting ? '导出中' : '导出 CA 证书', wide: true, primary: true,
+                  active: this.authorized && !this.running && !this.exporting, onAction: () => { this.exportCa(); } }).layoutWeight(1)
+                CpaAction({ label: '重置并销毁', wide: true, active: !this.running && !this.exporting,
+                  onAction: () => { this.resetCa(); } }).layoutWeight(1)
+              }.width('100%')
+              this.note('仅导出 DER 格式 .cer，不含私钥。有效期 24 小时，停止后可复用。更换域名、到期、重置或进程重启后需重新导出。结束时请从测试客户端移除该 CA，删除文件不会撤销信任。')
+            }.padding(16).width('100%').enabled(!this.exporting)
           }
           GlassCard() {
             Column({ space: 14 }) {
@@ -118,7 +195,7 @@ export struct PanelSettings {
           GlassCard() {
             Column({ space: 14 }) {
               this.heading('域名过滤与拦截')
-              this.note('填写域名，不含协议和路径；多个用逗号或换行隔开，包含子域。前两项只影响记录，不改变转发。')
+              this.note('填写域名，不含协议和路径；多个用逗号或换行隔开，包含子域。前两项限定记录范围，范围外的 HTTPS 不解密。')
               this.field('只记录', '留空记录全部', this.draft.include, (v: string) => { this.draft.include = v; }, true)
               this.field('不记录', '例如 static.example.com', this.draft.exclude, (v: string) => { this.draft.exclude = v; }, true)
               this.field('阻止访问', '会拒绝转发匹配的请求', this.draft.block, (v: string) => { this.draft.block = v; }, true)
@@ -147,7 +224,7 @@ export struct PanelSettings {
       if (this.running) {
         Text('代理运行中，请停止后修改配置').width('100%').textAlign(TextAlign.Center).padding(12).fontSize(14)
       } else {
-        CpaAction({ label: '应用设置 · 下次启动生效', wide: true, primary: true, tall: 46, onAction: () => { this.save(); } })
+        CpaAction({ label: '应用设置 · 下次启动生效', wide: true, primary: true, active: !this.exporting, tall: 46, onAction: () => { this.save(); } })
       }
     }.width('100%').height('100%')
   }

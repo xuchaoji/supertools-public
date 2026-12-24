@@ -1,8 +1,16 @@
 import { common } from '@kit.AbilityKit';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
 import { ProxyConfig, ProxySession } from './Models';
 import { Archive, sanitize } from './Archive';
 import { ProxyEngine } from './Engine';
+import { checkDebugHost, prepareCert, resetCert } from './DebugCert';
+
+export function debugError(host: string, lan: boolean, upstream: string): string {
+  if (lan || upstream.trim()) return 'HTTPS 调试仅限本机，请选“仅本机”并清空上游主机';
+  if (!checkDebugHost(host)) return '请填写单个公网域名，不含 IP、通配符、协议、端口或路径';
+  return '';
+}
 
 export function domains(text: string): string[] {
   const out: string[] = [];
@@ -43,6 +51,7 @@ class ProxyController {
   private timer: number = -1;
   private generation: number = 0;
   private starting: boolean = false;
+  private exportingCert: boolean = false;
   private clearedAt: number = -1;
 
   async init(context: common.UIAbilityContext): Promise<void> {
@@ -59,12 +68,74 @@ class ProxyController {
     await this.ready;
   }
 
-  async start(config: ProxyConfig): Promise<void> {
+  private requireIdle(): void {
     if (this.starting || this.running) throw new Error('代理正在运行或启动中');
+    if (this.exportingCert) throw new Error('请等待证书导出完成');
+  }
+
+  private certificate(host: string): ArrayBuffer {
+    try {
+      const der = prepareCert(host);
+      if (!der.byteLength) throw new Error('空证书');
+      return der;
+    } catch (_) {
+      throw new Error('无法准备调试证书，请检查域名或重置证书后重试');
+    }
+  }
+
+  async exportCertificate(context: common.UIAbilityContext, host: string, lan: boolean, upstream: string): Promise<boolean> {
+    this.requireIdle();
+    const error = debugError(host, lan, upstream);
+    if (error) throw new Error(error);
+    this.exportingCert = true;
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [`SuperTools-Debug-${Date.now()}.cer`];
+      const uris = await new picker.DocumentViewPicker(context).save(options);
+      if (!uris || !uris.length) return false;
+      const der = this.certificate(host);
+      const file = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        let offset = 0;
+        while (offset < der.byteLength) {
+          const count = await fs.write(file.fd, der.slice(offset));
+          if (count <= 0) throw new Error('证书写入不完整');
+          offset += count;
+        }
+        await fs.fsync(file.fd);
+      } finally {
+        await fs.close(file);
+      }
+      return true;
+    } finally {
+      this.exportingCert = false;
+    }
+  }
+
+  resetCertificate(): void {
+    this.requireIdle();
+    resetCert();
+    this.config.debugHost = '';
+    this.revision++;
+  }
+
+  async start(input: ProxyConfig): Promise<void> {
+    this.requireIdle();
     if (!this.ready) throw new Error('请先打开网络抓包面板');
+    const config = JSON.parse(JSON.stringify(input)) as ProxyConfig;
     const include = domains(config.include);
     const exclude = domains(config.exclude);
-    config.block = domains(config.block).join(',');
+    const blocked = domains(config.block);
+    config.block = blocked.join(',');
+    if (config.debugHost) {
+      const error = debugError(config.debugHost, config.lan, config.upstreamHost);
+      if (error) throw new Error(error);
+      if ((include.length && !matchesDomain(config.debugHost, include)) || matchesDomain(config.debugHost, exclude) ||
+        matchesDomain(config.debugHost, blocked)) {
+        throw new Error('HTTPS 调试域名与记录范围或阻止规则冲突，请调整规则或关闭解密');
+      }
+      this.certificate(config.debugHost);
+    }
     this.starting = true;
     const current = ++this.generation;
     try {

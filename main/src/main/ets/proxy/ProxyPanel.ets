@@ -141,12 +141,15 @@ export struct ProxyPanel {
     const cfg = JSON.parse(JSON.stringify(this.config)) as ProxyConfig;
     const mode = cfg.lan ? `局域网监听，按 IP 仅授权 ${cfg.clientIp}。仅在可信网络使用。` : '仅允许本机连接。';
     const storage = cfg.persist ? '将保存脱敏历史。' : controller.config.persist ? '启动后会移除已保存的历史文件。' : '';
-    this.confirm('启动 HTTP 代理？', `${mode}请只处理已获授权的流量，明文内容可能含隐私。${storage}退出页面不会停止转发。`,
-      '启动', () => { this.perform(async () => { await controller.start(cfg); }); });
+    const debug = cfg.debugHost ? `仅调试 ${cfg.debugHost} 的 HTTPS 明文。请先在授权测试客户端信任本次 CA，调试后撤销信任。暂停记录并非停止代理。\n` : '';
+    this.confirm(cfg.debugHost ? '启动 HTTPS 解密调试？' : '启动 HTTP 代理？',
+      `${debug}${mode}请只处理已获授权的流量，明文内容可能含隐私。${storage}退出页面不会停止转发。`,
+      cfg.debugHost ? '已授权，启动' : '启动', () => { this.perform(async () => { await controller.start(cfg); }); });
   }
 
   private stop(): void {
-    this.confirm('停止代理？', '请先在客户端或 WLAN 中撤销代理设置，否则依赖此代理的应用可能无法联网。', '停止', () => {
+    const ca = this.config.debugHost ? '结束调试后请撤销 CA 信任，停止不会销毁证书。' : '';
+    this.confirm('停止代理？', `请先在客户端或 WLAN 中撤销代理设置，否则依赖此代理的应用可能无法联网。${ca}`, '停止', () => {
       controller.stop();
       this.sync();
     });
@@ -215,6 +218,9 @@ export struct ProxyPanel {
     if (this.config.lan) {
       Text(`按 IP 授权 · ${this.config.clientIp}`).fontSize(13).fontColor(MUTED).width('100%')
     }
+    Text(this.config.debugHost ? `HTTPS 调试 · ${this.config.debugHost}` : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
+      .fontSize(13).fontColor(this.config.debugHost ? RED : BLUE).width('100%').enabled(!this.busy)
+      .onClick(() => this.navigate(3))
   }
 
   @Builder
@@ -362,7 +368,7 @@ export struct ProxyPanel {
             if (this.feed.total) {
               CpaAction({ label: '清除筛选', onAction: () => { this.navigate(this.tab); } })
             } else if (this.tab === 0) {
-              Text('启动后，请在客户端手动设置 HTTP 代理。HTTPS 仅显示隧道信息，退出面板不会停止代理。')
+              Text('启动后，请在客户端手动设置 HTTP 代理。未启用解密的 HTTPS 仅显示隧道信息，退出面板不会停止代理。')
                 .fontSize(14).fontColor(MUTED).lineHeight(22).textAlign(TextAlign.Center)
               CpaAction({ label: '设置与使用说明', onAction: () => this.navigate(3) })
             }
@@ -420,9 +426,10 @@ export struct ProxyPanel {
             }
           }
           if (this.tab === 3) {
-            PanelSettings({ initial: this.config, running: this.running, onApply: (cfg: ProxyConfig) => {
-              this.config = cfg; this.error = ''; this.navigate(0);
-            } }).layoutWeight(1)
+            PanelSettings({ initial: this.config, running: this.running, onReset: () => { this.config.debugHost = ''; },
+              onApply: (cfg: ProxyConfig) => {
+                this.config = cfg; this.error = ''; this.navigate(0);
+              } }).layoutWeight(1)
           } else {
             Scroll(this.scroll) {
               Column({ space: 12 }) {

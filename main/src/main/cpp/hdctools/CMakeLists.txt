@@ -96,7 +96,7 @@ set(FixSource
 )
 
 if(OHOS)
-    list(APPEND FixSource ${CMAKE_CURRENT_SOURCE_DIR}/napi.cpp)
+    list(APPEND FixSource ${CMAKE_CURRENT_SOURCE_DIR}/napi.cpp ${CMAKE_CURRENT_SOURCE_DIR}/debug_tls.cpp)
     list(APPEND FixSource ${CMAKE_CURRENT_SOURCE_DIR}/libusb_stubs.cpp)
 endif()
 

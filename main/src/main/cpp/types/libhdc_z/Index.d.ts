@@ -13,3 +13,15 @@
  */
 export const hdcCmd: (cmd: string, tempDir: string, callback: (ret: number) => void) => string;
 export const hdcServer: (tempDir: string) => void;
+
+/** Temporary, single-host TLS endpoint. Run all operations on the same ArkTS thread. */
+export const debugCa: (host: string) => ArrayBuffer;
+export const debugReset: () => void;
+export const debugOpen: (host: string) => number;
+/** Additional upstream SAN check after platform trust verification. */
+export const debugVerifyHost: (host: string, certificate: ArrayBuffer) => boolean;
+/** [encrypted bytes for the local client, decrypted application bytes] */
+export const debugRead: (id: number, data: ArrayBuffer) => ArrayBuffer[];
+/** Empty input generates close_notify. */
+export const debugWrite: (id: number, data: ArrayBuffer) => ArrayBuffer;
+export const debugClose: (id: number) => void;

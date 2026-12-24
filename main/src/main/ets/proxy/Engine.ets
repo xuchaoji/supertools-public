@@ -1,4 +1,6 @@
 import { connection, socket } from '@kit.NetworkKit';
+import { debugOpen, debugClose, debugRead, debugWrite, debugVerifyHost } from 'libhdc_z.so';
+import { checkDebugHost } from './DebugCert';
 import { ProxyConfig, ProxySession } from './Models';
 import { bytes, Header, ipv4, privateIp, publicIp, Preview, Request, ResponseBody, validHost } from './EngineHttp';
 
@@ -22,6 +24,10 @@ function closeClient(client: socket.TCPSocketConnection): void {
 class Flow {
   private client: socket.TCPSocketConnection;
   private remote: socket.TCPSocket | null = null;
+  private origin: socket.TLSSocket | null = null;
+  private tlsId: number = 0;
+  private securePort: number = 443;
+  private clientWrites: Promise<void> = Promise.resolve();
   private config: ProxyConfig;
   private ended: (s: ProxySession) => void;
   private s: ProxySession = new ProxySession();
@@ -50,7 +56,7 @@ class Flow {
 
   begin(): void {
     this.timeout(15000);
-    this.client.on('close', () => this.finish());
+    this.client.on('close', () => this.finish(this.tlsId && !this.ready ? '客户端中断，请检查 CA 信任及域名' : ''));
     this.client.on('error', () => this.finish('客户端连接异常'));
     this.client.on('message', (info: socket.SocketMessageInfo) => {
       if (!this.s.source) {
@@ -81,10 +87,12 @@ class Flow {
       if (this.closed) return;
       try {
         if (this.ready) this.timeout(90000);
-        if (fromClient) await this.receive(new Uint8Array(message));
+        if (fromClient && this.tlsId) await this.unwrap(message);
+        else if (fromClient) await this.receive(new Uint8Array(message));
         else await this.reply(new Uint8Array(message));
       } catch (_) {
-        await this.fail(502, '上游连接或报文异常');
+        if (this.tlsId && !this.ready) this.finish('HTTPS 握手失败，请检查测试证书信任和域名');
+        else await this.fail(502, '上游连接或报文异常');
       } finally {
         this.pending -= message.byteLength;
         this.fragments--;
@@ -100,7 +108,7 @@ class Flow {
       try {
         n = this.requestHead.read(data);
         if (n < 0) return;
-        this.request.parse(this.requestHead, this.config, this.s);
+        this.request.parse(this.requestHead, this.config, this.s, this.tlsId ? this.config.debugHost : '', this.securePort);
       } catch (_) {
         await this.fail(400, '请求格式错误或不支持');
         return;
@@ -110,11 +118,28 @@ class Flow {
         return;
       }
       data = data.slice(n);
+      if (this.request.tunnel && this.config.debugHost === this.request.host && !this.tlsId) {
+        this.securePort = this.request.port;
+        this.tlsId = debugOpen(this.request.host);
+        if (!this.tlsId) throw new Error('certificate');
+        this.requestHead = new Header();
+        this.request = new Request();
+        this.s.protocol = 'CONNECT';
+        this.s.requestHeaders = '';
+        await this.sendWire(bytes('HTTP/1.1 200 Connection Established\r\n\r\n').buffer as ArrayBuffer);
+        if (data.length && !this.closed) await this.unwrap(data.buffer as ArrayBuffer);
+        return;
+      }
       if (!this.request.tunnel && data.length > this.request.length) {
         await this.fail(400, '不支持流水线请求');
         return;
       }
-      if (!this.request.mock) await this.open();
+      if (this.tlsId) {
+        try { await this.openOrigin(); } catch (_) {
+          await this.fail(502, 'HTTPS 源站连接或证书校验失败');
+          return;
+        }
+      } else if (!this.request.mock) await this.open();
       if (this.closed) return;
       this.ready = true;
       this.timeout(90000);
@@ -132,6 +157,45 @@ class Flow {
     } else if (data.length) {
       await this.sendRemote(data);
     }
+  }
+
+  private async unwrap(message: ArrayBuffer): Promise<void> {
+    const parts = debugRead(this.tlsId, message);
+    if (parts[0].byteLength) await this.sendWire(parts[0]);
+    if (!this.closed && parts[1].byteLength) await this.receive(new Uint8Array(parts[1]));
+  }
+
+  // Connect once to the checked numeric address, then upgrade that very socket.
+  // No application bytes are sent until both platform trust and DNS SAN pass.
+  private async openOrigin(): Promise<void> {
+    this.timeout(25000);
+    const lookup = Date.now();
+    const host = this.config.debugHost;
+    const ip = await resolveIp(host, false);
+    if (this.closed) return;
+    const connecting = Date.now();
+    this.s.dnsMs = Math.max(0, connecting - lookup);
+    const tcp = socket.constructTCPSocketInstance();
+    this.remote = tcp;
+    await tcp.connect({ address: { address: ip, family: 1, port: this.securePort }, timeout: 10000 });
+    if (this.closed) return;
+    const tls = socket.constructTLSSocketInstance(tcp);
+    this.remote = null;
+    this.origin = tls;
+    tls.on('error', () => this.remoteClosed('源站 TLS 连接异常'));
+    tls.on('close', () => this.remoteClosed(''));
+    await tls.connect({ address: { address: host, family: 1, port: this.securePort },
+      secureOptions: { protocols: [socket.Protocol.TLSv12, socket.Protocol.TLSv13] },
+      ALPNProtocols: ['http/1.1'], skipRemoteValidation: false, timeout: 10000 });
+    if (this.closed) return;
+    const peer = await tls.getRemoteCertificate();
+    if (this.closed) return;
+    if (!debugVerifyHost(host, peer.data.slice().buffer as ArrayBuffer)) throw new Error('SAN');
+    tls.on('message', (info: socket.SocketMessageInfo) => this.enqueue(info.message, false));
+    this.sentAt = Date.now();
+    this.s.connectMs = Math.max(0, this.sentAt - connecting);
+    this.s.protocol = 'HTTP/1.1';
+    await this.sendRemote(this.request.wire);
   }
 
   private async open(): Promise<void> {
@@ -173,11 +237,29 @@ class Flow {
   }
 
   private async sendRemote(data: Uint8Array): Promise<void> {
+    if (this.origin && !this.closed) await this.origin.send(data.buffer as ArrayBuffer);
     if (this.remote && !this.closed) await this.remote.send({ data: data.buffer as ArrayBuffer });
   }
 
+  private sendWire(data: ArrayBuffer): Promise<void> {
+    this.clientWrites = this.clientWrites.then(async () => {
+      if (!this.closed && data.byteLength) await this.client.send({ data: data });
+    });
+    return this.clientWrites;
+  }
+
   private async sendClient(data: Uint8Array): Promise<void> {
-    if (!this.closed && data.length) await this.client.send({ data: data.buffer as ArrayBuffer });
+    if (this.closed || !data.length) return;
+    const raw = data.buffer as ArrayBuffer;
+    await this.sendWire(this.tlsId ? debugWrite(this.tlsId, raw) : raw);
+  }
+
+  private async complete(reason: string = ''): Promise<void> {
+    if (this.closed) return;
+    if (this.tlsId) {
+      try { await this.sendWire(debugWrite(this.tlsId, new ArrayBuffer(0))); } catch (_) { /* peer closed */ }
+    }
+    this.finish(reason);
   }
 
   private async reply(data: Uint8Array): Promise<void> {
@@ -219,14 +301,14 @@ class Flow {
       this.body.read(data, this.s);
       await this.sendClient(data);
     }
-    if (this.body.done) this.finish();
+    if (this.body.done) await this.complete();
   }
 
   private remoteClosed(error: string): void {
     this.outgoing = this.outgoing.then(async () => {
       if (this.closed) return;
       if (!this.responded) await this.fail(502, '上游未返回有效响应');
-      else this.finish(this.body.needsMore() ? '上游响应不完整' : error);
+      else await this.complete(this.body.needsMore() ? '上游响应不完整' : error);
     });
   }
 
@@ -248,7 +330,7 @@ class Flow {
         this.s.downloaded = data.length;
         await this.sendClient(data);
       }
-      this.finish(error);
+      await this.complete(error);
     } catch (_) { this.finish('客户端写入失败'); }
   }
 
@@ -258,6 +340,11 @@ class Flow {
     clearTimeout(this.timer);
     if (this.upstreamReady) this.upstreamReady();
     closeClient(this.client);
+    if (this.tlsId) {
+      try { debugClose(this.tlsId); } catch (_) { /* already closed */ }
+      this.tlsId = 0;
+    }
+    try { this.origin?.close().catch(() => {}); } catch (_) { /* already closed */ }
     try { this.remote?.close().catch(() => {}); } catch (_) { /* already closed */ }
     this.s.duration = Date.now() - this.s.time;
     if (this.firstAt) this.s.receiveMs = Math.max(0, Date.now() - this.firstAt);
@@ -278,6 +365,9 @@ export class ProxyEngine {
 
   async start(config: ProxyConfig, onSession: (s: ProxySession) => void, shouldRecord: () => boolean): Promise<void> {
     if (this.server) throw new Error('代理已启动');
+    if (config.debugHost && (config.lan || config.upstreamHost || !checkDebugHost(config.debugHost))) {
+      throw new Error('HTTPS 调试仅支持本机直连单个测试域名');
+    }
     if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('监听端口无效');
     if (config.lan && !privateIp(config.clientIp)) throw new Error('请指定单个私网 IPv4');
     if (config.upstreamHost && (!validHost(config.upstreamHost) || !Number.isInteger(config.upstreamPort) ||
