@@ -4,7 +4,7 @@
 #include <cstdio>
 using namespace DebugTls;
 
-static void Test(Endpoint &server, X509 *root, int version, const char *sni, bool h2Only)
+static void Test(Endpoint &server, X509 *root, int version, const char *sni, bool h2Only, const char *host = "demo.test")
 {
     Context ctx(SSL_CTX_new(TLS_client_method()), SSL_CTX_free);
     assert(X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx.get()), root));
@@ -15,10 +15,10 @@ static void Test(Endpoint &server, X509 *root, int version, const char *sni, boo
     SSL_set_connect_state(c);
     SSL_set_bio(c, BIO_new(BIO_s_mem()), BIO_new(BIO_s_mem()));
     if (sni) assert(SSL_set_tlsext_host_name(c, sni));
-    assert(SSL_set1_host(c, "demo.test"));
+    assert(SSL_set1_host(c, host));
     const unsigned char alpn[] = "\x02h2\x08http/1.1";
     assert(SSL_set_alpn_protos(c, alpn, h2Only ? 3 : sizeof(alpn) - 1) == 0);
-    int id = server.Open("demo.test");
+    int id = server.Open(host);
     assert(id);
     std::string received;
     auto feed = [&]() {
@@ -39,7 +39,7 @@ static void Test(Endpoint &server, X509 *root, int version, const char *sni, boo
         assert(n == 1 || SSL_get_error(c, n) == SSL_ERROR_WANT_READ);
         accepted = feed();
     }
-    if (!sni || strcmp(sni, "demo.test") || h2Only) {
+    if (!sni || OPENSSL_strcasecmp(sni, host) || h2Only) {
         assert(!accepted);
         server.Close(id);
         return;
@@ -53,17 +53,18 @@ static void Test(Endpoint &server, X509 *root, int version, const char *sni, boo
     Bytes cert(i2d_X509(leaf, nullptr));
     auto cur = cert.data();
     i2d_X509(leaf, &cur);
-    assert(VerifyHost("demo.test", cert.data(), cert.size()));
+    assert(ExpiryMillis(leaf) <= ExpiryMillis(root) && ExpiryMillis(leaf) <= (std::time(nullptr) + 86400LL) * 1000);
+    assert(VerifyHost(host, cert.data(), cert.size()));
     assert(!VerifyHost("sub.demo.test", cert.data(), cert.size()));
     cert.push_back(1);
-    assert(!VerifyHost("demo.test", cert.data(), cert.size()));
+    assert(!VerifyHost(host, cert.data(), cert.size()));
     BIO *pem = BIO_new(BIO_s_mem());
     assert(PEM_write_bio_X509(pem, leaf));
     char *raw = nullptr;
     long plen = BIO_get_mem_data(pem, &raw);
-    assert(VerifyHost("demo.test", (unsigned char *)raw, plen));
+    assert(VerifyHost(host, (unsigned char *)raw, plen));
     BIO_free(pem);
-    std::string req = "GET / HTTP/1.1\r\nHost: demo.test\r\n\r\n";
+    std::string req = std::string("GET / HTTP/1.1\r\nHost: ") + host + "\r\n\r\n";
     assert(SSL_write(c, req.data(), req.size()) == (int)req.size());
     assert(feed() && received == req);
     Bytes resp(MAX_BYTES, 99), out;
@@ -86,27 +87,61 @@ static void Test(Endpoint &server, X509 *root, int version, const char *sni, boo
 
 int main()
 {
+    Material saved, other;
+    assert(Create(saved) && saved.size <= 1024 && Create(other));
+    Bytes ca;
+    {
+        Endpoint first;
+        assert(!first.Expires() && !first.Open("demo.test"));
+        const auto *pub = first.Load(saved.data, saved.size);
+        assert(pub && pub->size() < saved.size);
+        ca = *pub;
+    }
     Endpoint s;
+    assert(!s.Load(nullptr, 0) && !s.Load(saved.data, saved.size - 1));
+    assert(!s.Load(saved.data, saved.size + 1) && !s.Load(saved.data, MAX_MATERIAL + 1));
+    saved.data[ca.size() - 1] ^= 1;
+    assert(!s.Load(saved.data, saved.size));
+    saved.data[ca.size() - 1] ^= 1;
+    saved.data[ca.size() + 12] ^= 1;
+    assert(!s.Load(saved.data, saved.size));
+    saved.data[ca.size() + 12] ^= 1;
+    assert(!s.Open("demo.test"));
+    assert(*s.Load(saved.data, saved.size) == ca);
+    auto remaining = s.Expires() / 1000 - std::time(nullptr);
+    assert(remaining >= 1825LL * 86400 - 5 && remaining <= 1827LL * 86400);
     for (auto h : {"*.demo.test", "127.0.0.1", "foo.test,IP:127.0.0.1", "demo.test.", "-a.test", "a.example-", "localhost"})
-        assert(!s.Ca(h));
-    auto ca = *s.Ca("demo.test");
-    assert(ca == *s.Ca("demo.test") && !s.Open("sub.demo.test"));
+        assert(!s.Open(h));
     const unsigned char *p = ca.data();
     Cert root(d2i_X509(nullptr, &p, ca.size()), X509_free);
-    assert(root && X509_check_ca(root.get()) == 1 && !VerifyHost("demo.test", ca.data(), ca.size()));
+    assert(root && p == ca.data() + ca.size() && X509_check_ca(root.get()) == 1 && !VerifyHost("demo.test", ca.data(), ca.size()));
+    const unsigned char *op = other.data;
+    Cert otherRoot(d2i_X509(nullptr, &op, other.size), X509_free);
+    Key otherKey(d2i_PrivateKey(EVP_PKEY_EC, nullptr, &op, other.data + other.size - op), EVP_PKEY_free);
+    Material mismatch;
+    assert(otherKey && Encode(root.get(), otherKey.get(), mismatch) && !s.Load(mismatch.data, mismatch.size));
     int ids[16];
     for (int &i : ids) { i = s.Open("demo.test"); assert(i); }
-    assert(!s.Open("demo.test"));
+    assert(*s.Load(saved.data, saved.size) == ca && !s.Open("demo.test"));
     for (int i : ids) s.Close(i);
     Test(s, root.get(), TLS1_2_VERSION, "demo.test", false);
     Test(s, root.get(), TLS1_3_VERSION, "demo.test", false);
+    Test(s, root.get(), TLS1_3_VERSION, "OTHER.test", false, "other.test");
+    Test(s, root.get(), TLS1_3_VERSION, ".test", false);
     Test(s, root.get(), TLS1_3_VERSION, "other.test", false);
     Test(s, root.get(), TLS1_3_VERSION, nullptr, false);
     Test(s, root.get(), TLS1_3_VERSION, "demo.test", true);
     int id = s.Open("demo.test");
     Bytes out;
-    assert(*s.Ca("other.test") != ca && !s.Write(id, "a", 1, out) && !s.Open("demo.test"));
+    assert(*s.Load(other.data, other.size) != ca && !s.Read(id, nullptr, 0, out, out));
+    id = s.Open("other.test");
     s.Reset();
-    assert(!s.Open("other.test") && *s.Ca("demo.test") != ca);
-    puts("bad/missing SNI, h2-only rejected; CA isolation, reset and limits OK");
+    assert(id && !s.Expires() && !s.Read(id, nullptr, 0, out, out) && !s.Open("other.test"));
+    assert(X509_gmtime_adj(X509_getm_notBefore(otherRoot.get()), -3600));
+    assert(X509_gmtime_adj(X509_getm_notAfter(otherRoot.get()), -100));
+    assert(X509_sign(otherRoot.get(), otherKey.get(), EVP_sha256()) > 0);
+    Material expired;
+    assert(Encode(otherRoot.get(), otherKey.get(), expired) && s.Load(expired.data, expired.size));
+    assert(s.Expires() < std::time(nullptr) * 1000LL && !s.Open("demo.test"));
+    puts("5-year CA reload, multi-host, malformed/mismatched material, expired CA, SNI, ALPN, reset and limits OK");
 }

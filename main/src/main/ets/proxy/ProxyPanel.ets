@@ -7,7 +7,7 @@ import { controller } from './Controller';
 import { ProxyDetail } from './Detail';
 import { ProxyConfig, ProxySession } from './Models';
 import { DomainSummary, PanelFeed, PanelFilter, SessionRow, sizeText, timeText } from './PanelFeed';
-import { PanelSettings } from './PanelSettings';
+import { caNotice, PanelSettings, syncRules } from './PanelSettings';
 
 const BLUE = $r('app.color.cpa_accent');
 const RED = $r('app.color.cpa_negative');
@@ -16,6 +16,13 @@ const MUTED = $r('app.color.cpa_secondary');
 const INK = $r('sys.color.font_primary');
 const TABS: string[] = ['实时', '历史', '收藏', '设置'];
 const PAGE = 30;
+
+function ruleSummary(text: string): string {
+  const rules = text.split(/[,，\n]/).map((item: string) => item.trim()).filter((item: string) => !!item);
+  if (!rules.length) return '无';
+  const sample = rules.slice(0, 2).join('、');
+  return `${rules.length} 条（${sample.length > 65 ? sample.substring(0, 65) + '…' : sample}${rules.length > 2 ? ' 等' : ''}）`;
+}
 
 @Component
 export struct ProxyPanel {
@@ -37,6 +44,9 @@ export struct ProxyPanel {
   @State private limit: number = PAGE;
   @State private retained: number = 0;
   private revision: number = -1;
+  @State private settingsRevision: number = 0;
+  @State private certNotice: string = '';
+  private lastMinute: number = -1;
   private timer: number = -1;
   private scroll: Scroller = new Scroller();
   private active: boolean = false;
@@ -47,9 +57,10 @@ export struct ProxyPanel {
     this.perform(async () => {
       await controller.init(this.getUIContext().getHostContext() as common.UIAbilityContext);
       if (!this.active) return;
-      this.config = controller.config;
       this.timer = setInterval(() => {
-        if (controller.revision !== this.revision && !this.current) this.sync();
+        if (!this.current && (controller.revision !== this.revision || Math.floor(Date.now() / 60000) !== this.lastMinute)) {
+          this.sync();
+        }
       }, 500);
     });
   }
@@ -62,8 +73,15 @@ export struct ProxyPanel {
   }
 
   private sync(): void {
+    if (this.revision < 0 || (controller.running && !this.running)) {
+      this.config = JSON.parse(JSON.stringify(controller.config)) as ProxyConfig;
+    } else if (!controller.running) {
+      syncRules(this.config);
+    }
+    if (this.tab === 3) this.settingsRevision++;
+    this.lastMinute = Math.floor(Date.now() / 60000);
     this.revision = controller.revision;
-    if (controller.running && this.config !== controller.config) this.config = controller.config;
+    this.certNotice = caNotice();
     this.running = controller.running;
     this.paused = controller.paused;
     this.warning = controller.warning;
@@ -138,17 +156,35 @@ export struct ProxyPanel {
   }
 
   private start(): void {
+    this.sync();
+    if (this.running) return;
+    const revision = controller.revision;
     const cfg = JSON.parse(JSON.stringify(this.config)) as ProxyConfig;
+    const info = controller.certInfo;
+    if (cfg.debugEnabled && (!info.ready || !info.exported || info.expires <= Date.now())) {
+      this.error = info.expires > 0 && info.expires <= Date.now() ? '请先更新 CA，重新导出并安装。' :
+        '请先导出并安装当前 CA，再启动 HTTPS 解密。';
+      this.navigate(3);
+      return;
+    }
     const mode = cfg.lan ? `局域网监听，按 IP 仅授权 ${cfg.clientIp}。仅在可信网络使用。` : '仅允许本机连接。';
     const storage = cfg.persist ? '将保存脱敏历史。' : controller.config.persist ? '启动后会移除已保存的历史文件。' : '';
-    const debug = cfg.debugHost ? `仅调试 ${cfg.debugHost} 的 HTTPS 明文。请先在授权测试客户端信任本次 CA，调试后撤销信任。暂停记录并非停止代理。\n` : '';
-    this.confirm(cfg.debugHost ? '启动 HTTPS 解密调试？' : '启动 HTTP 代理？',
+    const debug = cfg.debugEnabled ? `授权：${ruleSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
+      '请确认已核对全部规则并在测试客户端信任此 CA。暂停记录仍会解密。\n' : '';
+    this.confirm(cfg.debugEnabled ? '启动 HTTPS 解密调试？' : '启动 HTTP 代理？',
       `${debug}${mode}请只处理已获授权的流量，明文内容可能含隐私。${storage}退出页面不会停止转发。`,
-      cfg.debugHost ? '已授权，启动' : '启动', () => { this.perform(async () => { await controller.start(cfg); }); });
+      cfg.debugEnabled ? '已授权，启动' : '启动', () => {
+        if (controller.revision !== revision) {
+          this.sync();
+          this.error = '抓包状态已变更，请核对设置后重新启动';
+          return;
+        }
+        this.perform(async () => { await controller.start(cfg); });
+      });
   }
 
   private stop(): void {
-    const ca = this.config.debugHost ? '结束调试后请撤销 CA 信任，停止不会销毁证书。' : '';
+    const ca = this.config.debugEnabled ? '停止不会销毁证书。不再调试时请撤销 CA 信任。' : '';
     this.confirm('停止代理？', `请先在客户端或 WLAN 中撤销代理设置，否则依赖此代理的应用可能无法联网。${ca}`, '停止', () => {
       controller.stop();
       this.sync();
@@ -219,9 +255,14 @@ export struct ProxyPanel {
     if (this.config.lan) {
       Text(`按 IP 授权 · ${this.config.clientIp}`).fontSize(13).fontColor(MUTED).width('100%')
     }
-    Text(this.config.debugHost ? `HTTPS 调试 · ${this.config.debugHost}` : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
-      .fontSize(13).fontColor(this.config.debugHost ? RED : BLUE).width('100%').enabled(!this.busy)
+    Text(this.config.debugEnabled ? `HTTPS 解密 · 授权 ${ruleSummary(this.config.debugHost)} ›` : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
+      .fontSize(13).fontColor(this.config.debugEnabled ? RED : BLUE).width('100%').enabled(!this.busy)
+      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       .onClick(() => this.navigate(3))
+    if (this.certNotice) {
+      Text(this.certNotice).fontSize(13).fontColor(RED).width('100%').enabled(!this.busy)
+        .onClick(() => this.navigate(3))
+    }
   }
 
   @Builder
@@ -427,7 +468,7 @@ export struct ProxyPanel {
             }
           }
           if (this.tab === 3) {
-            PanelSettings({ initial: this.config, running: this.running, onReset: () => { this.config.debugHost = ''; },
+            PanelSettings({ initial: this.config, running: this.running, revision: this.settingsRevision,
               onApply: (cfg: ProxyConfig) => {
                 this.config = cfg; this.error = ''; this.navigate(0);
               } }).layoutWeight(1)

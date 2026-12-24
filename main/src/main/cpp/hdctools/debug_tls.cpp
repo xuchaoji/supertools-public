@@ -20,7 +20,7 @@ napi_value Buffer(napi_env env, const Bytes &bytes)
     return result;
 }
 
-enum class Op { Ca, Reset, Open, VerifyHost, Read, Write, Close };
+enum class Op { Create, Load, Expires, Reset, Open, VerifyHost, Read, Write, Close };
 
 template<Op op>
 napi_value Call(napi_env env, napi_callback_info info)
@@ -33,14 +33,33 @@ napi_value Call(napi_env env, napi_callback_info info)
         endpoint.Reset();
         return result;
     }
+    if (op == Op::Create) {
+        Material secret;
+        void *copy = nullptr;
+        if (!Create(secret) || napi_create_arraybuffer(env, secret.size, &copy, &result) != napi_ok || !copy)
+            return Error(env, "Cannot create debug CA");
+        std::memcpy(copy, secret.data, secret.size);
+        return result;
+    }
+    if (op == Op::Expires) {
+        if (napi_create_double(env, static_cast<double>(endpoint.Expires()), &result) != napi_ok)
+            return Error(env, "Cannot read debug CA expiry");
+        return result;
+    }
     if (!argc) return Error(env, "Missing TLS argument");
     void *data = nullptr;
     size_t size = 0;
+    if (op == Op::Load) {
+        if (napi_get_arraybuffer_info(env, args[0], &data, &size) != napi_ok) return Error(env, "Expected CA material");
+        const Bytes *cert = endpoint.Load(static_cast<const unsigned char *>(data), size);
+        if (!cert || !(result = Buffer(env, *cert))) return Error(env, "Invalid debug CA material");
+        return result;
+    }
     if (op == Op::Read || op == Op::Write || op == Op::VerifyHost) {
         if (argc < 2 || napi_get_arraybuffer_info(env, args[1], &data, &size) != napi_ok ||
             size > MAX_BYTES || (size && !data)) return Error(env, "Expected ArrayBuffer up to 4 MiB");
     }
-    if (op == Op::Ca || op == Op::Open || op == Op::VerifyHost) {
+    if (op == Op::Open || op == Op::VerifyHost) {
         char raw[256]{};
         size_t len = 0;
         if (napi_get_value_string_utf8(env, args[0], raw, sizeof(raw), &len) != napi_ok || len > 253)
@@ -49,9 +68,6 @@ napi_value Call(napi_env env, napi_callback_info info)
         if (op == Op::VerifyHost) {
             bool valid = VerifyHost(host, static_cast<const unsigned char *>(data), size);
             if (napi_get_boolean(env, valid, &result) != napi_ok) return Error(env, "Certificate check failed");
-        } else if (op == Op::Ca) {
-            const Bytes *cert = endpoint.Ca(host);
-            if (!cert || !(result = Buffer(env, *cert))) return Error(env, "Cannot create debug certificate");
         } else {
             int id = endpoint.Open(host);
             if (!id) return Error(env, "TLS endpoint unavailable, unauthorized domain or session limit");
@@ -88,7 +104,9 @@ napi_value Call(napi_env env, napi_callback_info info)
 napi_value RegisterDebugTls(napi_env env, napi_value exports)
 {
     napi_property_descriptor desc[] = {
-        {"debugCa", nullptr, Call<Op::Ca>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"debugCreate", nullptr, Call<Op::Create>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"debugLoad", nullptr, Call<Op::Load>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"debugExpires", nullptr, Call<Op::Expires>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"debugOpen", nullptr, Call<Op::Open>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"debugVerifyHost", nullptr, Call<Op::VerifyHost>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"debugRead", nullptr, Call<Op::Read>, nullptr, nullptr, nullptr, napi_default, nullptr},

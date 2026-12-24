@@ -1,6 +1,6 @@
 import { connection, socket } from '@kit.NetworkKit';
 import { debugOpen, debugClose, debugRead, debugWrite, debugVerifyHost } from 'libhdc_z.so';
-import { checkDebugHost } from './DebugCert';
+import { shouldDebug, validateDebug } from './DebugRules';
 import { ProxyConfig, ProxySession } from './Models';
 import { bytes, Header, ipv4, privateIp, publicIp, Preview, Request, ResponseBody, validHost } from './EngineHttp';
 
@@ -26,6 +26,7 @@ class Flow {
   private remote: socket.TCPSocket | null = null;
   private origin: socket.TLSSocket | null = null;
   private tlsId: number = 0;
+  private secureHost: string = '';
   private securePort: number = 443;
   private clientWrites: Promise<void> = Promise.resolve();
   private config: ProxyConfig;
@@ -108,7 +109,7 @@ class Flow {
       try {
         n = this.requestHead.read(data);
         if (n < 0) return;
-        this.request.parse(this.requestHead, this.config, this.s, this.tlsId ? this.config.debugHost : '', this.securePort);
+        this.request.parse(this.requestHead, this.config, this.s, this.secureHost, this.securePort);
       } catch (_) {
         await this.fail(400, '请求格式错误或不支持');
         return;
@@ -118,7 +119,8 @@ class Flow {
         return;
       }
       data = data.slice(n);
-      if (this.request.tunnel && this.config.debugHost === this.request.host && !this.tlsId) {
+      if (this.request.tunnel && !this.tlsId && shouldDebug(this.request.host, this.config)) {
+        this.secureHost = this.request.host;
         this.securePort = this.request.port;
         this.tlsId = debugOpen(this.request.host);
         if (!this.tlsId) throw new Error('certificate');
@@ -170,7 +172,7 @@ class Flow {
   private async openOrigin(): Promise<void> {
     this.timeout(25000);
     const lookup = Date.now();
-    const host = this.config.debugHost;
+    const host = this.secureHost;
     const ip = await resolveIp(host, false);
     if (this.closed) return;
     const connecting = Date.now();
@@ -365,9 +367,8 @@ export class ProxyEngine {
 
   async start(config: ProxyConfig, onSession: (s: ProxySession) => void, shouldRecord: () => boolean): Promise<void> {
     if (this.server) throw new Error('代理已启动');
-    if (config.debugHost && (config.lan || config.upstreamHost || !checkDebugHost(config.debugHost))) {
-      throw new Error('HTTPS 调试仅支持本机直连单个测试域名');
-    }
+    const invalid = validateDebug(config);
+    if (invalid) throw new Error(invalid);
     if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('监听端口无效');
     if (config.lan && !privateIp(config.clientIp)) throw new Error('请指定单个私网 IPv4');
     if (config.upstreamHost && (!validHost(config.upstreamHost) || !Number.isInteger(config.upstreamPort) ||

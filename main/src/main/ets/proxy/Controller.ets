@@ -4,11 +4,20 @@ import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
 import { ProxyConfig, ProxySession } from './Models';
 import { Archive, sanitize } from './Archive';
 import { ProxyEngine } from './Engine';
-import { checkDebugHost, prepareCert, resetCert } from './DebugCert';
+import { CertInfo, DebugCert, RULES, putAsset, readAsset, removeAsset } from './DebugCert';
+import { validateDebug } from './DebugRules';
+import { debugReset } from 'libhdc_z.so';
+import { util } from '@kit.ArkTS';
 
-export function debugError(host: string, lan: boolean, upstream: string): string {
-  if (lan || upstream.trim()) return 'HTTPS 调试仅限本机，请选“仅本机”并清空上游主机';
-  if (!checkDebugHost(host)) return '请填写单个公网域名，不含 IP、通配符、协议、端口或路径';
+function ruleBytes(c: ProxyConfig): Uint8Array {
+  const values = [c.debugEnabled ? '1' : '0', c.debugHost, c.debugExclude, c.include, c.exclude, c.block];
+  return new util.TextEncoder().encodeInto(JSON.stringify(values));
+}
+
+export function debugError(c: ProxyConfig): string {
+  const error = validateDebug(c);
+  if (error) return error;
+  if ((c.debugEnabled || c.debugHost || c.debugExclude) && ruleBytes(c).length > 900) return '授权、排除与过滤规则合计过长，请精简至 900 字节以内';
   return '';
 }
 
@@ -37,6 +46,8 @@ function weight(s: ProxySession): number {
 }
 
 class ProxyController {
+  private cert: DebugCert = new DebugCert();
+  get certInfo(): CertInfo { return this.cert.info; }
   config: ProxyConfig = new ProxyConfig();
   sessions: ProxySession[] = [];
   running: boolean = false;
@@ -63,37 +74,80 @@ class ProxyController {
       }).catch(() => {
         this.warning = '无法读取历史，请检查存储空间或清空历史';
         this.revision++;
-      });
+      }).then(() => this.restoreDebug());
     }
     await this.ready;
   }
 
   private requireIdle(): void {
     if (this.starting || this.running) throw new Error('代理正在运行或启动中');
-    if (this.exportingCert) throw new Error('请等待证书导出完成');
+    if (this.exportingCert) throw new Error('请等待证书或配置操作完成');
   }
 
-  private certificate(host: string): ArrayBuffer {
+  private async restoreDebug(): Promise<void> {
     try {
-      const der = prepareCert(host);
-      if (!der.byteLength) throw new Error('空证书');
-      return der;
+      await this.cert.load();
+      const bytes = await readAsset(RULES);
+      if (!bytes.length) return;
+      const values = JSON.parse(util.TextDecoder.create('utf-8', { fatal: true }).decodeWithStream(bytes)) as string[];
+      if (!Array.isArray(values) || values.length !== 6 || !values.every((v: string) => typeof v === 'string')) {
+        throw new Error('rules');
+      }
+      const c = new ProxyConfig();
+      c.debugEnabled = values[0] === '1' && this.certInfo.exported && this.certInfo.expires > Date.now();
+      c.debugHost = values[1];
+      c.debugExclude = values[2];
+      c.include = values[3];
+      c.exclude = values[4];
+      c.block = values[5];
+      if (debugError(c)) throw new Error('rules');
+      this.applyRules(c);
     } catch (_) {
-      throw new Error('无法准备调试证书，请检查域名或重置证书后重试');
+      this.warning = '无法恢复 HTTPS 调试设置，解密已关闭，请检查安全存储';
+    } finally {
+      this.revision++;
     }
   }
 
-  async exportCertificate(context: common.UIAbilityContext, host: string, lan: boolean, upstream: string): Promise<boolean> {
+  private applyRules(c: ProxyConfig): void {
+    this.config.debugHost = c.debugHost;
+    this.config.debugExclude = c.debugExclude;
+    this.config.debugEnabled = c.debugEnabled;
+    this.config.include = c.include;
+    this.config.exclude = c.exclude;
+    this.config.block = c.block;
+  }
+
+  async saveSettings(c: ProxyConfig): Promise<void> {
     this.requireIdle();
-    const error = debugError(host, lan, upstream);
+    const error = debugError(c);
     if (error) throw new Error(error);
+    domains(c.include);
+    domains(c.exclude);
+    domains(c.block);
     this.exportingCert = true;
     try {
+      await this.ready;
+      const bytes = ruleBytes(c);
+      if (bytes.length <= 900 && (c.debugHost || c.debugExclude || c.debugEnabled)) await putAsset(RULES, bytes);
+      else if (this.config.debugHost || this.config.debugExclude || this.config.debugEnabled) await removeAsset(RULES);
+      this.applyRules(c);
+    } finally {
+      this.exportingCert = false;
+      this.revision++;
+    }
+  }
+
+  async exportCertificate(context: common.UIAbilityContext): Promise<boolean> {
+    this.requireIdle();
+    this.exportingCert = true;
+    try {
+      await this.ready;
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [`SuperTools-Debug-${Date.now()}.cer`];
       const uris = await new picker.DocumentViewPicker(context).save(options);
       if (!uris || !uris.length) return false;
-      const der = this.certificate(host);
+      const der = await this.cert.publicDer();
       const file = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
         let offset = 0;
@@ -106,17 +160,43 @@ class ProxyController {
       } finally {
         await fs.close(file);
       }
+      await this.cert.markExported();
       return true;
     } finally {
       this.exportingCert = false;
+      this.revision++;
     }
   }
 
-  resetCertificate(): void {
+  async renewCertificate(): Promise<void> {
     this.requireIdle();
-    resetCert();
-    this.config.debugHost = '';
-    this.revision++;
+    this.exportingCert = true;
+    try {
+      await this.ready;
+      this.config.debugEnabled = false;
+      if (this.config.debugHost || this.config.debugExclude) await putAsset(RULES, ruleBytes(this.config));
+      else await removeAsset(RULES);
+      await this.cert.renew();
+    } finally {
+      this.exportingCert = false;
+      this.revision++;
+    }
+  }
+
+  async resetCertificate(): Promise<void> {
+    this.requireIdle();
+    this.exportingCert = true;
+    try {
+      await this.ready;
+      await removeAsset(RULES);
+      this.config.debugEnabled = false;
+      this.config.debugHost = '';
+      this.config.debugExclude = '';
+      await this.cert.destroy();
+    } finally {
+      this.exportingCert = false;
+      this.revision++;
+    }
   }
 
   async start(input: ProxyConfig): Promise<void> {
@@ -127,21 +207,20 @@ class ProxyController {
     const exclude = domains(config.exclude);
     const blocked = domains(config.block);
     config.block = blocked.join(',');
-    if (config.debugHost) {
-      const error = debugError(config.debugHost, config.lan, config.upstreamHost);
-      if (error) throw new Error(error);
-      if ((include.length && !matchesDomain(config.debugHost, include)) || matchesDomain(config.debugHost, exclude) ||
-        matchesDomain(config.debugHost, blocked)) {
-        throw new Error('HTTPS 调试域名与记录范围或阻止规则冲突，请调整规则或关闭解密');
-      }
-      this.certificate(config.debugHost);
-    }
+    const error = debugError(config);
+    if (error) throw new Error(error);
     this.starting = true;
     const current = ++this.generation;
     try {
       await this.ready;
       if (current !== this.generation) return;
       this.warning = '';
+      if (config.debugEnabled) {
+        await this.cert.load(true);
+        if (current !== this.generation) { debugReset(); return; }
+        if (!this.certInfo.exported || this.certInfo.expires <= Date.now()) throw new Error('CA');
+        this.warning = this.certInfo.warning;
+      }
       await this.engine.start(config, (s: ProxySession) => {
         if (current !== this.generation || this.paused || s.time <= this.clearedAt) return;
         if ((include.length && !matchesDomain(s.host, include)) || matchesDomain(s.host, exclude)) return;
@@ -166,6 +245,9 @@ class ProxyController {
       }
     } catch (e) {
       this.stop();
+      if (config.debugEnabled && (!this.certInfo.exported || this.certInfo.expires <= Date.now())) {
+        throw new Error(this.certInfo.warning || '请先导出当前 CA 并在测试客户端信任');
+      }
       throw new Error('启动失败，请检查端口占用、监听地址和代理规则');
     } finally {
       this.starting = false;
@@ -175,6 +257,7 @@ class ProxyController {
   stop(): void {
     this.generation++;
     this.engine.stop();
+    debugReset();
     this.running = false;
     this.paused = false;
     this.revision++;

@@ -14,9 +14,14 @@
 export const hdcCmd: (cmd: string, tempDir: string, callback: (ret: number) => void) => string;
 export const hdcServer: (tempDir: string) => void;
 
-/** Temporary, single-host TLS endpoint. Run all operations on the same ArkTS thread. */
-export const debugCa: (host: string) => ArrayBuffer;
+/** Secret material for immediate AssetStore insertion only. Zero the buffer in finally. Does not activate it. */
+export const debugCreate: () => ArrayBuffer;
+/** Activate validated AssetStore material on this thread; returns only the public DER CA. Zero the input after use. */
+export const debugLoad: (blob: ArrayBuffer) => ArrayBuffer;
+/** Milliseconds since the Unix epoch, or 0 when no CA is loaded. */
+export const debugExpires: () => number;
 export const debugReset: () => void;
+/** Use only after authorizing the exact loopback client's target; never pass a wildcard. */
 export const debugOpen: (host: string) => number;
 /** Additional upstream SAN check after platform trust verification. */
 export const debugVerifyHost: (host: string, certificate: ArrayBuffer) => boolean;

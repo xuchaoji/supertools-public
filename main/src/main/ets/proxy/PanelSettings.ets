@@ -6,73 +6,149 @@ import { ProxyConfig } from './Models';
 import { controller, debugError } from './Controller';
 
 const MUTED = $r('app.color.cpa_secondary');
+const RED = $r('app.color.cpa_negative');
+const DAY = 86400000;
+
+export function caNotice(): string {
+  const info = controller.certInfo;
+  const remaining = info.expires - Date.now();
+  if (info.expires > 0 && remaining <= 0) return 'CA 已过期，请更新并重新导出、安装。';
+  if (info.expires > 0 && remaining <= 30 * DAY) {
+    return `CA 将在 ${Math.ceil(remaining / DAY)} 天内到期，请提前更新并重新安装。`;
+  }
+  if (info.warning) return info.warning;
+  if (info.ready && !info.exported) return '请导出并信任当前 CA 后再启动 HTTPS 解密。';
+  return '';
+}
+
+// Only these fields are shared across windows before a proxy is started.
+export function syncRules(target: ProxyConfig): void {
+  const saved = controller.config;
+  target.debugEnabled = saved.debugEnabled;
+  target.debugHost = saved.debugHost;
+  target.debugExclude = saved.debugExclude;
+  target.include = saved.include;
+  target.exclude = saved.exclude;
+  target.block = saved.block;
+}
 
 @Component
 export struct PanelSettings {
   initial!: ProxyConfig;
   @Prop running: boolean = false;
+  @Prop @Watch('refresh') revision: number = 0;
   onApply: (config: ProxyConfig) => void = () => {};
-  onReset: () => void = () => {};
-  @State private authorized: boolean = false;
-  @State private exporting: boolean = false;
+  @State private pending: string = '';
+  @State private status: string = '';
+  @State private expiry: string = '';
+  @State private fingerprint: string = '';
+  @State private notice: string = '';
+  @State private showDetails: boolean = false;
+  @State private showHelp: boolean = false;
+  @State private canExport: boolean = false;
+  @State private hasCert: boolean = false;
+  private active: boolean = false;
+  private ruleSnapshot: string = '';
   @State private draft: ProxyConfig = new ProxyConfig();
   @State private port: string = '';
   @State private upstreamPort: string = '';
 
   aboutToAppear(): void {
+    this.active = true;
     this.draft = JSON.parse(JSON.stringify(this.initial)) as ProxyConfig;
-    this.authorized = !!this.initial.debugHost;
     this.port = this.initial.port.toString();
     this.upstreamPort = this.initial.upstreamPort.toString();
+    this.refresh();
+  }
+
+  aboutToDisappear(): void {
+    this.active = false;
+  }
+
+  private refresh(): void {
+    const info = controller.certInfo;
+    const saved = controller.config;
+    const rules = JSON.stringify([String(saved.debugEnabled), saved.debugHost, saved.debugExclude,
+      saved.include, saved.exclude, saved.block]);
+    if (this.ruleSnapshot && this.ruleSnapshot !== rules) syncRules(this.draft);
+    this.ruleSnapshot = rules;
+    if (this.fingerprint && this.fingerprint !== info.fingerprint) {
+      this.draft.debugEnabled = false;
+      if (!info.fingerprint) {
+        this.draft.debugHost = '';
+        this.draft.debugExclude = '';
+      }
+      this.showDetails = false;
+    }
+    this.fingerprint = info.fingerprint;
+    this.expiry = info.expires > 0 ? new Date(info.expires).toLocaleString() : '';
+    this.hasCert = info.ready || !!info.fingerprint || !!info.expires || !!info.warning;
+    this.canExport = !info.expires || info.expires > Date.now();
+    this.status = !this.hasCert ? '未生成' : info.expires > 0 && info.expires <= Date.now() ? '已过期' :
+      !info.ready ? '不可用' : info.exported ? '已导出' : '已生成，待导出';
+    this.notice = caNotice();
   }
 
   private notify(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message });
+    if (this.active) this.getUIContext().getPromptAction().showToast({ message: message });
   }
 
   private async exportCa(): Promise<void> {
-    if (this.running || this.exporting || !this.authorized) return;
-    this.exporting = true;
+    if (this.running || this.pending || !this.active) return;
+    this.pending = '导出中';
     try {
-      const host = this.draft.debugHost.trim().toLowerCase();
-      const error = debugError(host, this.draft.lan, this.draft.upstreamHost);
-      if (error) {
-        this.notify(error);
-        return;
-      }
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      if (await controller.exportCertificate(context, host, this.draft.lan, this.draft.upstreamHost)) {
-        this.notify('已导出 CA 公共证书，请信任后应用设置');
+      if (await controller.exportCertificate(context) && this.active) {
+        this.showHelp = true;
+        this.notify('CA 已导出，请核对指纹后安装');
       }
-    } catch (_) {
-      this.notify('证书未导出，请确认代理已停止并检查保存位置');
+    } catch (e) {
+      this.notify((e as Error).message || '证书未导出，请检查保存位置');
     } finally {
-      this.exporting = false;
+      if (this.active) { this.pending = ''; this.refresh(); }
     }
   }
 
-  private resetCa(): void {
-    if (this.running || this.exporting) return;
-    this.getUIContext().showAlertDialog({ title: '销毁调试 CA？',
-      message: '立即关闭 HTTPS 调试并销毁内存中的密钥。请另行移除客户端对旧 CA 的信任并删除导出的证书。',
+  private confirmChange(renew: boolean): void {
+    if (this.running || this.pending) return;
+    const expected = controller.certInfo.fingerprint;
+    this.getUIContext().showAlertDialog({ title: renew ? '更新调试 CA？' : '销毁调试 CA？',
+      message: renew ? '将替换旧证书并关闭解密，保留域名规则。请撤销旧 CA 信任，重新导出并安装新证书。此操作无法撤销。' :
+        '将删除本机调试密钥和授权、排除规则，关闭 HTTPS 解密。请另外移除测试客户端对旧 CA 的信任。此操作无法撤销。',
       primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: { value: '销毁', action: () => {
-        try {
-          controller.resetCertificate();
-          this.draft.debugHost = '';
-          this.authorized = false;
-          this.onReset();
-          this.notify('已重置，请手动撤销旧 CA 的信任');
-        } catch (_) {
-          this.notify('请先停止代理并等待导出完成');
-        }
-      } }
+      secondaryButton: { value: renew ? '确认更新' : '确认销毁', action: () => { this.changeCa(renew, expected); } }
     });
   }
 
-  private save(): void {
-    if (this.running || this.exporting) return;
-    const d = this.draft;
+  private async changeCa(renew: boolean, expected: string): Promise<void> {
+    if (this.running || this.pending || !this.active) return;
+    if (expected !== controller.certInfo.fingerprint) {
+      this.refresh();
+      this.notify('证书已变更，请重新确认');
+      return;
+    }
+    this.pending = renew ? '更新中' : '销毁中';
+    try {
+      if (renew) await controller.renewCertificate();
+      else await controller.resetCertificate();
+      if (!this.active) return;
+      this.draft.debugEnabled = false;
+      if (!renew) {
+        this.draft.debugHost = '';
+        this.draft.debugExclude = '';
+      }
+      this.showDetails = false;
+      this.notify(renew ? '已更新，请重新导出并安装新 CA' : '已销毁，请手动撤销旧 CA 信任');
+    } catch (e) {
+      this.notify((e as Error).message || '证书操作失败，请稍后重试');
+    } finally {
+      if (this.active) { this.pending = ''; this.refresh(); }
+    }
+  }
+
+  private async save(): Promise<void> {
+    if (this.running || this.pending) return;
+    const d = JSON.parse(JSON.stringify(this.draft)) as ProxyConfig;
     d.port = Number(this.port);
     d.clientIp = d.lan ? d.clientIp.trim() : '';
     d.upstreamHost = d.upstreamHost.trim();
@@ -80,8 +156,9 @@ export struct PanelSettings {
     d.mockUrl = d.mockUrl.trim();
     d.replaceFrom = d.replaceFrom.trim();
     d.replaceTo = d.replaceTo.trim();
-    d.debugHost = this.authorized ? d.debugHost.trim().toLowerCase() : '';
-    let error = this.authorized ? debugError(d.debugHost, d.lan, d.upstreamHost) : '';
+    d.debugHost = d.debugHost.trim().toLowerCase();
+    d.debugExclude = d.debugExclude.trim().toLowerCase();
+    let error = debugError(d);
     if (error) {
       this.notify(error);
       return;
@@ -104,7 +181,17 @@ export struct PanelSettings {
       this.getUIContext().getPromptAction().showToast({ message: error });
       return;
     }
-    this.onApply(JSON.parse(JSON.stringify(d)) as ProxyConfig);
+    this.pending = '正在保存';
+    try {
+      await controller.saveSettings(d);
+      if (!this.active) return;
+      syncRules(d);
+      this.onApply(d);
+    } catch (e) {
+      this.notify((e as Error).message || '设置保存失败，请重试');
+    } finally {
+      if (this.active) this.pending = '';
+    }
   }
 
   @Builder
@@ -133,40 +220,88 @@ export struct PanelSettings {
     }.width('100%').enabled(!this.running)
   }
 
+  @Builder
+  private certificates() {
+    GlassCard() {
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          Text('CA 证书管理').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1)
+          Text(this.status).fontSize(14).fontColor(this.canExport ? MUTED : RED)
+        }.width('100%')
+        if (this.expiry) {
+          Text(`到期时间 · ${this.expiry}`).fontSize(14).width('100%')
+        }
+        if (this.notice) {
+          Text(this.notice).fontSize(14).fontColor(RED).lineHeight(21).width('100%')
+        }
+        this.note('有效期 5 年。重启应用或手机、更改域名均可复用。仅导出 .cer 公共证书，不含私钥。')
+        CpaAction({ label: this.hasCert ? '导出 CA 证书' : '生成并导出 CA 证书', primary: true, wide: true,
+          active: !this.running && this.canExport, onAction: () => { this.exportCa(); } })
+        Row({ space: 8 }) {
+          CpaAction({ label: this.showDetails ? '收起指纹' : '查看指纹', wide: true, active: !!this.fingerprint,
+            onAction: () => { this.showDetails = !this.showDetails; } }).layoutWeight(1)
+          CpaAction({ label: this.showHelp ? '收起说明' : '安装说明', wide: true,
+            onAction: () => { this.showHelp = !this.showHelp; } }).layoutWeight(1)
+        }.width('100%')
+        if (this.showDetails && this.fingerprint) {
+          Text('SHA-256 指纹').fontSize(14).fontWeight(FontWeight.Medium).width('100%')
+          Text(this.fingerprint).fontSize(13).lineHeight(20).width('100%').wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        if (this.showHelp) {
+          this.note('1  保存 .cer 文件。在自己的测试客户端导入 CA，核对上方指纹后再信任。若需系统安装，可在设置搜索“安装证书”，选择 CA 证书并按提示操作。')
+          this.note('2  开启下方解密、填写授权规则，应用设置后开始抓包。已导出不表示已安装。证书固定或不信任用户 CA 的应用可能无法连接。')
+          this.note('3  更新、销毁或不再调试时，请在客户端或系统用户证书中移除旧 CA。仅删除文件无法撤销信任。')
+        }
+        if (this.hasCert || this.draft.debugHost || this.draft.debugExclude) {
+          Divider().opacity(0.4)
+          Row({ space: 8 }) {
+            CpaAction({ label: '更新证书', wide: true, active: !this.running && this.hasCert,
+              onAction: () => { this.confirmChange(true); } }).layoutWeight(1)
+            CpaAction({ label: '重置并销毁', wide: true, active: !this.running,
+              onAction: () => { this.confirmChange(false); } }).layoutWeight(1)
+          }.width('100%')
+        }
+      }.padding(16).width('100%')
+    }
+  }
+
+  @Builder
+  private rules() {
+    GlassCard() {
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          Text('已获授权，开启 HTTPS 解密').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold)
+          Toggle({ type: ToggleType.Switch, isOn: this.draft.debugEnabled }).enabled(!this.running)
+            .onChange((v: boolean) => { this.draft.debugEnabled = v; })
+        }.width('100%')
+        this.note('仅限本机直连，不支持上游代理。关闭后保留规则，HTTPS 全部透传。')
+        if (this.draft.debugEnabled) {
+          this.field('授权域名', 'api.example.com\n*.example.org', this.draft.debugHost,
+            (v: string) => { this.draft.debugHost = v; }, true)
+          this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
+            (v: string) => { this.draft.debugExclude = v; }, true)
+          this.note('两栏共 24 条，用逗号或换行分隔。完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未命中授权或已排除的连接保持加密透传。')
+          this.note('支持 HTTP/1.1（443 / 8443）。仅对你有权测试的域名启用，切勿采集生产凭证。')
+        }
+      }.padding(16).width('100%')
+    }
+  }
+
   build() {
     Column({ space: 8 }) {
       Scroll() {
         Column({ space: 12 }) {
+          this.certificates()
+          this.rules()
           GlassCard() {
             Column({ space: 12 }) {
               this.heading('如何使用')
               this.note('1  仅调试自己或已获授权的设备。先启动代理，再把应用或 WLAN 的手动 HTTP 代理设为实时页显示的地址和端口。不会自动更改系统设置。')
-              this.note('2  仅遵循代理设置的请求可见。HTTP 可查看明文，HTTPS 默认透传，仅显示隧道信息。调试单个 HTTPS 域名请先在下方导出 CA。')
+              this.note('2  仅遵循代理设置的请求可见。HTTP 可查看明文，HTTPS 默认仅显示隧道信息。开启解密前请先导出并安装 CA。')
               this.note('3  优先保持应用在前台。暂停只停止记录；退出页面不停止代理。结束时先撤销客户端代理设置，再点停止，避免断网。')
               this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。不支持分块上传或协议升级。')
             }.padding(16).width('100%')
-          }
-          GlassCard() {
-            Column({ space: 12 }) {
-              this.heading('HTTPS 调试 · CA 证书')
-              Row({ space: 8 }) {
-                Text('我已获授权，开启单域解密').layoutWeight(1).fontSize(15).fontWeight(FontWeight.Medium)
-                Toggle({ type: ToggleType.Switch, isOn: this.authorized }).enabled(!this.running && !this.exporting)
-                  .onChange((v: boolean) => { this.authorized = v; })
-              }.width('100%')
-              this.note('仅限本机直连，支持 HTTP/1.1（443 / 8443）。只解密精确匹配的域名，不含子域。授权域名若被排除或阻止，代理将拒绝启动。')
-              if (this.authorized) {
-                this.field('授权域名', 'api.example.com', this.draft.debugHost, (v: string) => { this.draft.debugHost = v; })
-                this.note('导出后仅在自己的测试客户端信任此 CA，再点“应用设置”并在实时页开始抓包。证书固定或不信任用户 CA 的应用可能无法连接。')
-              }
-              Row({ space: 8 }) {
-                CpaAction({ label: this.exporting ? '导出中' : '导出 CA 证书', wide: true, primary: true,
-                  active: this.authorized && !this.running && !this.exporting, onAction: () => { this.exportCa(); } }).layoutWeight(1)
-                CpaAction({ label: '重置并销毁', wide: true, active: !this.running && !this.exporting,
-                  onAction: () => { this.resetCa(); } }).layoutWeight(1)
-              }.width('100%')
-              this.note('仅导出 DER 格式 .cer，不含私钥。有效期 24 小时，停止后可复用。更换域名、到期、重置或进程重启后需重新导出。结束时请从测试客户端移除该 CA，删除文件不会撤销信任。')
-            }.padding(16).width('100%').enabled(!this.exporting)
           }
           GlassCard() {
             Column({ space: 14 }) {
@@ -189,7 +324,7 @@ export struct PanelSettings {
                 Toggle({ type: ToggleType.Switch, isOn: this.draft.persist }).enabled(!this.running)
                   .onChange((v: boolean) => { this.draft.persist = v; })
               }.width('100%')
-              this.note('开启后保留脱敏记录，不保存正文。网址路径等仍可能包含私密数据。配置仅本次运行有效。')
+              this.note('开启后保留脱敏记录，不保存正文。网址路径等仍可能包含私密数据。代理不会自动启动。')
             }.padding(16).width('100%')
           }
           GlassCard() {
@@ -219,12 +354,13 @@ export struct PanelSettings {
               this.field('上游端口', '8080', this.upstreamPort, (v: string) => { this.upstreamPort = v; })
             }.padding(16).width('100%')
           }
-        }.width('100%').padding({ top: 8, bottom: 12 })
+        }.width('100%').padding({ top: 8, bottom: 12 }).enabled(!this.pending)
       }.layoutWeight(1).align(Alignment.Top).width('100%')
       if (this.running) {
         Text('代理运行中，请停止后修改配置').width('100%').textAlign(TextAlign.Center).padding(12).fontSize(14)
       } else {
-        CpaAction({ label: '应用设置 · 下次启动生效', wide: true, primary: true, active: !this.exporting, tall: 46, onAction: () => { this.save(); } })
+        CpaAction({ label: this.pending || '应用设置 · 下次启动生效', wide: true, primary: true, active: !this.pending,
+          tall: 46, onAction: () => { this.save(); } })
       }
     }.width('100%').height('100%')
   }
