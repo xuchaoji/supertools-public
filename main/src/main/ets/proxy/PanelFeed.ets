@@ -13,6 +13,7 @@ export function timeText(at: number): string {
 }
 
 function contentType(s: ProxySession): string {
+  if (s.frames.length || s.protocol === 'WS' || s.protocol === 'WSS') return 'WebSocket';
   if (s.method === 'CONNECT') return '隧道';
   const match = /(?:^|\n)content-type:\s*([^;\r\n]+)/i.exec(s.responseHeaders);
   const mime = match ? match[1].toLowerCase() : '';
@@ -53,7 +54,7 @@ export class SessionRow {
     this.favorite = s.favorite;
     // 列表不显示查询参数值。详情里由用户主动展开。
     this.path = s.method === 'CONNECT' ? 'CONNECT · 加密透传' :
-      (s.url.split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/i, '') || '/');
+      (s.url.split(/[?#]/)[0].replace(/^(https?|wss?):\/\/[^/]+/i, '') || '/');
   }
 }
 

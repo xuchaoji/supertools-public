@@ -1,4 +1,4 @@
-import { ProxySession } from './Models';
+import { FramePreview, ProxySession } from './Models';
 import { MAX_HEADERS, PREVIEW_BYTES, byteSize, project } from './ArchivePrivacy';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
@@ -41,11 +41,20 @@ interface ResponseData {
   bodySize: number;
 }
 interface Timings {
+  dns?: number;
+  connect?: number;
   send: number;
   wait: number;
   receive: number;
 }
+interface HarFrame {
+  type: string;
+  time: number;
+  opcode: number;
+  data: string;
+}
 interface Entry {
+  _webSocketMessages?: HarFrame[];
   startedDateTime: string;
   time: number;
   request: RequestData;
@@ -118,8 +127,33 @@ function fromEntry(entry: Entry): ProxySession {
   s.duration = Math.round(entry.time);
   s.method = req.method;
   s.url = req.url;
+  s.protocol = /^wss?:/i.test(req.url) ? req.url.split(':')[0].toUpperCase() : res.httpVersion;
+  s.dnsMs = entry.timings?.dns ?? -1;
+  s.connectMs = entry.timings?.connect ?? -1;
+  s.waitMs = entry.timings?.wait ?? -1;
+  s.receiveMs = entry.timings?.receive ?? -1;
   s.status = res.status;
   s.truncated = entry._truncated === true;
+  if (entry._webSocketMessages !== undefined) {
+    const frames = entry._webSocketMessages;
+    if (!Array.isArray(frames)) throw invalid();
+    if (frames.length > 100) s.truncated = true;
+    let remaining = PREVIEW_BYTES;
+    for (const f of frames.slice(0, 100)) {
+      if (!f || (f.type !== 'send' && f.type !== 'receive') || !Number.isFinite(f.time) ||
+        f.time < 0 || f.time > 8640000000000 || ![0, 1, 2, 8, 9, 10].includes(f.opcode) || typeof f.data !== 'string') throw invalid();
+      const frame = new FramePreview();
+      frame.outgoing = f.type === 'send';
+      frame.at = Math.round(f.time * 1000);
+      frame.opcode = f.opcode;
+      if (f.opcode === 1) {
+        remaining -= byteSize(f.data);
+        if (remaining < 0) { s.truncated = true; break; }
+        frame.text = f.data;
+      }
+      s.frames.push(frame);
+    }
+  }
   s.requestHeaders = joinHeaders(req.headers, s);
   s.responseHeaders = joinHeaders(res.headers, s);
   const mime = res.content?.mimeType;
@@ -175,13 +209,17 @@ function toEntry(session: ProxySession): Entry {
     queryString: splitPairs(query, '&', '='), headersSize: -1, bodySize: s.uploaded
   };
   const response: ResponseData = {
-    status: s.status, statusText: '', httpVersion: '', cookies: [], headers: responseHeaders,
+    status: s.status, statusText: '', httpVersion: /^http|^h[23]/i.test(s.protocol) ? s.protocol : '', cookies: [], headers: responseHeaders,
     content: { size: s.downloaded, mimeType: contentType?.value || '' },
     redirectURL: '', headersSize: -1, bodySize: s.downloaded
   };
+  const measured = [s.dnsMs, s.connectMs, s.waitMs, s.receiveMs].reduce((total: number, n: number) => total + Math.max(0, n), 0);
+  const timings: Timings = measured <= s.duration ? { dns: s.dnsMs, connect: s.connectMs,
+    send: s.duration - measured, wait: Math.max(0, s.waitMs), receive: Math.max(0, s.receiveMs) } :
+    { send: 0, wait: s.duration, receive: 0 };
   return {
     startedDateTime: new Date(s.time).toISOString(), time: s.duration, request: request, response: response,
-    cache: {}, timings: { send: 0, wait: s.duration, receive: 0 }, _truncated: s.truncated
+    cache: {}, timings: timings, _truncated: s.truncated
   };
 }
 

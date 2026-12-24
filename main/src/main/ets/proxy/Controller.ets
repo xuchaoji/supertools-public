@@ -25,7 +25,7 @@ export function matchesDomain(host: string, list: string[]): boolean {
 
 function weight(s: ProxySession): number {
   return s.requestBody.length + s.responseBody.length + s.requestHeaders.length + s.responseHeaders.length +
-    s.url.length + s.error.length + 512;
+    s.url.length + s.error.length + s.frames.reduce((sum: number, f) => sum + f.text.length + 128, 0) + 512;
 }
 
 class ProxyController {

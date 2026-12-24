@@ -4,10 +4,10 @@ import { util } from '@kit.ArkTS';
 import { GlassCard } from '../components/GlassCard';
 import { GlassButton } from '../components/GlassButton';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
-import { ProxySession } from './Models';
+import { FramePreview, ProxySession } from './Models';
 import { sanitize } from './Archive';
 import { sizeText, timeText } from './PanelFeed';
-import { BodyView, TreeLine, curlTemplate, originOf, saveResponse, METHODS, TYPES } from './DetailData';
+import { BodyView, TreeLine, curlTemplate, originOf, saveResponse, testHeaders, METHODS, TYPES } from './DetailData';
 
 const INK = $r('sys.color.font_primary');
 const SUB = $r('sys.color.font_secondary');
@@ -27,6 +27,7 @@ export struct ProxyDetail {
   @State private methodIndex: number = 0;
   @State private typeIndex: number = 0;
   @State private payload: string = '';
+  @State private customHeaders: string = '';
   @State private isResponse: boolean = true;
   @State private headersOpen: boolean = false;
   @State private view: BodyView = new BodyView('', false, '');
@@ -37,6 +38,7 @@ export struct ProxyDetail {
   private scrollCtl: Scroller = new Scroller();
   private activeRequest: http.HttpRequest | undefined = undefined;
   private alive: boolean = false;
+  @State private framePage: number = 0;
 
   aboutToAppear(): void {
     this.alive = true;
@@ -86,6 +88,7 @@ export struct ProxyDetail {
   }
 
   private startEdit(): void {
+    this.customHeaders = '';
     this.address = originOf(this.current.url);
     const index = METHODS.findIndex((m: http.RequestMethod) => m === this.current.method);
     this.methodIndex = Math.max(index, 0);
@@ -110,18 +113,26 @@ export struct ProxyDetail {
     const method = METHODS[this.methodIndex];
     const body = this.hasPayload() ? this.payload : '';
     const type = TYPES[this.typeIndex];
+    let headers: Record<string, string> = {};
+    try {
+      headers = testHeaders(this.customHeaders);
+    } catch (e) {
+      this.toast((e as Error).message);
+      return;
+    }
     this.getUIContext().showAlertDialog({
       title: '确认向自有测试接口发送？',
-      message: `${method}  ${origin}\n正文 ${sizeText(new util.TextEncoder().encodeInto(body).length)} · 不跟随重定向\n` +
+      message: `${method}  ${origin}\n测试头 ${Object.keys(headers).length} 项 · 正文 ${sizeText(new util.TextEncoder().encodeInto(body).length)} · 不跟随重定向\n` +
         '请求可能修改或删除数据。请核对完整地址和内容，确认你有权操作，且未填写任何凭据。',
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: { value: '确认发送', action: () => {
-        if (this.alive && this.editing && !this.sending) this.sendOnce(url, method, type, body);
+        if (this.alive && this.editing && !this.sending) this.sendOnce(url, method, type, body, headers);
       } }
     });
   }
 
-  private async sendOnce(url: string, method: http.RequestMethod, type: string, body: string): Promise<void> {
+  private async sendOnce(url: string, method: http.RequestMethod, type: string, body: string,
+    headers: Record<string, string>): Promise<void> {
     if (deviceInfo.sdkApiVersion < 23) return;
     this.sending = true;
     const s = new ProxySession();
@@ -137,10 +148,12 @@ export struct ProxyDetail {
         expectDataType: http.HttpDataType.ARRAY_BUFFER
       };
       if (method === http.RequestMethod.POST || method === http.RequestMethod.PUT) {
-        s.requestHeaders = `Content-Type: ${type}`;
-        const headers: Record<string, string> = { 'Content-Type': type };
-        options.header = headers;
+        headers['Content-Type'] = type;
         options.extraData = body;
+      }
+      if (Object.keys(headers).length) {
+        options.header = headers;
+        s.requestHeaders = Object.keys(headers).map((name: string) => `${name}: ${headers[name]}`).join('\r\n');
       }
       // A fresh handle uses no automatic cookie sharing. Never clone captured request options.
       this.activeRequest = http.createHttp();
@@ -155,6 +168,7 @@ export struct ProxyDetail {
     if (!this.alive) return;
     s.duration = Math.max(0, Date.now() - s.time);
     this.sending = false;
+    this.customHeaders = '';
     this.payload = '';
     this.address = '';
     this.editing = false;
@@ -182,6 +196,44 @@ export struct ProxyDetail {
   }
 
   @Builder
+  private phase(label: string, value: number) {
+    if (value >= 0) {
+      Row({ space: 8 }) {
+        Text(label).fontSize(12).fontColor(SUB).width(86)
+        Progress({ value: Math.min(value, this.current.duration), total: Math.max(1, this.current.duration),
+          type: ProgressType.Linear }).layoutWeight(1).color(BLUE)
+        Text(`${value} ms`).fontSize(12).fontColor(INK)
+      }.width('100%')
+    }
+  }
+
+  @Builder
+  private framesCard() {
+    GlassCard() {
+      Column({ space: 10 }) {
+        Text(`WebSocket · HAR 快照 · ${this.current.frames.length} 帧`)
+          .fontSize(16).fontWeight(FontWeight.Medium).fontColor(INK).width('100%')
+        ForEach(this.current.frames.slice(this.framePage * 8, this.framePage * 8 + 8), (f: FramePreview) => {
+          Column({ space: 6 }) {
+            Text(`${f.outgoing ? '↑ 发送' : '↓ 接收'} · ${timeText(f.at)} · opcode ${f.opcode}`)
+              .fontSize(12).fontColor(BLUE).width('100%')
+            this.codeBlock(f.opcode === 1 ? (f.text || '空文本') : '非文本帧，仅显示元数据')
+          }.padding(10).width('100%').backgroundColor(ImmersiveStyles.inputBg()).borderRadius(12)
+        }, (f: FramePreview, i: number) => `${this.framePage}-${i}-${f.at}`)
+        if (this.current.frames.length > 8) {
+          Row({ space: 8 }) {
+            this.pill('上一页', false, () => { this.framePage = Math.max(0, this.framePage - 1); })
+            Text(`${this.framePage + 1} / ${Math.ceil(this.current.frames.length / 8)}`).fontSize(13)
+            this.pill('下一页', false, () => {
+              if ((this.framePage + 1) * 8 < this.current.frames.length) this.framePage++;
+            })
+          }
+        }
+      }.width('100%').padding(14)
+    }
+  }
+
+  @Builder
   private summaryCard() {
     GlassCard() {
       Column({ space: 12 }) {
@@ -201,12 +253,19 @@ export struct ProxyDetail {
           this.metric('下载', sizeText(this.current.downloaded))
         }.width('100%').justifyContent(FlexAlign.SpaceBetween).backgroundColor(ImmersiveStyles.inputBg())
         .padding({ top: 10, bottom: 10 }).borderRadius(14)
+        if (this.current.protocol) {
+          Text(`协议 · ${this.current.protocol}`).fontSize(13).fontColor(SUB).width('100%')
+        }
+        this.phase('地址解析', this.current.dnsMs)
+        this.phase('建立连接', this.current.connectMs)
+        this.phase(this.current.source === 'HAR' ? '等待响应' : '发起至响应头', this.current.waitMs)
+        this.phase('接收响应', this.current.receiveMs)
         if (this.current.error) {
           Text(this.current.error).fontColor('#D94844').fontSize(13).width('100%')
         }
         if (this.current.method === 'CONNECT') {
           Text('HTTPS 隧道仅显示连接信息，无法查看加密内容。').fontSize(13).fontColor(SUB).width('100%')
-        } else {
+        } else if (this.current.protocol !== 'WS' && this.current.protocol !== 'WSS' && !this.current.frames.length) {
           Row() {
             GlassButton({ label: '复制脱敏 cURL', fontSize: 13, onAction: () => { this.copyCurl(); } }).width('49%')
             GlassButton({ label: '编辑重发', fontSize: 13, bgColor: ACTIVE, textColor: WHITE, strokeWidth: 0,
@@ -346,6 +405,12 @@ export struct ProxyDetail {
           .fontSize(14).fontColor(INK).padding(12).width('100%').height(90).maxLength(4096)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())
           .onChange((value: string) => { this.address = value; })
+        Text('可选测试头 · 每行一项，仅支持 Accept、Accept-Language、Cache-Control、If-None-Match、If-Modified-Since、X-Request-ID、X-Test-*，勿填凭据。')
+          .fontSize(12).lineHeight(18).fontColor(SUB).width('100%')
+        TextArea({ text: this.customHeaders, placeholder: 'Accept: application/json\nX-Test-Case: preview' })
+          .fontSize(14).fontColor(INK).padding(12).width('100%').height(96).maxLength(4096)
+          .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())
+          .onChange((value: string) => { this.customHeaders = value; })
         if (this.hasPayload()) {
           Row({ space: 6 }) {
             Text('正文').fontSize(14).fontColor(SUB)
@@ -391,6 +456,9 @@ export struct ProxyDetail {
             this.editor()
           } else {
             this.summaryCard()
+            if (this.current.frames.length > 0) {
+              this.framesCard()
+            }
             if (this.current.method !== 'CONNECT') {
               this.messageCard()
             }

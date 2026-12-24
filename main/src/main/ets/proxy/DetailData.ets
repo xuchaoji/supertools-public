@@ -6,6 +6,23 @@ export const METHODS: http.RequestMethod[] = [http.RequestMethod.GET, http.Reque
   http.RequestMethod.PUT, http.RequestMethod.DELETE, http.RequestMethod.HEAD];
 export const TYPES: string[] = ['application/json', 'text/plain', 'application/x-www-form-urlencoded'];
 
+// The editor never imports headers from observed traffic. Keep transport and credential fields out.
+export function testHeaders(input: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (input.length > 4096) throw new Error('测试头过长');
+  for (const line of input.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const match = /^(Accept|Accept-Language|Cache-Control|If-None-Match|If-Modified-Since|X-Request-ID|X-Test-[A-Za-z0-9-]{1,32}): *([\x20-\x7e]{1,512})$/i.exec(line);
+    if (!match || !match[2].trim() || /token|secret|password|auth|cookie|key/i.test(match[1])) {
+      throw new Error('测试头格式不正确或名称不在允许列表');
+    }
+    const name = match[1].toLowerCase();
+    if (result[name] !== undefined) throw new Error('测试头名称重复');
+    result[name] = match[2].trim();
+  }
+  return result;
+}
+
 export function originOf(address: string): string {
   if (address.length > 4096 || /[\s\\#\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(address)) return '';
   const match = /^(https?:\/\/)([a-z0-9._-]+|\[[a-f0-9:]+\])(?::([0-9]{1,5}))?(?=[/?]|$)/i.exec(address);

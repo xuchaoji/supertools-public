@@ -1,4 +1,17 @@
+export class FramePreview {
+  outgoing: boolean = false;
+  at: number = 0;
+  opcode: number = 1;
+  text: string = '';
+}
+
 export class ProxySession {
+  protocol: string = '';
+  dnsMs: number = -1;
+  connectMs: number = -1;
+  waitMs: number = -1;
+  receiveMs: number = -1;
+  frames: FramePreview[] = [];
   id: string = `${Date.now()}-${Math.random()}`;
   time: number = Date.now();
   duration: number = 0;

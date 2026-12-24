@@ -36,6 +36,8 @@ class Flow {
   private fragments: number = 0;
   private timer: number = -1;
   private ready: boolean = false;
+  private sentAt: number = 0;
+  private firstAt: number = 0;
   private responded: boolean = false;
   private closed: boolean = false;
   private upstreamReady: (() => void) | null = null;
@@ -134,10 +136,13 @@ class Flow {
 
   private async open(): Promise<void> {
     this.timeout(20000);
+    const lookup = Date.now();
     const target = await resolveIp(this.request.host, false);
     const proxy = this.config.upstreamHost;
     const ip = proxy ? await resolveIp(proxy, true) : target;
     if (this.closed) return;
+    const connecting = Date.now();
+    this.s.dnsMs = Math.max(0, connecting - lookup);
     const remote = socket.constructTCPSocketInstance();
     this.remote = remote;
     remote.on('error', () => this.remoteClosed('上游连接异常'));
@@ -155,7 +160,10 @@ class Flow {
       await established;
       if (this.closed) return;
     }
+    this.sentAt = Date.now();
+    this.s.connectMs = Math.max(0, this.sentAt - connecting);
     if (this.request.tunnel) {
+      this.s.protocol = 'CONNECT';
       this.s.status = 200;
       this.responded = true;
       await this.sendClient(bytes('HTTP/1.1 200 Connection Established\r\n\r\n'));
@@ -194,6 +202,9 @@ class Flow {
       const code = this.responseHead.status();
       if (code === 101) throw new Error('upgrade');
       if (code >= 200) {
+        this.firstAt = Date.now();
+        this.s.waitMs = Math.max(0, this.firstAt - this.sentAt);
+        this.s.protocol = this.responseHead.first.split(' ')[0];
         this.s.status = code;
         this.s.responseHeaders = this.responseHead.lines.join('\r\n');
         this.body.init(this.responseHead, this.s);
@@ -249,6 +260,7 @@ class Flow {
     closeClient(this.client);
     try { this.remote?.close().catch(() => {}); } catch (_) { /* already closed */ }
     this.s.duration = Date.now() - this.s.time;
+    if (this.firstAt) this.s.receiveMs = Math.max(0, Date.now() - this.firstAt);
     this.s.error = reason;
     if (!this.request.tunnel) {
       this.s.requestBody = this.upload.text();

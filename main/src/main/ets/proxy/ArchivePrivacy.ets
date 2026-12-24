@@ -1,5 +1,5 @@
 import { util } from '@kit.ArkTS';
-import { ProxySession } from './Models';
+import { FramePreview, ProxySession } from './Models';
 
 export const PREVIEW_BYTES = 64 * 1024;
 export const MAX_HEADERS = 16 * 1024;
@@ -63,7 +63,7 @@ function parameters(raw: string, strict: boolean): string {
 // Preserve ordinary routes, not userinfo, fragments, matrix parameters or credential segments.
 function address(raw: string, target: ProxySession, strict: boolean): void {
   if (typeof raw !== 'string' || raw.length > 16384 || /[\x00-\x20\\\x7f]/.test(raw)) return;
-  const match = /^(https?):\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?/i.exec(raw);
+  const match = /^(https?|wss?):\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?/i.exec(raw);
   if (!match) return;
   const authority = match[2].slice(match[2].lastIndexOf('@') + 1).toLowerCase();
   const parts = /^(\[[a-f0-9:.]+\]|[a-z0-9_.-]{1,253})(?::(\d{1,5}))?$/.exec(authority);
@@ -168,12 +168,36 @@ function count(value: number): number {
   return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER ? Math.floor(value) : 0;
 }
 
+function elapsed(ms: number): number {
+  return Number.isFinite(ms) && ms >= 0 && ms <= Number.MAX_SAFE_INTEGER ? Math.round(ms) : -1;
+}
+
 // Rebuild rather than clone: extra fields from untrusted JSON must never cross this boundary.
 export function project(s: ProxySession, strict: boolean): ProxySession {
   const out = new ProxySession();
   if (typeof s.id === 'string' && /^\d{1,16}-[\d.e-]{1,32}$/.test(s.id)) out.id = s.id;
   out.time = count(s.time) <= 8640000000000000 ? count(s.time) : 0;
   out.duration = count(s.duration);
+  if (typeof s.protocol === 'string' && /^(HTTP\/[123](\.[01])?|h[23]|CONNECT|WSS?)$/i.test(s.protocol)) {
+    out.protocol = s.protocol;
+  }
+  out.dnsMs = elapsed(s.dnsMs);
+  out.connectMs = elapsed(s.connectMs);
+  out.waitMs = elapsed(s.waitMs);
+  out.receiveMs = elapsed(s.receiveMs);
+  if (!strict && s.source === 'HAR' && Array.isArray(s.frames)) {
+    let remaining = PREVIEW_BYTES;
+    for (const f of s.frames.slice(0, 100)) {
+      const row = new FramePreview();
+      row.outgoing = f.outgoing === true;
+      row.at = count(f.at);
+      row.opcode = count(f.opcode);
+      row.text = f.opcode === 1 ? body(f.text, false, out, false) : '';
+      remaining -= byteSize(row.text);
+      if (remaining < 0) { out.truncated = true; break; }
+      out.frames.push(row);
+    }
+  } else if (s.frames?.length) out.truncated = true;
   out.source = typeof s.source === 'string' && /^(HAR|重发|[\da-fA-F:.]{1,45})$/.test(s.source) ? s.source : '';
   out.method = typeof s.method === 'string' && /^[a-zA-Z-]{1,24}$/.test(s.method) ? s.method.toUpperCase() : 'OTHER';
   out.truncated = s.truncated === true;
