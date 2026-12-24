@@ -16,29 +16,22 @@ function positiveOrZero(value: Object): number {
   return Number.isFinite(n) && n >= 0 ? n : -1;
 }
 
-function localTime(ms: number): string {
-  const date = new Date(ms);
-  if (!Number.isFinite(date.getTime())) return '';
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hour = String(date.getHours()).padStart(2, '0');
-  const minute = String(date.getMinutes()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day} ${hour}:${minute}`;
-}
-
-function resetTime(data: QuotaFields, now: number): string {
-  for (const key of ['reset_at', 'resetAt', 'reset_time', 'resetTime']) {
+export function resetTime(payload: Object, now: number): number {
+  const data = fields(payload);
+  for (const key of ['reset_at', 'resets_at', 'resetAt', 'reset_time', 'resetTime']) {
     const raw = data[key];
+    const epoch = positiveOrZero(raw);
+    if (epoch > 0 && epoch < 8.64e15) return epoch < 1e12 ? epoch * 1000 : epoch;
     if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T\d\d:\d\d/.test(raw)) {
       const ms = Date.parse(raw.replace(/(\.\d{3})\d+/, '$1'));
-      if (Number.isFinite(ms)) return localTime(ms);
+      if (ms > 0) return ms;
     }
   }
-  for (const key of ['reset_in', 'resetIn', 'ttl']) {
+  for (const key of ['reset_after_seconds', 'reset_in', 'resetIn', 'ttl']) {
     const seconds = positiveOrZero(data[key]);
-    if (seconds > 0) return localTime(now + seconds * 1000);
+    if (seconds >= 0 && now + seconds * 1000 < 8.64e15) return now + seconds * 1000;
   }
-  return '';
+  return 0;
 }
 
 function kimiWindow(item: QuotaFields, detail: QuotaFields, index: number): string {
@@ -89,7 +82,7 @@ function pluginRows(data: QuotaFields, now: number): QuotaLine[] {
     if (typeof key !== 'string' || typeof label !== 'string' || !label.trim() || metric['format'] === 'currency' ||
       metric['unit'] !== '%' || typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return;
     if (!/^remaining(?:_percent|_percentage)?$/i.test(key.trim())) return;
-    rows.push({ title: `剩余额度 ${i + 1}`, remaining: Math.round(value), reset: '' });
+    rows.push({ title: `剩余额度 ${i + 1}`, remaining: Math.round(value), reset: 0 });
   });
   return rows;
 }

@@ -1,7 +1,7 @@
 import { CpaAction, CpaSearch } from './CpaControls';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { CpamcClient, CredentialRow } from '../utils/CpamcClient';
-import { QuotaLine } from '../utils/CpaQuota';
+import { QuotaLine, resetHint } from '../utils/CpaQuota';
 import { GlassCard } from './GlassCard';
 
 interface Snapshot { id: string; lines: QuotaLine[]; note: string }
@@ -17,7 +17,25 @@ export struct CpaQuotas {
   @State private progress: string = '';
   private generation: number = 0;
 
-  aboutToDisappear(): void { this.generation++; }
+  @State private now: number = Date.now();
+  private timer: number = -1;
+
+  aboutToDisappear(): void {
+    this.generation++;
+    if (this.timer !== -1) clearInterval(this.timer);
+    this.timer = -1;
+  }
+
+  private updateClock(): void {
+    this.now = Date.now();
+    const pending = this.items.some((item: Snapshot) => item.lines.some((line: QuotaLine) => line.reset > this.now));
+    if (pending && this.timer === -1) {
+      this.timer = setInterval(() => { this.updateClock(); }, 60000);
+    } else if (!pending && this.timer !== -1) {
+      clearInterval(this.timer);
+      this.timer = -1;
+    }
+  }
 
   private eligible(): CredentialRow[] {
     return this.rows.filter((r: CredentialRow) => !!r.index && !!r.quotaKind && !r.disabled);
@@ -52,6 +70,7 @@ export struct CpaQuotas {
       }
       if (ticket !== this.generation) return;
       this.items = [...this.items.filter((v: Snapshot) => v.id !== item.id), item];
+      this.updateClock();
       if (item.note === '上游限流，请稍后重试') break;
     }
     this.current = '';
@@ -78,7 +97,11 @@ export struct CpaQuotas {
             }.width('100%')
             Progress({value: line.remaining, total: 100, type: ProgressType.Linear}).width('100%')
               .backgroundColor(ImmersiveStyles.inputBg()).color(line.remaining <= 10 ? $r('app.color.cpa_negative') : $r('app.color.cpa_positive')).style({strokeWidth: 7})
-            if (line.reset) { Text(`重置 ${line.reset}`).fontSize(12).fontColor($r('app.color.cpa_secondary')) }
+            if (line.reset > 0) {
+              Text(resetHint(line.reset, this.now)).fontSize(13).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.cpa_accent'))
+              Text(new Date(line.reset).toLocaleString()).fontSize(12).fontColor($r('app.color.cpa_secondary'))
+            }
           }.alignItems(HorizontalAlign.Start)
         }, (v: QuotaLine, i: number) => `${i}:${JSON.stringify(v)}`)
         Text(result.note).fontSize(12).fontColor($r('app.color.cpa_secondary'))

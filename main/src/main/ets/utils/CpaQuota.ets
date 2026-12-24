@@ -1,6 +1,6 @@
-import { extraQuota } from './CpaQuotaExtra';
+import { extraQuota, resetTime } from './CpaQuotaExtra';
 
-export interface QuotaLine { title: string; remaining: number; reset: string }
+export interface QuotaLine { title: string; remaining: number; reset: number }
 interface UsageWindow {
   used_percent?: number;
   limit_window_seconds?: number;
@@ -18,19 +18,24 @@ interface Usage {
 interface Additional { rate_limit?: Limit }
 interface Relay { status_code?: number; body?: Object }
 
-function when(w: UsageWindow): string {
-  let ms = 0;
-  if (typeof w.reset_at === 'number') ms = w.reset_at * (w.reset_at < 1e12 ? 1000 : 1);
-  else if (typeof w.resets_at === 'string') ms = Date.parse(w.resets_at);
-  else if (typeof w.reset_after_seconds === 'number') ms = Date.now() + w.reset_after_seconds * 1000;
-  return ms > 0 && ms < 8.64e15 ? new Date(ms).toLocaleString() : '';
+export function resetHint(reset: number, now: number): string {
+  if (!Number.isFinite(reset) || reset <= 0) return '';
+  const delta = reset - now;
+  if (delta <= 0) return '已到重置时间，请刷新额度';
+  if (delta < 60000) return '不到 1 分钟后重置';
+  const minutes = Math.floor(delta / 60000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `${days} 天` + (hours % 24 ? ` ${hours % 24} 小时` : '') + '后重置';
+  if (hours > 0) return `${hours} 小时` + (minutes % 60 ? ` ${minutes % 60} 分钟` : '') + '后重置';
+  return `${minutes} 分钟后重置`;
 }
 
 function addWindow(out: QuotaLine[], title: string, w?: UsageWindow): void {
   if (!w) return;
   const used = w.used_percent ?? w.utilization;
   if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) return;
-  out.push({title: title, remaining: Math.max(0, Math.round((100 - used) * 10) / 10), reset: when(w)});
+  out.push({title: title, remaining: Math.max(0, Math.round((100 - used) * 10) / 10), reset: resetTime(w, Date.now())});
 }
 
 function addLimit(out: QuotaLine[], prefix: string, limit?: Limit): void {
