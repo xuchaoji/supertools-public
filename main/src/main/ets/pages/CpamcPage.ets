@@ -624,23 +624,25 @@ struct CpamcPage {
   @Builder
   private pageContent() {
     Column() {
-      GlassCard() {
-        Row({space: 10}) {
-          Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
-            .accessibilityText('返回').onClick(() => { this.goBack(); })
-          Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
-          Blank()
-          if (this.busy) {
-            LoadingProgress().width(24).height(24)
-          } else if (this.online && !this.preview && this.tab < 2) {
-            Image($r('app.media.cpa_refresh')).width(38).height(38).padding(8).fillColor(BLUE)
-              .accessibilityText('刷新凭据').onClick(() => this.reload())
-          }
-          if (this.online || this.busy) {
-            CpaAction({ label: this.preview ? '退出示例' : this.online ? '断开' : '取消', inset: 12, tall: 36,
-              onAction: () => { this.disconnect(); } })
-          }
-        }.width('100%').padding({left: 8, right: 12, top: 6, bottom: 6})
+      Column() {
+        GlassCard() {
+          Row({space: 10}) {
+            Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
+              .accessibilityText('返回').onClick(() => { this.goBack(); })
+            Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
+            Blank()
+            if (this.busy) {
+              LoadingProgress().width(24).height(24)
+            } else if (this.online && !this.preview && this.tab < 2) {
+              Image($r('app.media.cpa_refresh')).width(38).height(38).padding(8).fillColor(BLUE)
+                .accessibilityText('刷新凭据').onClick(() => this.reload())
+            }
+            if (this.online || this.busy) {
+              CpaAction({ label: this.preview ? '退出示例' : this.online ? '断开' : '取消', inset: 12, tall: 36,
+                onAction: () => { this.disconnect(); } })
+            }
+          }.width('100%').padding({left: 8, right: 12, top: 6, bottom: 6})
+        }
       }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, top: 6})
       if (this.warning) {
         GlassCard() {
