@@ -12,6 +12,10 @@
 - 衬底只在壁纸下方容器的图片与正文之间，卡片在内容背后补色；独立 DSH 面板关闭 wallpaperSurface。按钮保留显式底色。不要在视频、二维码、网页、裁切预览之上盖层。
 - 回归：用黑白交错照片检查浅深色、开关光感、四档切换及冷启动恢复；确认移除壁纸、未设置壁纸时无额外衬底，底栏不截断、独立任务切换正常。
 
+## CPAMC 路由半模态
+
+原先编辑弹层只借用底栏背景和模糊，内部卡片不能替代弹层材质。API 26 及以上支持时使用 SheetOptions.systemMaterial，不同时设置弹层背景或模糊，不再嵌套 PanelTabs。柔和档用厚材质，标准和精致用常规材质，精致开启光效。检查单项编辑、批量编辑及核对页，含深浅色、关闭光感、输入法避让和下滑取消。
+
 ## 为什么是两种 Tabs
 
 [API 26 Release 行为变更](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/changelogs-for-all-apps-7003)限制了普通容器的材质生效区域。接口可编译不表示任意位置可见。项目采用的“方案 A”是复用底部 TabBar 的实验布局，并非官方向所有卡片开放的新接口。系统支持范围与功耗建议分别见[官方 FAQ](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-faq)和[功耗优化](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/arkts-immersive-light-sense-constraints)。

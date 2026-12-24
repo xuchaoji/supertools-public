@@ -1,5 +1,6 @@
 import { mediaquery } from '@kit.ArkUI';
 import { CpaAction, CpaSearch } from './CpaControls';
+import { LightSense } from '../utils/LightSense';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { CpamcClient } from '../utils/CpamcClient';
 import { RouteMember, RouteChange, RouteMembers } from '../utils/CpaRouteMembers';
@@ -385,7 +386,7 @@ export struct CpaRouteBoard {
       TextInput({text: isWeight ? this.weight : this.priority,
         placeholder: isWeight && this.restore ? '默认 1' : this.batch ? '保持原值' : '输入整数'})
         .type(isWeight ? InputType.Number : InputType.Normal).layoutWeight(1).height(48)
-        .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
+        .backgroundColor($r('app.color.reading_input')).fontColor(INK).placeholderColor(MUTED)
         .borderRadius(ImmersiveStyles.inputRadius())
         .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.inputRim(this.isDark) })
         .fontSize(19).textAlign(TextAlign.Center).onChange((s: string) => {
@@ -400,78 +401,94 @@ export struct CpaRouteBoard {
 
   @Builder
   private editor() {
-    GlassCard() {
-      Column({space: 12}) {
-        if (!this.batch) {
-          Text(this.focused()?.title || '').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
-          Text(`${this.focused()?.family} · 当前优先级 ${this.focused()?.priority}` +
-            (this.applicable(true) ? ` · 权重 ${weightLabel(this.focused()?.weight ?? null)}` : ' · 分组设置'))
-            .fontSize(13).fontColor(MUTED)
-        } else {
-          Text(`编辑所选 · ${this.selected.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
-          Text('留空保留原值，只修改适用的成员。').fontSize(13).fontColor(MUTED)
+    Column({space: 12}) {
+      if (!this.batch) {
+        Text(this.focused()?.title || '').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
+        Text(`${this.focused()?.family} · 当前优先级 ${this.focused()?.priority}` +
+          (this.applicable(true) ? ` · 权重 ${weightLabel(this.focused()?.weight ?? null)}` : ' · 分组设置'))
+          .fontSize(13).fontColor(MUTED)
+      } else {
+        Text(`编辑所选 · ${this.selected.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
+        Text('留空保留原值，只修改适用的成员。').fontSize(13).fontColor(MUTED)
+      }
+      if (this.applicable(false)) {
+        Text(this.batch ? `优先级 · ${this.applicable(false)} 项` : '优先级 · 数值越大越优先').fontSize(14).fontColor(INK)
+        this.stepper(false)
+      }
+      if (this.applicable(true)) {
+        Row() {
+          Text(this.batch ? `权重 · ${this.applicable(true)} 项` : '权重').fontSize(14).fontColor(INK).layoutWeight(1)
+          CpaAction({ label: this.restore ? '已选默认值' : '恢复默认', selected: this.restore,
+            onAction: () => { this.restore = !this.restore; this.weight = ''; this.hint = ''; } })
+        }.width('100%')
+        this.stepper(true)
+        Row({space: 6}) {
+          ForEach(['0', '1', '2', '5', '10'], (n: string) => {
+            CpaAction({ label: n, wide: true, selected: !this.restore && this.weight === n,
+              onAction: () => { this.restore = false; this.weight = n; this.hint = ''; } }).layoutWeight(1)
+          })
+        }.width('100%')
+        if (this.share()) {
+          Text(this.share()).fontSize(16).fontWeight(FontWeight.Medium).fontColor(BLUE)
+          Text('按同提供商、同组、同优先级的可编辑启用成员估算。仅加权轮询时参考，未计模型、冷却及会话亲和。')
+            .fontSize(12).lineHeight(18).fontColor(MUTED)
         }
-        if (this.applicable(false)) {
-          Text(this.batch ? `优先级 · ${this.applicable(false)} 项` : '优先级 · 数值越大越优先').fontSize(14).fontColor(INK)
-          this.stepper(false)
+        if (!this.restore && this.weight.trim() && Number(this.weight) === 0) {
+          Text('权重为 0 不等于恢复默认，请核对后再保存。').fontColor($r('app.color.cpa_warning')).fontSize(13)
         }
-        if (this.applicable(true)) {
-          Row() {
-            Text(this.batch ? `权重 · ${this.applicable(true)} 项` : '权重').fontSize(14).fontColor(INK).layoutWeight(1)
-            CpaAction({ label: this.restore ? '已选默认值' : '恢复默认', selected: this.restore,
-              onAction: () => { this.restore = !this.restore; this.weight = ''; this.hint = ''; } })
-          }.width('100%')
-          this.stepper(true)
-          Row({space: 6}) {
-            ForEach(['0', '1', '2', '5', '10'], (n: string) => {
-              CpaAction({ label: n, wide: true, selected: !this.restore && this.weight === n,
-                onAction: () => { this.restore = false; this.weight = n; this.hint = ''; } }).layoutWeight(1)
-            })
-          }.width('100%')
-          if (this.share()) {
-            Text(this.share()).fontSize(16).fontWeight(FontWeight.Medium).fontColor(BLUE)
-            Text('按同提供商、同组、同优先级的可编辑启用成员估算。仅加权轮询时参考，未计模型、冷却及会话亲和。')
-              .fontSize(12).lineHeight(18).fontColor(MUTED)
-          }
-          if (!this.restore && this.weight.trim() && Number(this.weight) === 0) {
-            Text('权重为 0 不等于恢复默认，请核对后再保存。').fontColor($r('app.color.cpa_warning')).fontSize(13)
-          }
-        }
-        if (this.hint) { Text(this.hint).fontColor(INK).fontSize(13).padding(8).backgroundColor('#26F79824').borderRadius(8) }
-        CpaAction({ label: this.batch ? '加入草稿并预览' : '保存到服务器', wide: true, primary: true,
-          tall: 46, active: !this.pending, onAction: () => this.stage() })
-      }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
-    }
+      }
+      if (this.hint) { Text(this.hint).fontColor(INK).fontSize(13).padding(8).backgroundColor('#26F79824').borderRadius(8) }
+      CpaAction({ label: this.batch ? '加入草稿并预览' : '保存到服务器', wide: true, primary: true,
+        tall: 46, active: !this.pending, onAction: () => this.stage() })
+    }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
+      .borderRadius(ImmersiveStyles.cardRadius()).backgroundColor($r('app.color.cpa_surface'))
   }
 
   @Builder
   private preview() {
-    GlassCard() {
-      Column({space: 12}) {
-        Text(`待提交 · ${this.draft.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
-        Text('包括其他分页与筛选外的修改。离开路由页后草稿不保留。').fontColor(MUTED).fontSize(13)
-        ForEach(this.members.filter((r: RouteMember) => !!this.delta(r)).slice(0, this.previewLimit), (r: RouteMember) => {
-          Divider().opacity(0.45)
-          Row() {
-            Column({space: 5}) {
-              Text(`${r.family} · ${r.group} · ${r.title}`).fontSize(14).fontColor(INK).wordBreak(WordBreak.BREAK_ALL)
-              Text(this.delta(r)).fontColor(INK).fontWeight(FontWeight.Medium).fontSize(14)
-            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            CpaAction({ label: '撤销', fontSize: 13, onAction: () => {
-              this.draft = this.draft.filter((c: RouteChange) => c.id !== r.id);
-              if (!this.draft.length) this.dismiss();
-              this.notice = '';
-            } })
-          }.width('100%')
-        }, (r: RouteMember) => JSON.stringify([r.id, this.delta(r)]))
-        if (this.draft.length > this.previewLimit) {
-          CpaAction({ label: '查看更多修改', onAction: () => { this.previewLimit += PAGE_SIZE; } })
-        }
-        if (this.selected.length) { Text('请先加入草稿或清空当前选择。').fontSize(13).fontColor(MUTED) }
-        CpaAction({ label: `提交 ${this.draft.length} 项修改`, wide: true, primary: true, tall: 44,
-          active: !this.selected.length, onAction: () => this.confirm(true) })
-      }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
+    Column({space: 12}) {
+      Text(`待提交 · ${this.draft.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
+      Text('包括其他分页与筛选外的修改。离开路由页后草稿不保留。').fontColor(MUTED).fontSize(13)
+      ForEach(this.members.filter((r: RouteMember) => !!this.delta(r)).slice(0, this.previewLimit), (r: RouteMember) => {
+        Divider().opacity(0.45)
+        Row() {
+          Column({space: 5}) {
+            Text(`${r.family} · ${r.group} · ${r.title}`).fontSize(14).fontColor(INK).wordBreak(WordBreak.BREAK_ALL)
+            Text(this.delta(r)).fontColor(INK).fontWeight(FontWeight.Medium).fontSize(14)
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          CpaAction({ label: '撤销', fontSize: 13, onAction: () => {
+            this.draft = this.draft.filter((c: RouteChange) => c.id !== r.id);
+            if (!this.draft.length) this.dismiss();
+            this.notice = '';
+          } })
+        }.width('100%')
+      }, (r: RouteMember) => JSON.stringify([r.id, this.delta(r)]))
+      if (this.draft.length > this.previewLimit) {
+        CpaAction({ label: '查看更多修改', onAction: () => { this.previewLimit += PAGE_SIZE; } })
+      }
+      if (this.selected.length) { Text('请先加入草稿或清空当前选择。').fontSize(13).fontColor(MUTED) }
+      CpaAction({ label: `提交 ${this.draft.length} 项修改`, wide: true, primary: true, tall: 44,
+        active: !this.selected.length, onAction: () => this.confirm(true) })
+    }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
+      .borderRadius(ImmersiveStyles.cardRadius()).backgroundColor($r('app.color.cpa_surface'))
+  }
+
+  private sheetOptions(): SheetOptions {
+    const level = LightSense.getLevel();
+    const options: SheetOptions = {
+      height: SheetSize.LARGE, showClose: false, dragBar: true,
+      onDisappear: () => this.dismiss()
+    };
+    const material = LightSense.sheetMaterial(level);
+    if (material !== undefined) {
+      options.systemMaterial = material;
+    } else if (level > LightSense.LEVEL_OFF) {
+      options.backgroundColor = ImmersiveStyles.tabBarBase(this.isDark);
+      options.blurStyle = ImmersiveStyles.tabBarBlurStyle();
+    } else {
+      options.backgroundColor = $r('sys.color.background_secondary');
     }
+    return options;
   }
 
   @Builder
@@ -532,10 +549,6 @@ export struct CpaRouteBoard {
         }
       }
     }.width('100%')
-    .bindSheet(this.sheet !== '', this.editSheet(), {
-      height: SheetSize.LARGE, showClose: false, dragBar: true,
-      backgroundColor: ImmersiveStyles.tabBarBase(this.isDark), blurStyle: ImmersiveStyles.tabBarBlurStyle(),
-      onDisappear: () => this.dismiss()
-    })
+    .bindSheet(this.sheet !== '', this.editSheet(), this.sheetOptions())
   }
 }

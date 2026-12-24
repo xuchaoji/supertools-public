@@ -166,6 +166,19 @@ export class LightSense {
     return LightSense.uiMaterialSupported;
   }
 
+  /** 半模态内容需要比底栏更稳定的文字背景。 */
+  static sheetMaterial(level: number): uiMaterial.ImmersiveMaterial | undefined {
+    if (level <= LightSense.LEVEL_OFF || !LightSense.supportsSystemMaterial()) return undefined;
+    try {
+      return new uiMaterial.ImmersiveMaterial({
+        style: level === LightSense.LEVEL_GENTLE ? uiMaterial.ImmersiveStyle.THICK : uiMaterial.ImmersiveStyle.REGULAR,
+        lightEffect: level >= LightSense.LEVEL_EXQUISITE ? {} : undefined
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * 官方沉浸式系统材质（底部 TabBar 背板）。
    * 仅在 API 26+ 且系统支持时返回对象；否则返回 undefined，由调用方走手绘玻璃兜底。
