@@ -1302,11 +1302,6 @@ export struct HomePage {
 
       // 与官方 bar 的标签内容区对齐：胶囊 216 宽，左右各 12，两个入口各 96
       Stack({ alignContent: Alignment.TopStart }) {
-        if (this.wallpaperPm) {
-          Column().width(192).height(48).borderRadius(24)
-            .backgroundColor(Readability.button(this.readingLevel, true, this.isDark))
-            .hitTestBehavior(HitTestMode.None)
-        }
         this.selectedGlassPill(92, 2, 96)
 
         Row() {
