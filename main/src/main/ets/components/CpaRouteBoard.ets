@@ -498,7 +498,7 @@ export struct CpaRouteBoard {
         Text(this.sheet === 'preview' ? '核对修改' : this.batch ? '批量编辑' : '编辑路由').fontSize(20).fontWeight(FontWeight.Bold)
         Blank()
         CpaAction({ label: this.sheet === 'preview' ? '继续选择' : '取消', onAction: () => this.dismiss() })
-      }.width('100%').padding({left: 18, right: 8})
+      }.width('100%').padding({top: 16, left: 18, right: 18})
       Scroll(this.editScroll) {
         Column() {
           if (this.sheet === 'preview') { this.preview() }
