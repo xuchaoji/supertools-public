@@ -1,7 +1,8 @@
 import { CpamcClient } from '../utils/CpamcClient';
+import { GlassCard } from './GlassCard';
 
-const ROUTING: string = '/config/routing';
-const LOGS: string = '/config/observability/logs';
+const ROUTING: string = 'routing';
+const LOGS: string = 'logs';
 
 interface SettingSpec {
   group: string;
@@ -37,6 +38,30 @@ const SETTINGS: SettingSpec[] = [
     values: ['false', 'true'], labels: ['关闭', '开启'] }
 ];
 
+function sectionData(group: string, config: Record<string, Object>): Object {
+  const obs = config['observability'] as Record<string, Object>;
+  const node = group === ROUTING ? config['routing'] : obs?.['logs'];
+  if (node === undefined) return {} as Record<string, Object>;
+  return node;
+}
+
+function settingPatch(spec: SettingSpec, encoded: string): Record<string, Object> {
+  const path = spec.path.split('/');
+  const leaf: Record<string, Object> = {};
+  leaf[path[path.length - 1]] = JSON.parse(encoded) as Object;
+  if (spec.group === LOGS) return { observability: { logs: leaf } };
+  if (path.length === 2) return { routing: { retry: leaf } };
+  return { routing: leaf };
+}
+
+function strategy(raw: string): string {
+  const key = raw.trim().toLowerCase().replace(/[\s_-]/g, '');
+  if (['wrr', 'weightedroundrobin'].includes(key)) return '"weighted-round-robin"';
+  if (['ff', 'fillfirst'].includes(key)) return '"fill-first"';
+  if (['rr', 'roundrobin', ''].includes(key)) return '"round-robin"';
+  return 'invalid';
+}
+
 // Keep only the known scalar settings. Unknown strings and unexpected types are never rendered.
 function projectSettings(group: string, reply: Object): string[] {
   if (!reply || typeof reply !== 'object' || Array.isArray(reply)) throw new Error('配置格式不符');
@@ -49,6 +74,7 @@ function projectSettings(group: string, reply: Object): string[] {
       return 'invalid';
     }
     const value = path.length === 1 ? root[path[0]] : retry?.[path[1]];
+    if (spec.path === 'strategy' && typeof value === 'string') return strategy(value);
     if (value === undefined) return '';
     if (path.length > 1) return typeof value === 'number' && Number.isSafeInteger(value) ? `${value}` : 'invalid';
     if (typeof value !== 'string' && typeof value !== 'boolean') return 'invalid';
@@ -58,7 +84,7 @@ function projectSettings(group: string, reply: Object): string[] {
 }
 
 function displaySetting(spec: SettingSpec, encoded: string): string {
-  if (!encoded) return '未配置';
+  if (!encoded) return spec.path === 'strategy' ? '默认 · 轮询' : '使用服务默认值';
   if (encoded === 'invalid') return '暂不支持';
   const slot = spec.values.indexOf(encoded);
   return slot >= 0 ? spec.labels[slot] : `${encoded}${spec.path === 'retry/max-retry-interval' ? ' 秒' : ''}`;
@@ -67,6 +93,9 @@ function displaySetting(spec: SettingSpec, encoded: string): string {
 @Component
 export struct CpaConfig {
   client!: CpamcClient;
+  routeMode: boolean = false;
+  openRoute: () => void = () => {};
+  @State private editable: boolean = false;
   @State private routing: string[] = [];
   @State private logs: string[] = [];
   @State private busy: boolean = false;
@@ -83,7 +112,8 @@ export struct CpaConfig {
   }
 
   private async readGroup(client: CpamcClient, group: string): Promise<string[]> {
-    return projectSettings(group, await client.request(group));
+    const snapshot = await client.configSnapshot();
+    return projectSettings(group, sectionData(group, snapshot.data));
   }
 
   private setGroup(group: string, values: string[]): void {
@@ -97,21 +127,25 @@ export struct CpaConfig {
     this.busy = true;
     this.notice = '';
     this.failed = false;
-    for (const group of [ROUTING, LOGS]) {
-      let values: string[] = [];
-      try {
-        values = await this.readGroup(client, group);
-      } catch {
-        // Missing sections (404) are not evidence that all their switches are off.
-      }
+    const group = this.routeMode ? ROUTING : LOGS;
+    this.editable = false;
+    try {
+      const snapshot = await client.configSnapshot();
       if (ticket !== this.generation || client !== this.client) return;
-      this.setGroup(group, values);
+      this.setGroup(group, projectSettings(group, sectionData(group, snapshot.data)));
+      this.editable = !!snapshot.etag;
+      if (!this.editable) this.notice = '当前只读：未收到配置版本 ETag，请检查反向代理。';
+    } catch (e) {
+      if (ticket !== this.generation || client !== this.client) return;
+      this.setGroup(group, []);
+      this.failed = true;
+      this.notice = (e as Error).message;
     }
     this.busy = false;
   }
 
   private confirm(spec: SettingSpec, index: number, before: string, next: string): void {
-    if (this.busy || before === next || before === 'invalid' || !spec.values.includes(next)) return;
+    if (!this.editable || this.busy || before === next || before === 'invalid' || !spec.values.includes(next)) return;
     const ticket = this.generation;
     const client = this.client;
     this.getUIContext().showAlertDialog({
@@ -132,7 +166,8 @@ export struct CpaConfig {
     this.failed = false;
     let sent = false;
     try {
-      const latest = await this.readGroup(client, spec.group);
+      const snapshot = await client.configSnapshot();
+      const latest = projectSettings(spec.group, sectionData(spec.group, snapshot.data));
       if (ticket !== this.generation || client !== this.client) return;
       if (latest[index] !== before) {
         this.setGroup(spec.group, latest);
@@ -141,18 +176,18 @@ export struct CpaConfig {
         return;
       }
       sent = true;
-      await client.request(`${spec.group}/${spec.path}`, 'PUT', next);
+      await client.patchConfig(settingPatch(spec, next), snapshot.etag);
       if (ticket !== this.generation || client !== this.client) return;
       const verified = await this.readGroup(client, spec.group);
       if (ticket !== this.generation || client !== this.client) return;
       this.setGroup(spec.group, verified);
       this.failed = verified[index] !== next;
       this.notice = this.failed ? '回读结果与预期不一致，请核对服务器配置。' : `${spec.title}已更新并核对`;
-    } catch {
+    } catch (e) {
       if (ticket !== this.generation || client !== this.client) return;
       this.failed = true;
-      this.setGroup(spec.group, []);
-      this.notice = sent ? '修改结果未确认，请刷新核对后再操作。' : '无法核对最新设置，未提交修改。';
+      this.editable = false;
+      this.notice = (sent ? '请刷新核对。' : '未提交修改。') + (e as Error).message;
     } finally {
       if (ticket === this.generation && client === this.client) this.busy = false;
     }
@@ -167,7 +202,23 @@ export struct CpaConfig {
         Text(displaySetting(spec, current)).fontSize(13).fontColor($r('sys.color.font_secondary'))
       }.width('100%').margin({ top: 5 })
       Text(spec.hint).fontSize(13).lineHeight(20).fontColor($r('sys.color.font_secondary'))
-      if (current !== 'invalid') {
+      if (spec.path === 'strategy') {
+        ForEach(spec.values, (value: string, slot: number) => {
+          Row({space: 12}) {
+            Column({space: 4}) {
+              Text(spec.labels[slot]).fontSize(16).fontWeight(FontWeight.Medium)
+              Text(['依次轮换同优先级的可用凭据', '按权重分担请求，可在成员面板调节', '优先使用排在前面的可用凭据'][slot])
+                .fontSize(13).fontColor($r('sys.color.font_secondary')).lineHeight(19)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            if (value === current || (!current && slot === 0)) {
+              Text('当前').fontColor('#246BFD').fontSize(13).fontWeight(FontWeight.Bold)
+            }
+          }.width('100%').padding(14).borderRadius(14)
+            .backgroundColor(value === current || (!current && slot === 0) ? '#20246BFD' : '#118797AB')
+            .enabled(this.editable && !this.busy && current !== 'invalid')
+            .onClick(() => this.confirm(spec, index, current, value))
+        }, (value: string) => value)
+      } else if (current !== 'invalid') {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(spec.values, (value: string, slot: number) => {
             Button(spec.labels[slot]).fontSize(14).constraintSize({ minHeight: 36 })
@@ -176,7 +227,7 @@ export struct CpaConfig {
               .backgroundColor(value === current ? '#246BFD' : '#18246BFD')
               .onClick(() => this.confirm(spec, index, current, value))
           }, (value: string) => value)
-        }.width('100%').enabled(!this.busy)
+        }.width('100%').enabled(!this.busy && this.editable)
       }
     }.alignItems(HorizontalAlign.Start).width('100%')
   }
@@ -206,7 +257,7 @@ export struct CpaConfig {
     Column({ space: 16 }) {
       Row({ space: 10 }) {
         Column({ space: 5 }) {
-          Text('服务设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+          Text(this.routeMode ? '全局调度' : '服务设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
           Text('逐项确认修改，保存后自动核对').fontSize(13).fontColor($r('sys.color.font_secondary'))
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (this.busy) {
@@ -219,8 +270,12 @@ export struct CpaConfig {
         Text(this.notice).fontSize(14).fontColor($r('sys.color.font_primary')).width('100%').padding(14)
           .borderRadius(14).backgroundColor(this.failed ? '#24E58A00' : '#20246BFD')
       }
-      this.section('路由与重试', ROUTING, this.routing)
-      this.section('日志记录', LOGS, this.logs)
+      if (this.routeMode) {
+        GlassCard() { this.section('策略与重试', ROUTING, this.routing) }
+      } else {
+        Button('路由策略与成员权重   ›').width('100%').buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.openRoute())
+        GlassCard() { this.section('日志记录', LOGS, this.logs) }
+      }
     }.width('100%')
   }
 }

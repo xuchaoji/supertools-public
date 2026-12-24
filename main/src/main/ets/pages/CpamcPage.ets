@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { AppUtil, PreferencesUtil } from '@pura/harmony-utils';
 import { GlassCard } from '../components/GlassCard';
 import { CpaConfig } from '../components/CpaConfig';
+import { CpaRouteBoard } from '../components/CpaRouteBoard';
 import { CpaLogs } from '../components/CpaLogs';
 import { CpaProviders } from '../components/CpaProviders';
 import { CpaQuotas } from '../components/CpaQuotas';
@@ -45,9 +46,19 @@ struct CpamcPage {
   @State private preview: boolean = false;
   @State private pools: Pool[] = [];
   private scroll: Scroller = new Scroller();
-  private titles: string[] = ['总览', '凭据', '额度', '渠道', '日志', '设置'];
+  private routeDirty: boolean = false;
+  @State private routePart: number = 0;
+  @State private boardOpened: boolean = false;
+  private routeCallback(active: CpamcClient): () => void {
+    return () => {
+      if (active !== this.client) return;
+      this.routeDirty = true;
+      if (this.tab < 2 && this.online && !this.busy) this.reload();
+    };
+  }
+  private titles: string[] = ['总览', '凭据', '额度', '渠道', '路由', '日志', '设置'];
   private icons: Resource[] = [$r('app.media.cpa_home'), $r('app.media.cpa_keys'), $r('app.media.cpa_quota'), $r('app.media.cpa_cloud'),
-    $r('app.media.cpa_logs'), $r('app.media.cpa_config')];
+    $r('app.media.cpa_route'), $r('app.media.cpa_logs'), $r('app.media.cpa_config')];
 
   aboutToAppear(): void {
     try {
@@ -91,8 +102,13 @@ struct CpamcPage {
   }
 
   private navigate(index: number): void {
+    if (index === 4 && this.tab !== 4) {
+      this.routePart = 0;
+      this.boardOpened = false;
+    }
     this.tab = index;
     this.scroll.scrollEdge(Edge.Top);
+    if (this.routeDirty && index < 2 && this.online && !this.preview && !this.busy) this.reload();
   }
 
   private inspectPool(name: string, status: number): void {
@@ -148,6 +164,7 @@ struct CpamcPage {
     this.summarize([]);
     this.preview = false;
     this.tab = 0;
+    this.routeDirty = false;
     this.detail = '';
     this.provider = '';
     this.sortFailures = false;
@@ -195,6 +212,7 @@ struct CpamcPage {
       const data = await active.list();
       if (this.client !== active) return;
       this.delay = Date.now() - start;
+      this.routeDirty = false;
       this.updated = new Date().toTimeString().slice(0, 8);
       this.summarize(data);
       this.detail = '';
@@ -564,7 +582,7 @@ struct CpamcPage {
       Row({space: 10}) {
         Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
           .accessibilityText('返回').onClick(() => this.getUIContext().getRouter().back())
-        Text(this.online ? this.titles[this.tab] : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
+        Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
         Blank()
         if (this.busy) {
           LoadingProgress().width(24).height(24)
@@ -596,9 +614,30 @@ struct CpamcPage {
           } else if (this.tab === 3) {
             CpaProviders({client: this.client!})
           } else if (this.tab === 4) {
+            Row({space: 4}) {
+              ForEach(['全局策略', '成员与权重'], (label: string, i: number) => {
+                Text(label).fontSize(15).fontWeight(FontWeight.Medium).height(40).layoutWeight(1)
+                  .textAlign(TextAlign.Center).borderRadius(18).fontColor(this.routePart === i ? Color.White : MUTED)
+                  .backgroundColor(this.routePart === i ? BLUE : Color.Transparent)
+                  .onClick(() => {
+                    this.routePart = i;
+                    if (i === 1) this.boardOpened = true;
+                    this.scroll.scrollEdge(Edge.Top);
+                  })
+              })
+            }.width('100%').padding(4).backgroundColor('#138797AB').borderRadius(22)
+            Column() {
+              CpaConfig({client: this.client!, routeMode: true})
+            }.width('100%').visibility(this.routePart === 0 ? Visibility.Visible : Visibility.None)
+            if (this.boardOpened) {
+              Column() {
+                CpaRouteBoard({client: this.client!, onChanged: this.routeCallback(this.client!)})
+              }.width('100%').visibility(this.routePart === 1 ? Visibility.Visible : Visibility.None)
+            }
+          } else if (this.tab === 5) {
             CpaLogs({client: this.client!})
           } else {
-            CpaConfig({client: this.client!})
+            CpaConfig({client: this.client!, openRoute: () => { this.navigate(4); }})
           }
         }.width('100%').constraintSize({maxWidth: 680}).padding(16)
       }.align(Alignment.Top).width('100%').layoutWeight(1)

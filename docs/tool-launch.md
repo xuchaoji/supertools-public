@@ -2,6 +2,12 @@
 
 核对基线：3.0.9，`cc655f7`。**能否看见入口、点按后在哪个任务打开、底栏是否跟随握持侧**是三套独立规则。独立任务指独立的 UIAbility 窗口和系统多任务入口，不意味着单独进程或单独存储。
 
+## CPAMC 路由与日志
+
+旧版在未显式配置 routing、observability.logs 时反复显示无法读取：隔离 v8.1.28 实测子路径 404，但根配置正常。现在[配置页](../main/src/main/ets/components/CpaConfig.ets)读取根配置，缺项显示服务默认值，识别 wrr、ff 等简写；写前重读并以 If-Match 局部 PATCH，回读核对。缺 ETag 禁止配置写入。复测空配置首次写入、旧版本号 412 和未修改兄弟字段保留。
+
+「路由 → 成员与权重」按需加载[看板](../main/src/main/ets/components/CpaRouteBoard.ets)。按模型或提供商筛选，每页 8 项；换页清空选择，跨页保留已加入的草稿，离开路由页丢弃。先改全局策略，再打开或刷新成员。原生 Key 可逐项调度，兼容组改组优先级及子 Key 权重，文件凭据逐个写入。默认权重和 0 不同。提交前预览撤销，确认后[写入服务](../main/src/main/ets/utils/CpaRouteMembers.ets)按配置版本、文件身份及旧值核对，非原子批次失败需检查已确认数量，不自动重试。
+
 ## 点按卡片时如何分流
 
 [ToolLaunch](../main/src/main/ets/utils/ToolLaunch.ets) 的 `targets` 是名称、Ability 与应用内路由的对应表；[模块清单](../main/src/main/module.json5) 决定启动模式和窗口资源。所有下列 Ability 均为 `exported: false`。

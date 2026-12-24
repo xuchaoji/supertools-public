@@ -62,6 +62,11 @@ function label(value: string | undefined): string {
   return typeof value === 'string' ? value : '';
 }
 
+export interface ConfigSnapshot {
+  data: Record<string, Object>;
+  etag: string;
+}
+
 export class CpamcClient {
   private session: rcp.Session = rcp.createSession({ requestConfiguration: {
     transfer: { autoRedirect: false, timeout: { connectMs: 6000, transferMs: 15000 } }
@@ -90,11 +95,13 @@ export class CpamcClient {
     return quotaLines(row.quotaKind, await this.request('/requests/api-call', 'POST', body));
   }
 
-  async request(path: string, method: 'GET' | 'PUT' | 'PATCH' | 'POST' = 'GET', body?: string): Promise<Object> {
+  private async exchange(path: string, method: 'GET' | 'PUT' | 'PATCH' | 'POST', body?: string, etag?: string): Promise<rcp.Response> {
     if (!this.key || !path.startsWith('/') || path.includes('..')) throw new Error('连接已关闭或路径无效。');
-    const req = new rcp.Request(this.base + '/v8/management' + path, method, {
+    const headers: rcp.RequestHeaders = {
       'Authorization': 'Bearer ' + this.key, 'Content-Type': 'application/json', 'Cache-Control': 'no-store'
-    }, body);
+    };
+    if (etag) headers['If-Match'] = etag;
+    const req = new rcp.Request(this.base + '/v8/management' + path, method, headers, body);
     let response: rcp.Response;
     try {
       response = await this.session.fetch(req);
@@ -103,9 +110,32 @@ export class CpamcClient {
     }
     const code = response.statusCode;
     if (code === 401 || code === 403) throw new Error('管理密钥不正确或服务器禁止此来源访问。');
-    if (code === 404) throw new Error('未找到 v8 管理接口，请检查地址及反向代理访问策略。');
+    if (code === 404) throw new Error('管理接口不存在（404），请检查服务版本和代理路径。');
+    if (code === 412 || code === 409) throw new Error('配置已变化，请刷新后重新确认。');
+    if (code === 428) throw new Error('服务要求配置版本标记，请检查代理是否保留 If-Match。');
     if (code < 200 || code >= 300) throw new Error(`请求失败（HTTP ${code}），请确认最终地址。`);
-    if (code === 204 || path === '/credentials/refresh') return {} as ApiReply;
+    return response;
+  }
+
+  async configSnapshot(): Promise<ConfigSnapshot> {
+    const response = await this.exchange('/config', 'GET');
+    const data = response.toJSON();
+    if (!data || Array.isArray(data) || typeof data !== 'object') throw new Error('服务未返回有效的 v8 配置对象。');
+    const headers = response.headers;
+    const name = Object.keys(headers).find((k: string) => k.toLowerCase() === 'etag');
+    const raw = name ? headers[name] : undefined;
+    const etag = Array.isArray(raw) ? raw[0] : raw;
+    return { data: data as Record<string, Object>, etag: etag?.trim() || '' };
+  }
+
+  async patchConfig(patch: Object, etag: string): Promise<void> {
+    if (!etag || etag === '*' || /[\r\n]/.test(etag)) throw new Error('缺少有效 ETag，已阻止覆盖配置。');
+    await this.exchange('/config', 'PATCH', JSON.stringify(patch), etag);
+  }
+
+  async request(path: string, method: 'GET' | 'PUT' | 'PATCH' | 'POST' = 'GET', body?: string): Promise<Object> {
+    const response = await this.exchange(path, method, body);
+    if (response.statusCode === 204 || path === '/credentials/refresh') return {} as ApiReply;
     const result = response.toJSON();
     if (!result) throw new Error('返回的不是 v8 管理数据。');
     return result;
