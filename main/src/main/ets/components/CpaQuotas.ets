@@ -27,10 +27,10 @@ export struct CpaQuotas {
 
   private visible(): CredentialRow[] { return this.filtered().slice(this.page * 10, this.page * 10 + 10); }
 
-  private id(r: CredentialRow): string { return JSON.stringify([r.name, r.index]); }
+  private quotaId(r: CredentialRow): string { return JSON.stringify([r.name, r.index]); }
 
   private snapshot(r: CredentialRow): Snapshot {
-    return this.items.find((s: Snapshot) => s.id === this.id(r)) || {id: this.id(r), lines: [], note: '尚未查询'};
+    return this.items.find((s: Snapshot) => s.id === this.quotaId(r)) || {id: this.quotaId(r), lines: [], note: '尚未查询'};
   }
 
   private async run(batch: CredentialRow[]): Promise<void> {
@@ -38,7 +38,7 @@ export struct CpaQuotas {
     const ticket = ++this.generation;
     for (let i = 0; i < batch.length; i++) {
       const row = batch[i];
-      this.current = this.id(row);
+      this.current = this.quotaId(row);
       this.progress = `${i + 1} / ${batch.length}`;
       const item: Snapshot = {id: this.current, lines: [], note: ''};
       try {
@@ -64,7 +64,7 @@ export struct CpaQuotas {
             Text(row.provider).fontSize(13).fontColor('#246BFD')
             Text(row.name).fontSize(15).fontWeight(FontWeight.Medium).wordBreak(WordBreak.BREAK_ALL)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button(this.current === this.id(row) ? '查询中' : result.lines.length ? '刷新' : '查询').fontSize(14)
+          Button(this.current === this.quotaId(row) ? '查询中' : result.lines.length ? '刷新' : '查询').fontSize(14)
             .buttonStyle(ButtonStyleMode.NORMAL).enabled(!this.current).onClick(() => this.run([row]))
         }.width('100%')
         ForEach(result.lines, (line: QuotaLine) => {
@@ -101,7 +101,7 @@ export struct CpaQuotas {
       if (!this.visible().length) { Text('没有匹配的可查询凭据').padding(18).fontSize(14) }
       ForEach(this.visible(), (r: CredentialRow) => {
         this.card(r, this.snapshot(r))
-      }, (r: CredentialRow) => JSON.stringify([this.id(r), this.snapshot(r)]))
+      }, (r: CredentialRow) => JSON.stringify([this.quotaId(r), this.snapshot(r)]))
       if (this.filtered().length > 10) {
         Row() {
           Button('上一页').enabled(this.page > 0).onClick(() => { this.page--; })

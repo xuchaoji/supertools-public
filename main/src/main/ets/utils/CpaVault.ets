@@ -25,7 +25,7 @@ export class CpaVault {
       rows = await asset.query(query);
     } catch (e) {
       if ((e as BusinessError).code === asset.ErrorCode.NOT_FOUND) return '';
-      throw e;
+      throw new Error('系统安全存储操作失败');
     }
     if (rows.length === 0) return '';
     const secret = rows[0].get(asset.Tag.SECRET);
@@ -57,7 +57,7 @@ export class CpaVault {
     try {
       await asset.remove(query);
     } catch (e) {
-      if ((e as BusinessError).code !== asset.ErrorCode.NOT_FOUND) throw e;
+      if ((e as BusinessError).code !== asset.ErrorCode.NOT_FOUND) throw new Error('系统安全存储操作失败');
     }
   }
 }
