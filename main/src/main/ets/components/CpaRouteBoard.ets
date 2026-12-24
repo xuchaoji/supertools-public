@@ -1,6 +1,7 @@
 import { CpamcClient } from '../utils/CpamcClient';
 import { RouteMember, RouteChange, RouteMembers } from '../utils/CpaRouteMembers';
 import { GlassCard } from './GlassCard';
+import { SafeArea } from '../utils/SafeArea';
 
 const PAGE_SIZE = 8;
 const BLUE = '#246BFD';
@@ -8,7 +9,18 @@ const MUTED = $r('sys.color.font_secondary');
 const INK = $r('sys.color.font_primary');
 
 function weightLabel(value: number | null): string {
-  return value === null ? '默认' : String(value);
+  return value === null ? '默认 (1)' : String(value);
+}
+
+// Reference only: compare configuration, not live availability or actual request counts.
+function shareHint(rows: RouteMember[], row: RouteMember, priority: number, weight: number): string {
+  if (row.disabled || !row.canWeight) return '';
+  const peers = rows.filter((r: RouteMember) => r.id !== row.id && r.canWeight && !r.disabled &&
+    r.family === row.family && r.group === row.group && r.priority === priority);
+  const total = peers.reduce((sum: number, r: RouteMember) => sum + (r.weight ?? 1), weight);
+  if (!total) return '本组同层权重总和为 0，无法估算。';
+  if (!peers.length) return '本组同层无其他可比较成员。';
+  return `组内参考占比 ${(weight * 100 / total).toFixed(1)}%  ·  ${weight} / ${total}`;
 }
 
 // Missing = preserve the last draft; null = remove explicit weight, including zero.
@@ -56,6 +68,10 @@ export struct CpaRouteBoard {
   @State private notice: string = '';
   @State private hint: string = '';
   @State private previewLimit: number = PAGE_SIZE;
+  @State private batch: boolean = false;
+  @State private sheet: string = '';
+  @State private focusId: string = '';
+  private editScroll: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.service = new RouteMembers(this.client);
@@ -92,6 +108,8 @@ export struct CpaRouteBoard {
       if (ticket !== this.epoch) return;
     }
     this.clearSelection();
+    this.batch = false;
+    this.sheet = '';
     this.draft = [];
     this.page = 0;
     this.previewLimit = PAGE_SIZE;
@@ -105,6 +123,7 @@ export struct CpaRouteBoard {
       this.families = Array.from(types.values());
       if (!types.has(this.family)) this.family = '';
       this.notice = message;
+      if (message) this.getUIContext().getPromptAction().showToast({message: message});
     } catch {
       if (ticket !== this.epoch) return;
       this.members = [];
@@ -155,10 +174,67 @@ export struct CpaRouteBoard {
 
   private toggleRow(row: RouteMember): void {
     if (this.pending || !(row.canWeight || row.canPriority)) return;
+    if (!this.batch) {
+      this.clearSelection();
+      this.selected = [row.id];
+      this.focusId = row.id;
+      this.priority = row.canPriority ? String(row.priority) : '';
+      this.restore = row.canWeight && row.weight === null;
+      this.weight = row.canWeight && row.weight !== null ? String(row.weight) : '';
+      this.sheet = 'edit';
+      return;
+    }
     const next = this.selected.includes(row.id) ? this.selected.filter((s: string) => s !== row.id) : [...this.selected, row.id];
     this.clearSelection();
     this.selected = next;
     this.notice = '';
+  }
+
+  private dismiss(): void {
+    this.sheet = '';
+    this.focusId = '';
+    this.hint = '';
+    if (!this.batch) this.clearSelection();
+  }
+
+  private openBatch(): void {
+    this.focusId = '';
+    this.hint = '';
+    this.sheet = 'edit';
+  }
+
+  private changeMode(): void {
+    if (this.pending) return;
+    if (this.draft.length) {
+      this.sheet = 'preview';
+      return;
+    }
+    this.clearSelection();
+    this.batch = !this.batch;
+    this.notice = '';
+  }
+
+  private step(isWeight: boolean, amount: number): void {
+    const value = Number(isWeight ? this.weight || '1' : this.priority || '0');
+    const next = (Number.isSafeInteger(value) ? value : 0) + amount;
+    if (isWeight) {
+      this.restore = false;
+      this.weight = String(Math.min(1000000, Math.max(0, next)));
+    } else this.priority = String(Math.min(99999, Math.max(-99999, next)));
+    this.hint = '';
+  }
+
+  private focused(): RouteMember | undefined {
+    return this.members.find((r: RouteMember) => r.id === this.focusId);
+  }
+
+  private share(): string {
+    const row = this.focused();
+    if (!row || this.batch) return '';
+    const priority = this.priority.trim() ? Number(this.priority) : row.priority;
+    const weight = this.restore ? 1 : this.weight.trim() ? Number(this.weight) : row.weight ?? 1;
+    if (!Number.isSafeInteger(priority) || !Number.isSafeInteger(weight) || weight < 0 || weight > 1000000) return '';
+    return shareHint(this.members, row, priority, weight);
   }
 
   private stage(): void {
@@ -176,10 +252,24 @@ export struct CpaRouteBoard {
       this.hint = '请先填写要修改的值。';
       return;
     }
-    this.draft = mergePlan(this.members, this.draft, this.selected,
+    const plan = mergePlan(this.members, this.draft, this.selected,
       p ? Number(p) : undefined, this.restore ? null : w ? Number(w) : undefined);
+    if (!this.batch) {
+      const row = this.focused();
+      if (!row || !plan.length) {
+        this.hint = '与当前配置一致，无需保存。';
+        return;
+      }
+      if (plan.length !== 1 || plan[0].id !== row.id || this.pending) return;
+      this.dismiss();
+      this.reload(plan);
+      return;
+    }
+    this.draft = plan;
     this.clearSelection();
-    this.notice = this.draft.length ? '已加入草稿，尚未修改服务器。请在列表下方核对。' : '与当前配置一致，无待提交修改。';
+    this.sheet = this.draft.length ? 'preview' : '';
+    this.editScroll.scrollEdge(Edge.Top);
+    this.notice = this.draft.length ? '草稿未提交，可继续选择其他成员。' : '与当前配置一致，无待提交修改。';
   }
 
   private delta(r: RouteMember): string {
@@ -230,14 +320,21 @@ export struct CpaRouteBoard {
               ForEach(this.families, (s: string) => { this.familyChip(s) }, (s: string) => s)
             }
           }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start).scrollBar(BarState.Off)
-          Row() {
-            Text(`${this.filtered().length} 项 · 已选 ${this.selected.length}`).fontSize(13).fontColor(MUTED).layoutWeight(1)
-            Button(this.selected.length ? '清空选择' : '全选本页').buttonStyle(ButtonStyleMode.NORMAL).fontSize(13)
-              .enabled(this.editable().length > 0).onClick(() => {
-                if (this.selected.length) this.clearSelection();
-                else this.selected = this.editable();
-              })
+          Row({space: 6}) {
+            Text(`${this.filtered().length} 项`).fontSize(13).fontColor(MUTED).layoutWeight(1)
+            if (this.batch) {
+              Button(this.selected.length ? '清空选择' : '全选本页').buttonStyle(ButtonStyleMode.NORMAL).fontSize(13)
+                .enabled(this.editable().length > 0).onClick(() => {
+                  if (this.selected.length) this.clearSelection();
+                  else this.selected = this.editable();
+                })
+            }
+            Button(this.batch ? this.draft.length ? `核对 ${this.draft.length} 项` : '退出多选' : '批量编辑')
+              .fontSize(13).buttonStyle(ButtonStyleMode.NORMAL).onClick(() => this.changeMode())
           }.width('100%')
+          if (this.batch && this.selected.length) {
+            Button(`编辑已选 ${this.selected.length} 项`).width('100%').onClick(() => this.openBatch())
+          }
         }
       }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -260,39 +357,81 @@ export struct CpaRouteBoard {
       Column({space: 6}) {
         Text(row.canWeight ? `权重 ${weightLabel(row.weight)}` : row.canPriority ? '组优先级' : '只读').fontSize(12).fontColor(MUTED)
         if (row.canWeight || row.canPriority) {
-          Text(this.selected.includes(row.id) ? '已选 ✓' : '选择').fontSize(13).fontWeight(FontWeight.Medium)
-            .fontColor(this.selected.includes(row.id) ? Color.White : INK)
+          Text(!this.batch ? '编辑' : this.selected.includes(row.id) ? '已选 ✓' : '选择').fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor(this.selected.includes(row.id) ? Color.White : BLUE)
             .padding({left: 12, right: 12, top: 7, bottom: 7}).borderRadius(18)
             .backgroundColor(this.selected.includes(row.id) ? BLUE : '#1A246BFD')
         }
       }
     }.width('100%').padding(14).borderRadius(15).backgroundColor(this.selected.includes(row.id) ? '#11246BFD' : Color.Transparent)
       .onClick(() => this.toggleRow(row))
+    if (this.batch && this.selected.length && this.selected[this.selected.length - 1] === row.id) {
+      Button(`编辑已选 ${this.selected.length} 项`).width('100%').fontSize(14).onClick(() => this.openBatch())
+    }
+  }
+
+  @Builder
+  private stepper(isWeight: boolean) {
+    Row({space: 10}) {
+      Button('−').width(44).height(44).fontSize(22).buttonStyle(ButtonStyleMode.NORMAL)
+        .accessibilityText(isWeight ? '减小权重' : '降低优先级').onClick(() => this.step(isWeight, -1))
+      TextInput({text: isWeight ? this.weight : this.priority,
+        placeholder: isWeight && this.restore ? '默认 1' : this.batch ? '保持原值' : '输入整数'})
+        .type(isWeight ? InputType.Number : InputType.Normal).layoutWeight(1).height(48)
+        .fontSize(19).textAlign(TextAlign.Center).onChange((s: string) => {
+          if (isWeight) { this.weight = s; this.restore = false; }
+          else this.priority = s;
+          this.hint = '';
+        })
+      Button('+').width(44).height(44).fontSize(22).buttonStyle(ButtonStyleMode.NORMAL)
+        .accessibilityText(isWeight ? '增大权重' : '提高优先级').onClick(() => this.step(isWeight, 1))
+    }.width('100%')
   }
 
   @Builder
   private editor() {
     GlassCard() {
       Column({space: 12}) {
-        Text(`编辑所选 · ${this.selected.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
-        Text('留空保留原值。仅修改可编辑字段，改变选择会重置输入。').fontSize(13).fontColor(MUTED)
+        if (!this.batch) {
+          Text(this.focused()?.title || '').fontSize(18).fontWeight(FontWeight.Bold).fontColor(INK)
+          Text(`${this.focused()?.family} · 当前优先级 ${this.focused()?.priority}` +
+            (this.applicable(true) ? ` · 权重 ${weightLabel(this.focused()?.weight ?? null)}` : ' · 分组设置'))
+            .fontSize(13).fontColor(MUTED)
+        } else {
+          Text(`编辑所选 · ${this.selected.length} 项`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK)
+          Text('留空保留原值，只修改适用的成员。').fontSize(13).fontColor(MUTED)
+        }
         if (this.applicable(false)) {
-          Text(`优先级 · ${this.applicable(false)} 项`).fontSize(14).fontColor(INK)
-          TextInput({text: this.priority, placeholder: '−99999 至 99999'}).onChange((s: string) => { this.priority = s; })
+          Text(this.batch ? `优先级 · ${this.applicable(false)} 项` : '优先级 · 数值越大越优先').fontSize(14).fontColor(INK)
+          this.stepper(false)
         }
         if (this.applicable(true)) {
           Row() {
-            Text(`权重 · ${this.applicable(true)} 项`).fontSize(14).fontColor(INK).layoutWeight(1)
-            Text('恢复默认').fontSize(13).fontColor(MUTED)
-            Toggle({type: ToggleType.Switch, isOn: this.restore}).selectedColor(BLUE)
-              .onChange((v: boolean) => { this.restore = v; this.weight = ''; })
+            Text(this.batch ? `权重 · ${this.applicable(true)} 项` : '权重').fontSize(14).fontColor(INK).layoutWeight(1)
+            Button(this.restore ? '已选默认值' : '恢复默认').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
+              .onClick(() => { this.restore = !this.restore; this.weight = ''; this.hint = ''; })
           }.width('100%')
-          if (!this.restore) {
-            TextInput({text: this.weight, placeholder: '0 至 1000000'}).type(InputType.Number).onChange((s: string) => { this.weight = s; })
+          this.stepper(true)
+          Row({space: 6}) {
+            ForEach(['0', '1', '2', '5', '10'], (n: string) => {
+              Text(n).layoutWeight(1).height(36).borderRadius(12).textAlign(TextAlign.Center).fontSize(14)
+                .backgroundColor(!this.restore && this.weight === n ? BLUE : '#18246BFD')
+                .fontColor(!this.restore && this.weight === n ? Color.White : INK)
+                .onClick(() => { this.restore = false; this.weight = n; this.hint = ''; })
+            })
+          }.width('100%')
+          if (this.share()) {
+            Text(this.share()).fontSize(16).fontWeight(FontWeight.Medium).fontColor(BLUE)
+            Text('按同提供商、同组、同优先级的可编辑启用成员估算。仅加权轮询时参考，未计模型、冷却及会话亲和。')
+              .fontSize(12).lineHeight(18).fontColor(MUTED)
+          }
+          if (!this.restore && this.weight.trim() && Number(this.weight) === 0) {
+            Text('权重为 0 不等于恢复默认，请核对后再保存。').fontColor('#CF7214').fontSize(13)
           }
         }
         if (this.hint) { Text(this.hint).fontColor(INK).fontSize(13).padding(8).backgroundColor('#26F79824').borderRadius(8) }
-        Button('加入草稿').backgroundColor(BLUE).width('100%').onClick(() => this.stage())
+        Button(this.batch ? '加入草稿并预览' : '保存到服务器').backgroundColor(BLUE).width('100%').height(46)
+          .enabled(!this.pending).onClick(() => this.stage())
       }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
     }
   }
@@ -312,6 +451,7 @@ export struct CpaRouteBoard {
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Button('撤销').fontSize(13).buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => {
               this.draft = this.draft.filter((c: RouteChange) => c.id !== r.id);
+              if (!this.draft.length) this.dismiss();
               this.notice = '';
             })
           }.width('100%')
@@ -324,6 +464,24 @@ export struct CpaRouteBoard {
           .onClick(() => this.confirm(true))
       }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
     }
+  }
+
+  @Builder
+  private editSheet() {
+    Column({space: 8}) {
+      Row() {
+        Text(this.sheet === 'preview' ? '核对修改' : this.batch ? '批量编辑' : '编辑路由').fontSize(20).fontWeight(FontWeight.Bold)
+        Blank()
+        Button(this.sheet === 'preview' ? '继续选择' : '取消').fontSize(15).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .onClick(() => this.dismiss())
+      }.width('100%').padding({left: 18, right: 8})
+      Scroll(this.editScroll) {
+        Column() {
+          if (this.sheet === 'preview') { this.preview() }
+          else if (this.sheet === 'edit') { this.editor() }
+        }.width('100%').padding(14)
+      }.width('100%').layoutWeight(1).align(Alignment.Top)
+    }.width('100%').height('100%').padding({bottom: SafeArea.bottom()})
   }
 
   build() {
@@ -348,7 +506,6 @@ export struct CpaRouteBoard {
               }, (r: RouteMember, i: number) => JSON.stringify([i, r.id, this.epoch]))
             }.width('100%').padding(6)
           }
-          if (this.selected.length) { this.editor() }
           if (this.filtered().length > PAGE_SIZE) {
             Row() {
               Button('上一页').buttonStyle(ButtonStyleMode.NORMAL).enabled(this.page > 0)
@@ -363,8 +520,14 @@ export struct CpaRouteBoard {
         } else if (this.members.length || !this.notice) {
           Text(this.members.length ? '未找到匹配的成员' : '暂无可展示的路由成员').fontSize(14).fontColor(MUTED).padding(20)
         }
-        if (this.draft.length) { this.preview() }
+        if (this.draft.length) {
+          Button(`核对 ${this.draft.length} 项修改`).width('100%').onClick(() => { this.sheet = 'preview'; })
+        }
       }
     }.width('100%')
+    .bindSheet(this.sheet !== '', this.editSheet(), {
+      height: SheetSize.LARGE, showClose: false, dragBar: true,
+      backgroundColor: $r('sys.color.background_secondary'), onDisappear: () => this.dismiss()
+    })
   }
 }
