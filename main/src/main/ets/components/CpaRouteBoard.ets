@@ -7,8 +7,8 @@ import { GlassCard } from './GlassCard';
 import { SafeArea } from '../utils/SafeArea';
 
 const PAGE_SIZE = 8;
-const BLUE = $r('sys.color.font_emphasize');
-const MUTED = $r('sys.color.font_secondary');
+const BLUE = $r('app.color.cpa_accent');
+const MUTED = $r('app.color.cpa_secondary');
 const INK = $r('sys.color.font_primary');
 
 function weightLabel(value: number | null): string {
@@ -434,7 +434,7 @@ export struct CpaRouteBoard {
               .fontSize(12).lineHeight(18).fontColor(MUTED)
           }
           if (!this.restore && this.weight.trim() && Number(this.weight) === 0) {
-            Text('权重为 0 不等于恢复默认，请核对后再保存。').fontColor('#CF7214').fontSize(13)
+            Text('权重为 0 不等于恢复默认，请核对后再保存。').fontColor($r('app.color.cpa_warning')).fontSize(13)
           }
         }
         if (this.hint) { Text(this.hint).fontColor(INK).fontSize(13).padding(8).backgroundColor('#26F79824').borderRadius(8) }

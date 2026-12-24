@@ -1,5 +1,13 @@
 {
   "color": [
+    { "name": "cpa_wallpaper", "value": "#B8FFFFFF" },
+    { "name": "cpa_secondary", "value": "#303844" },
+    { "name": "cpa_accent", "value": "#003777" },
+    { "name": "cpa_positive", "value": "#004B37" },
+    { "name": "cpa_negative", "value": "#800F20" },
+    { "name": "cpa_warning", "value": "#693300" },
+    { "name": "cpa_surface", "value": "#55FFFFFF" },
+    { "name": "cpa_primary", "value": "#164FAD" },
     {
       "name": "start_window_background",
       "value": "#FFFFFF"

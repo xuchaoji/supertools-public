@@ -18,6 +18,8 @@ import { WallpaperUtil } from '../utils/WallpaperUtil';
 export struct WallpaperHost {
   /** 独立全屏入口未被 Index 下移，不需要抵消状态栏。 */
   @Prop fullScreen: boolean = false;
+  /** 仅在壁纸实际显示时叠加，默认不影响其他页面。 */
+  @Prop wallpaperTint: ResourceColor = Color.Transparent;
   /** 页面内容（渲染在壁纸之上） */
   @BuilderParam content: () => void;
   @StorageProp('WallpaperPath') @Watch('onWallpaperChanged') wallpaperPath: string = '';
@@ -73,6 +75,10 @@ export struct WallpaperHost {
           .position({ y: this.fullScreen ? '0px' : `-${this.layerY}px` })
           .objectFit(ImageFit.Cover)
           .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
+        if (this.wallpaperTint !== Color.Transparent) {
+          Column().width('100%').height('100%').backgroundColor(this.wallpaperTint)
+            .hitTestBehavior(HitTestMode.None)
+        }
       }
 
       // 页面内容

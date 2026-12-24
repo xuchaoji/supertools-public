@@ -161,11 +161,11 @@ export struct CpaProviders {
       Text(item.alias || item.upstream).fontSize(15).fontWeight(FontWeight.Medium)
         .fontColor($r('sys.color.font_primary')).wordBreak(WordBreak.BREAK_ALL)
       if (item.alias && item.alias !== item.upstream) {
-        Text('上游  ' + item.upstream).fontSize(13).wordBreak(WordBreak.BREAK_ALL).fontColor($r('sys.color.font_secondary'))
+        Text('上游  ' + item.upstream).fontSize(13).wordBreak(WordBreak.BREAK_ALL).fontColor($r('app.color.cpa_secondary'))
       }
       if (!group.compatible && group.members > 0) {
         Text(`关联 ${item.members} 个成员 · 其中 ${item.enabled} 个已启用`).fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor($r('app.color.cpa_secondary'))
       }
     }.width('100%').alignItems(HorizontalAlign.Start).padding(12).borderRadius(12).backgroundColor(ImmersiveStyles.inputBg())
   }
@@ -179,10 +179,10 @@ export struct CpaProviders {
             Text(group.title).fontSize(17).fontWeight(FontWeight.Medium).maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
             Text(`${group.family} · ${group.members} 个成员 · ${group.models.length} 条映射`)
-              .fontColor($r('sys.color.font_secondary')).fontSize(13)
+              .fontColor($r('app.color.cpa_secondary')).fontSize(13)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Text(group.state).fontSize(12).fontWeight(FontWeight.Medium)
-            .fontColor(group.state === '已启用' ? $r('sys.color.font_emphasize') : $r('sys.color.font_secondary'))
+            .fontColor(group.state === '已启用' ? $r('app.color.cpa_accent') : $r('app.color.cpa_secondary'))
             .padding({ left: 9, right: 9, top: 5, bottom: 5 }).backgroundColor('#14246BFD').borderRadius(14)
         }.width('100%')
         CpaAction({ label: this.expanded === group.id ? '收起详情' : '查看模型映射', wide: true,
@@ -193,10 +193,10 @@ export struct CpaProviders {
         if (this.expanded === group.id) {
           if (!group.compatible) {
             Text(group.members ? `启用 ${group.enabled} · 停用 ${group.members - group.enabled} · 已合并成员映射` : '以下为分组默认配置')
-              .fontSize(13).fontColor($r('sys.color.font_secondary'))
+              .fontSize(13).fontColor($r('app.color.cpa_secondary'))
           }
           if (!group.models.length) {
-            Text('未显式配置模型映射，不代表没有可用模型。').fontSize(14).fontColor($r('sys.color.font_secondary'))
+            Text('未显式配置模型映射，不代表没有可用模型。').fontSize(14).fontColor($r('app.color.cpa_secondary'))
           } else {
             ForEach(this.matches(group).slice(0, this.modelLimit), (item: CpaMapping) => {
               this.mapping(item, group)
@@ -218,32 +218,32 @@ export struct CpaProviders {
             Text('服务商与映射').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
             Blank()
             if (this.loading) {
-              LoadingProgress().width(24).height(24).color($r('sys.color.font_emphasize'))
+              LoadingProgress().width(24).height(24).color($r('app.color.cpa_accent'))
             } else {
               CpaAction({ label: this.failed ? '重试' : '刷新', onAction: () => this.load() })
             }
           }.width('100%')
           if (this.failed) {
-            Text('读取配置失败，请检查管理权限与网络后重试。').fontSize(14).fontColor($r('sys.color.font_secondary'))
+            Text('读取配置失败，请检查管理权限与网络后重试。').fontSize(14).fontColor($r('app.color.cpa_secondary'))
           } else if (!this.loading && this.groups.length === 0) {
-            Text('未配置 API 服务商分组，OAuth 账户请在凭据中查看。').fontSize(14).fontColor($r('sys.color.font_secondary'))
+            Text('未配置 API 服务商分组，OAuth 账户请在凭据中查看。').fontSize(14).fontColor($r('app.color.cpa_secondary'))
           } else if (!this.loading) {
             Text('仅反映 API 分组的配置状态，不代表实时连通性或额度。').fontSize(13)
-              .fontColor($r('sys.color.font_secondary')).lineHeight(20)
+              .fontColor($r('app.color.cpa_secondary')).lineHeight(20)
             CpaSearch({ hint: '搜索服务商、上游模型或别名', value: this.search,
               onEdit: (value: string) => { this.search = value; this.modelLimit = 24; this.groupLimit = 20; } })
             Row({ space: 8 }) {
-              Text(`显示 ${this.visible().length} / ${this.groups.length} 组`).fontSize(13).fontColor($r('sys.color.font_secondary'))
+              Text(`显示 ${this.visible().length} / ${this.groups.length} 组`).fontSize(13).fontColor($r('app.color.cpa_secondary'))
               Blank()
               Text('仅看停用或不完整').fontSize(13).fontColor($r('sys.color.font_primary'))
-              Toggle({ type: ToggleType.Switch, isOn: this.restricted }).selectedColor($r('sys.color.font_emphasize'))
+              Toggle({ type: ToggleType.Switch, isOn: this.restricted }).selectedColor($r('app.color.cpa_accent'))
                 .onChange((value: boolean) => { this.restricted = value; this.groupLimit = 20; })
             }.width('100%')
           }
         }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
       }
       if (this.groups.length && !this.visible().length) {
-        Text('没有匹配的分组').fontSize(14).fontColor($r('sys.color.font_secondary')).padding(16)
+        Text('没有匹配的分组').fontSize(14).fontColor($r('app.color.cpa_secondary')).padding(16)
       }
       ForEach(this.visible().slice(0, this.groupLimit), (group: CpaGroup) => {
         this.groupCard(group)

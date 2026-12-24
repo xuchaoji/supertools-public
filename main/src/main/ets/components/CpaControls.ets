@@ -19,8 +19,8 @@ export struct CpaAction {
     GlassButton({
       label: this.label, fontSize: this.fontSize, btnHeight: this.tall,
       padX: this.wide ? 0 : this.inset, fillWidth: this.wide, isEnabled: this.active,
-      bgColor: this.primary || this.selected ? $r('sys.color.comp_background_emphasize') : '',
-      textColor: this.primary || this.selected ? $r('sys.color.font_on_primary') : $r('sys.color.font_primary'),
+      bgColor: this.primary || this.selected ? $r('app.color.cpa_primary') : '',
+      textColor: this.primary || this.selected ? Color.White : $r('sys.color.font_primary'),
       strokeWidth: this.primary || this.selected ? 0 : -1,
       fontWeight: FontWeight.Medium, onAction: () => this.onAction()
     })

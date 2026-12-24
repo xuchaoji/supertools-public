@@ -213,22 +213,22 @@ export struct CpaConfig {
       Divider().opacity(0.55)
       Row({ space: 8 }) {
         Text(spec.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary')).layoutWeight(1)
-        Text(displaySetting(spec, current)).fontSize(13).fontColor($r('sys.color.font_secondary'))
+        Text(displaySetting(spec, current)).fontSize(14).fontColor($r('app.color.cpa_secondary'))
       }.width('100%').margin({ top: 5 })
-      Text(spec.hint).fontSize(13).lineHeight(20).fontColor($r('sys.color.font_secondary'))
+      Text(spec.hint).fontSize(14).lineHeight(22).fontColor($r('app.color.cpa_secondary'))
       if (spec.path === 'strategy') {
         ForEach(spec.values, (value: string, slot: number) => {
           Row({space: 12}) {
             Column({space: 4}) {
               Text(spec.labels[slot]).fontSize(16).fontWeight(FontWeight.Medium)
               Text(['依次轮换同优先级的可用凭据', '按权重分担请求，可在成员面板调节', '优先使用排在前面的可用凭据'][slot])
-                .fontSize(13).fontColor($r('sys.color.font_secondary')).lineHeight(19)
+                .fontSize(14).fontColor($r('app.color.cpa_secondary')).lineHeight(21)
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             if (value === current || (!current && slot === 0)) {
-              Text('当前').fontColor($r('sys.color.font_emphasize')).fontSize(13).fontWeight(FontWeight.Bold)
+              Text('当前').fontColor($r('app.color.cpa_accent')).fontSize(13).fontWeight(FontWeight.Bold)
             }
           }.width('100%').padding(14).borderRadius(14)
-            .backgroundColor(value === current || (!current && slot === 0) ? '#20246BFD' : ImmersiveStyles.inputBg())
+            .backgroundColor(value === current || (!current && slot === 0) ? '#14246BFD' : $r('app.color.cpa_surface'))
             .enabled(this.editable && !this.busy && current !== 'invalid')
             .onClick(() => this.confirm(spec, index, current, value))
         }, (value: string) => value)
@@ -250,10 +250,10 @@ export struct CpaConfig {
         Row({ space: 10 }) {
           Column({ space: 5 }) {
             Text(this.routeMode ? '全局调度' : '服务设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
-            Text('逐项确认修改，保存后自动核对').fontSize(13).fontColor($r('sys.color.font_secondary'))
+            Text('逐项确认修改，保存后自动核对').fontSize(14).fontColor($r('app.color.cpa_secondary'))
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           if (this.busy) {
-            LoadingProgress().width(24).height(24).color($r('sys.color.font_emphasize'))
+            LoadingProgress().width(24).height(24).color($r('app.color.cpa_accent'))
           } else {
             CpaAction({ label: '刷新', onAction: () => this.refresh() })
           }
@@ -279,7 +279,7 @@ export struct CpaConfig {
           }
         }, (spec: SettingSpec, i: number) => `${spec.path}:${this.values[i]}`)
       } else if (this.busy) {
-        Text('正在读取服务配置…').fontSize(14).fontColor($r('sys.color.font_secondary'))
+        Text('正在读取服务配置…').fontSize(14).fontColor($r('app.color.cpa_secondary'))
       } else if (this.failed) {
         CpaAction({ label: '重新读取', onAction: () => this.refresh() })
       }

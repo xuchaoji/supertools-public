@@ -63,7 +63,7 @@ export struct CpaQuotas {
       Column({space: 10}) {
         Row({space: 8}) {
           Column({space: 3}) {
-            Text(row.provider).fontSize(13).fontColor($r('sys.color.font_emphasize'))
+            Text(row.provider).fontSize(13).fontColor($r('app.color.cpa_accent'))
             Text(row.name).fontSize(15).fontWeight(FontWeight.Medium).wordBreak(WordBreak.BREAK_ALL)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           CpaAction({ label: this.current === this.quotaId(row) ? '查询中' : result.lines.length ? '刷新' : '查询',
@@ -74,14 +74,14 @@ export struct CpaQuotas {
             Row() {
               Text(line.title).fontSize(14).layoutWeight(1)
               Text(`剩余 ${line.remaining}%`).fontWeight(FontWeight.Bold).fontSize(14)
-                .fontColor(line.remaining <= 10 ? '#D95047' : '#079D84')
+                .fontColor(line.remaining <= 10 ? $r('app.color.cpa_negative') : $r('app.color.cpa_positive'))
             }.width('100%')
             Progress({value: line.remaining, total: 100, type: ProgressType.Linear}).width('100%')
-              .backgroundColor(ImmersiveStyles.inputBg()).color(line.remaining <= 10 ? '#D95047' : '#079D84').style({strokeWidth: 7})
-            if (line.reset) { Text(`重置 ${line.reset}`).fontSize(12).fontColor($r('sys.color.font_secondary')) }
+              .backgroundColor(ImmersiveStyles.inputBg()).color(line.remaining <= 10 ? $r('app.color.cpa_negative') : $r('app.color.cpa_positive')).style({strokeWidth: 7})
+            if (line.reset) { Text(`重置 ${line.reset}`).fontSize(12).fontColor($r('app.color.cpa_secondary')) }
           }.alignItems(HorizontalAlign.Start)
         }, (v: QuotaLine, i: number) => `${i}:${JSON.stringify(v)}`)
-        Text(result.note).fontSize(12).fontColor($r('sys.color.font_secondary'))
+        Text(result.note).fontSize(12).fontColor($r('app.color.cpa_secondary'))
       }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
     }
   }
@@ -101,7 +101,7 @@ export struct CpaQuotas {
             }
           }.width('100%')
           Text('仅列出已启用且有索引的 Codex、Claude、Kimi 或额度插件凭据。按上游返回显示剩余比例，重置时间为本地时间。')
-            .fontSize(13).lineHeight(20).fontColor($r('sys.color.font_secondary'))
+            .fontSize(13).lineHeight(20).fontColor($r('app.color.cpa_secondary'))
           CpaSearch({ hint: '搜索提供商、凭据名称', value: this.search, active: !this.current,
             onEdit: (s: string) => { this.search = s; this.page = 0; } })
         }.padding(16).width('100%').alignItems(HorizontalAlign.Start)

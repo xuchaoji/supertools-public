@@ -123,7 +123,7 @@ export struct CpaLogs {
       Text(`${this.items.filter((row: LogSummary) => this.matches(row, id)).length}`)
         .fontSize(20).fontWeight(FontWeight.Bold)
         .fontColor(this.selected === id ? Color.White : $r('sys.color.font_primary'))
-      Text(label).fontSize(12).fontColor(this.selected === id ? Color.White : $r('sys.color.font_secondary'))
+      Text(label).fontSize(12).fontColor(this.selected === id ? Color.White : $r('app.color.cpa_secondary'))
     }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(12)
     .backgroundColor(this.selected === id ? $r('sys.color.comp_background_emphasize') : ImmersiveStyles.inputBg())
     .onClick(() => { this.selected = id; this.visibleCount = 20; })
@@ -134,17 +134,17 @@ export struct CpaLogs {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
         Text(item.status ? `${item.status}` : item.level).fontSize(14).fontWeight(FontWeight.Bold)
-          .fontColor(isAlert(item) ? $r('sys.color.font_primary') : $r('sys.color.font_emphasize'))
+          .fontColor(isAlert(item) ? $r('sys.color.font_primary') : $r('app.color.cpa_accent'))
           .padding({ top: 4, bottom: 4, left: 8, right: 8 }).borderRadius(8)
           .backgroundColor(isAlert(item) ? '#34FF9500' : '#15246BFD')
         Text(item.status ? `${item.method} · ${item.route}` : item.route)
           .layoutWeight(1).fontSize(14).fontColor($r('sys.color.font_primary'))
         if (item.duration) {
-          Text(item.duration).fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Text(item.duration).fontSize(13).fontColor($r('app.color.cpa_secondary'))
         }
       }.width('100%')
       Text(item.status ? `${item.time}  ·  ${item.level}` : item.time)
-        .fontSize(12).fontColor($r('sys.color.font_secondary'))
+        .fontSize(12).fontColor($r('app.color.cpa_secondary'))
     }.alignItems(HorizontalAlign.Start).width('100%').padding({ top: 12, bottom: 12 })
   }
 
@@ -155,7 +155,7 @@ export struct CpaLogs {
           Text('日志诊断').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
           Blank()
           if (this.pending) {
-            LoadingProgress().width(24).height(24).color($r('sys.color.font_emphasize'))
+            LoadingProgress().width(24).height(24).color($r('app.color.cpa_accent'))
           } else {
             CpaAction({ label: this.failure ? '重试' : '刷新', onAction: () => this.refresh() })
           }
@@ -165,7 +165,7 @@ export struct CpaLogs {
             .fontSize(14).lineHeight(21).fontColor($r('sys.color.font_primary'))
         } else if (this.items.length > 0) {
           Text(`最近 ${this.received} 行中识别 ${this.items.length} 条，按服务器时间倒序。统计仅含本次样本。`)
-            .fontSize(13).fontColor($r('sys.color.font_secondary'))
+            .fontSize(13).fontColor($r('app.color.cpa_secondary'))
           Row({ space: 8 }) {
             this.counter('全部', 0)
             this.counter('请求', 5)
@@ -178,7 +178,7 @@ export struct CpaLogs {
           }.width('100%')
           CpaSearch({ hint: '状态码、级别、时间或接口分类', value: this.keyword,
             onEdit: (value: string) => { this.keyword = value; this.visibleCount = 20; } })
-          Text(`匹配 ${this.filtered().length} 条`).fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Text(`匹配 ${this.filtered().length} 条`).fontSize(13).fontColor($r('app.color.cpa_secondary'))
           Column() {
             ForEach(this.filtered().slice(0, this.visibleCount), (item: LogSummary) => {
               Divider()
@@ -190,10 +190,10 @@ export struct CpaLogs {
           }
         } else if (!this.pending) {
           Text(this.received ? '未识别出标准日志格式，已隐藏原文。' : '暂无日志，请确认服务端已启用文件日志。')
-            .fontSize(14).fontColor($r('sys.color.font_secondary'))
+            .fontSize(14).fontColor($r('app.color.cpa_secondary'))
         }
         Text('仅读取最近 300 行，显示分类摘要，不展示原文、地址、参数或请求标识。')
-          .fontSize(12).lineHeight(18).fontColor($r('sys.color.font_secondary'))
+          .fontSize(12).lineHeight(18).fontColor($r('app.color.cpa_secondary'))
       }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
     }
   }

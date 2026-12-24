@@ -17,10 +17,10 @@ import { CpamcClient, cpamcBase, CredentialRow } from '../utils/CpamcClient';
 
 interface Pool { name: string; total: number; issues: number; disabled: number; active: number }
 const FAVORITES = 'cpamc.endpoints.v1';
-const BLUE = '#246BFD';
-const GREEN = '#079D84';
-const RED = '#D95047';
-const MUTED = $r('sys.color.font_secondary');
+const BLUE = $r('app.color.cpa_accent');
+const GREEN = $r('app.color.cpa_positive');
+const RED = $r('app.color.cpa_negative');
+const MUTED = $r('app.color.cpa_secondary');
 
 @Entry
 @Component
@@ -353,9 +353,9 @@ struct CpamcPage {
   }
 
   @Builder
-  private badge(text: string, color: string) {
+  private badge(text: string, color: ResourceColor) {
     Text(text).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).padding({left: 10, right: 10, top: 5, bottom: 5})
-      .backgroundColor('#16' + color.slice(1)).borderRadius(12)
+      .backgroundColor($r('app.color.cpa_surface')).borderRadius(12)
   }
 
   @Builder
@@ -375,7 +375,7 @@ struct CpamcPage {
         Text('管理中心').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
         Text('节点状态 · 流量 · 路由').fontSize(13).fontColor('#DEF3FF')
       }.alignItems(HorizontalAlign.Start).padding(20)
-    }.width('100%').height(154).linearGradient({angle: 128, colors: [['#12306F', 0], ['#2259CF', 0.65], ['#13ACC4', 1]]})
+    }.width('100%').height(154).linearGradient({angle: 128, colors: [['#12306F', 0], ['#194397', 0.65], ['#07516A', 1]]})
     .borderRadius(24).clip(true)
     GlassCard() {
       Column({space: 12}) {
@@ -426,7 +426,7 @@ struct CpamcPage {
   }
 
   @Builder
-  private metric(title: string, n: number, color: string, id: number) {
+  private metric(title: string, n: number, color: ResourceColor, id: number) {
     Column({space: 6}) {
       Text(`${n}`).fontSize(24).fontWeight(FontWeight.Bold).fontColor(color)
       Text(title).fontSize(12).fontColor(MUTED)
@@ -463,13 +463,13 @@ struct CpamcPage {
       Text(this.preview ? '仅供预览，不会请求服务器' : `凭据列表更新于 ${this.updated}   ·   ${this.pools.length} 个提供商`)
         .fontSize(12).fontColor('#BFDEFF')
     }.alignItems(HorizontalAlign.Start).width('100%').padding(19).borderRadius(24)
-      .linearGradient({angle: 125, colors: [['#132957', 0], ['#2058B6', 0.65], ['#117F98', 1]]})
+      .linearGradient({angle: 125, colors: [['#132957', 0], ['#1C4288', 0.65], ['#10465C', 1]]})
     GlassCard() {
       Row() {
         this.metric('全部凭据', this.rows.length, BLUE, 0)
         this.metric('活跃', this.rows.filter((r: CredentialRow) => r.status === 'active' && !r.disabled && !r.issue).length, GREEN, 3)
         this.metric('需检查', this.rows.filter((r: CredentialRow) => r.issue).length, RED, 1)
-        this.metric('已停用', this.rows.filter((r: CredentialRow) => r.disabled).length, '#8793AA', 2)
+        this.metric('已停用', this.rows.filter((r: CredentialRow) => r.disabled).length, MUTED, 2)
       }.width('100%')
     }
     GlassCard() {
@@ -517,7 +517,7 @@ struct CpamcPage {
             Text(row.provider).fontSize(12).fontColor(MUTED)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           this.badge(row.disabled ? '停用' : row.issue ? '异常' : row.status === 'active' ? '活跃' : row.status,
-            row.disabled ? '#8793AA' : row.issue ? RED : row.status === 'active' ? GREEN : BLUE)
+            row.disabled ? MUTED : row.issue ? RED : row.status === 'active' ? GREEN : BLUE)
         }.width('100%')
         if (row.recent.length) {
           Row({space: 3}) {
@@ -603,8 +603,8 @@ struct CpamcPage {
       Row() {
         ForEach(this.titles, (title: string, i: number) => {
           Column({space: 4}) {
-            Image(this.icons[i]).width(22).height(22).fillColor(this.tab === i ? $r('sys.color.font_emphasize') : MUTED)
-            Text(title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.tab === i ? $r('sys.color.font_emphasize') : MUTED)
+            Image(this.icons[i]).width(22).height(22).fillColor(this.tab === i ? $r('app.color.cpa_accent') : MUTED)
+            Text(title).fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.tab === i ? $r('app.color.cpa_accent') : MUTED)
           }.layoutWeight(1).height(54).justifyContent(FlexAlign.Center).borderRadius(18)
             .backgroundColor(this.tab === i ? ImmersiveStyles.tabSelectedBg(this.isDark) : Color.Transparent)
             .onClick(() => { if (!this.busy) this.navigate(i); })
@@ -615,7 +615,7 @@ struct CpamcPage {
 
   build() {
     Stack() {
-      WallpaperHost({ fullScreen: true }) {
+      WallpaperHost({ fullScreen: true, wallpaperTint: $r('app.color.cpa_wallpaper') }) {
         this.pageContent()
       }
     }.width('100%').height('100%')
@@ -640,8 +640,8 @@ struct CpamcPage {
             CpaAction({ label: this.preview ? '退出示例' : this.online ? '断开' : '取消', inset: 12, tall: 36,
               onAction: () => { this.disconnect(); } })
           }
-        }.width('100%').padding({left: 10, right: 16, top: 6, bottom: 6})
-      }
+        }.width('100%').padding({left: 8, right: 12, top: 6, bottom: 6})
+      }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, top: 6})
       if (this.warning) {
         GlassCard() {
           Text(this.warning).width('100%').fontSize(14).padding(12).backgroundColor('#28FF9400')
