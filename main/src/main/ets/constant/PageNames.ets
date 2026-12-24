@@ -28,6 +28,7 @@ export class PageNames {
   // `resources/base/profile/main_pages.json` 里的页面路径（带 pages/ 前缀），
   // 供 router.pushUrl / router.back 按路径跳转使用。
   public static readonly CPAMC_PAGE: string = 'pages/CpamcPage';
+  public static readonly PROXY_PAGE: string = 'pages/ProxyPage';
   public static readonly ROUTER_DEMO_PAGE: string = 'pages/RouterDemoPage';
   public static readonly ROUTER_DEMO_DETAIL_PAGE: string = 'pages/RouterDemoDetailPage';
   /** 模拟应用启动：开屏页（展示 @hw-ads/ads 开屏广告，onAdClose 后进主页） */

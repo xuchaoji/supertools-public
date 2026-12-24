@@ -209,10 +209,7 @@ export struct HomePage {
       name: '网络抓包',
       desc: 'Wi-Fi 代理、会话分析与接口调试',
       icon: $r('app.media.proxy_wave'),
-      onClick: () => {
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/ProxyPage' }, router.RouterMode.Single)
-          .catch(() => { Toast.show('无法打开网络抓包'); });
-      }
+      onClick: () => { this.openTool('网络抓包'); }
     },
     {
       name: 'CPAMC',

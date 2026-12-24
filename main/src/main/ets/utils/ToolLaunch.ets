@@ -11,6 +11,7 @@ interface LaunchTarget {
 }
 
 const targets: LaunchTarget[] = [
+  { name: '网络抓包', ability: 'ProxyAbility', route: PageNames.PROXY_PAGE },
   { name: 'CPAMC', ability: 'CpamcAbility', route: PageNames.CPAMC_PAGE },
   { name: 'DSH 面板', ability: 'DSHPanelAbility', route: 'dsh/pages/Index' },
   { name: 'HDC 调试', ability: 'HdcAbility', route: PageNames.HDC_DEBUG_PAGE },
@@ -49,7 +50,7 @@ export class ToolLaunch {
     if (independent ?? ToolLaunch.isIndependent(name)) {
       const context = ui.getHostContext() as common.UIAbilityContext;
       await context.startAbility({ bundleName: context.abilityInfo.bundleName, abilityName: target.ability });
-    } else if (target.ability === 'CpamcAbility') {
+    } else if (target.ability === 'CpamcAbility' || target.ability === 'ProxyAbility') {
       await ui.getRouter().pushUrl({ url: target.route }, router.RouterMode.Single);
     } else if (target.ability === 'DSHPanelAbility') {
       await ui.getRouter().pushUrl({ url: target.route });

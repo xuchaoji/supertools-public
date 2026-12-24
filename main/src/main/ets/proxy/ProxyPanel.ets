@@ -168,8 +168,9 @@ export struct ProxyPanel {
       '导出全部保留记录，不受筛选限制。已省略正文并脱敏，路径等仍可能包含隐私，分享前请检查。',
       importing ? '选取文件' : '选择位置', () => {
         this.perform(async () => {
-          if (importing) await controller.importHar();
-          else await controller.exportHar();
+          const host = this.getUIContext().getHostContext() as common.UIAbilityContext;
+          if (importing) await controller.importHar(host);
+          else await controller.exportHar(host);
           if (!this.active) return;
           if (importing) this.navigate(1);
           this.getUIContext().getPromptAction().showToast({ message: importing ? '已导入历史' : '已导出 HAR' });

@@ -239,16 +239,16 @@ class ProxyController {
     });
   }
 
-  async importHar(): Promise<void> {
+  async importHar(context: common.UIAbilityContext): Promise<void> {
     if (!this.archive) throw new Error('尚未初始化');
-    const rows = await this.archive.importHar();
+    const rows = await this.archive.importHar(context);
     this.merge(rows);
     this.schedule();
   }
 
-  async exportHar(): Promise<void> {
+  async exportHar(context: common.UIAbilityContext): Promise<void> {
     if (!this.archive) throw new Error('尚未初始化');
-    await this.archive.exportHar(this.sessions);
+    await this.archive.exportHar(this.sessions, context);
   }
 }
 

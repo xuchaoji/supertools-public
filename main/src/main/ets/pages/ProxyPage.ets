@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 import { AppUtil } from '@pura/harmony-utils';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { SafeArea } from '../utils/SafeArea';
@@ -9,7 +10,15 @@ struct ProxyPage {
   private panelBack: () => boolean = () => false;
 
   onBackPress(): boolean {
-    return this.panelBack();
+    if (this.panelBack()) return true;
+    return this.exitTask();
+  }
+
+  private exitTask(): boolean {
+    const host = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (host.abilityInfo.name !== 'ProxyAbility') return false;
+    host.terminateSelf().catch(() => { this.getUIContext().getRouter().back(); });
+    return true;
   }
 
   build() {
@@ -17,7 +26,7 @@ struct ProxyPage {
       WallpaperHost({ fullScreen: true }) {
         Column() {
           ProxyPanel({
-            onExit: () => { this.getUIContext().getRouter().back(); },
+            onExit: () => { if (!this.exitTask()) this.getUIContext().getRouter().back(); },
             bindBack: (handler: () => boolean) => { this.panelBack = handler; }
           })
         }.width('100%').height('100%')

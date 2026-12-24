@@ -86,11 +86,9 @@ async function store(path: string, sessions: ProxySession[]): Promise<void> {
 let writes: Promise<void> = Promise.resolve();
 
 export class Archive {
-  private context: common.UIAbilityContext;
   private path: string;
 
   constructor(context: common.UIAbilityContext) {
-    this.context = context;
     this.path = context.filesDir + '/proxy-history-v1.json';
   }
 
@@ -122,8 +120,8 @@ export class Archive {
     await next;
   }
 
-  async importHar(): Promise<ProxySession[]> {
-    const document = new picker.DocumentViewPicker(this.context);
+  async importHar(context: common.UIAbilityContext): Promise<ProxySession[]> {
+    const document = new picker.DocumentViewPicker(context);
     const options = new picker.DocumentSelectOptions();
     options.maxSelectNumber = 1;
     const uris = await document.select(options);
@@ -131,9 +129,9 @@ export class Archive {
     return parseHar(await readBounded(uris[0]));
   }
 
-  async exportHar(sessions: ProxySession[]): Promise<void> {
+  async exportHar(sessions: ProxySession[], context: common.UIAbilityContext): Promise<void> {
     const text = encodeHar(sessions);
-    const document = new picker.DocumentViewPicker(this.context);
+    const document = new picker.DocumentViewPicker(context);
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [`SuperTools-${Date.now()}.har`];
     const uris = await document.save(options);

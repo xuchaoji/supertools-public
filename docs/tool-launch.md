@@ -20,12 +20,13 @@
 
 ## 点按卡片时如何分流
 
-[网络抓包](proxy.md)由首页通过系统 Router 单实例压入当前窗口，不在独立任务列表内。返回首页不等于关闭代理。
+[网络抓包](proxy.md)默认独立打开，两个入口共享代理和会话。返回优先退出详情或设置，退出独立窗口不关闭代理。HAR 和 CA 文件选择器使用发起操作的窗口。
 
 [ToolLaunch](../main/src/main/ets/utils/ToolLaunch.ets) 的 `targets` 是名称、Ability 与应用内路由的对应表；[模块清单](../main/src/main/module.json5) 决定启动模式和窗口资源。所有下列 Ability 均为 `exported: false`。
 
 | 首页名称（精确匹配） | 独立任务 | 清单中的 launchType | 应用内目的地 |
 |---|---|---|---|
+| 网络抓包 | `ProxyAbility` | `singleton` | 系统 Router 的 `pages/ProxyPage` |
 | CPAMC | `CpamcAbility` | `singleton` | 系统 Router 的 `pages/CpamcPage` |
 | DSH 面板 | `DSHPanelAbility` | 未显式指定 | 系统 Router 的 `dsh/pages/Index` |
 | HDC 调试 | `HdcAbility` | `singleton` | `PageNames.HDC_DEBUG_PAGE` |
@@ -33,7 +34,7 @@
 | 本地web服务 | `LocalWebAbility` | `singleton` | `PageNames.LOCAL_WEB_PAGE` |
 | H5 页面打开 | `BrowserAbility` | `multiton` | `PageNames.H5_PAGE` |
 
-- 普通点按读取 `independent.<Ability名>`，未设置默认为 `true`。独立模式使用**当前窗口**的 `UIAbilityContext`，按实际包名 `startAbility`。应用内模式除 DSH、CPAMC 使用 `pushUrl` 外，其余四项走 `HMRouterMgr.push` 的 `MainNavigation`。首页启动失败提示用户，不会静默改变偏好。
+- 普通点按读取 `independent.<Ability名>`，未设置默认为 `true`。独立模式使用**当前窗口**的 `UIAbilityContext`，按实际包名 `startAbility`。应用内模式除 DSH、CPAMC、网络抓包使用 `pushUrl` 外，其余四项走 `HMRouterMgr.push` 的 `MainNavigation`。首页启动失败提示用户，不会静默改变偏好。
 - [首页](../main/src/main/ets/pages/HomePage.ets) 的 `launchMenu` 由卡片右上角「⋯」触发，仅本次传入显式 `true` / `false`，不写配置。菜单和启动区域是兄弟节点，长按留给网格拖拽。其他工具没有这个菜单。
 - 持久切换在「设置 → 工具打开方式」。`launchableTools()` 从 `visibleTools()` 中筛选 `ToolLaunch.supports`；[SettingsLink](../main/src/main/ets/components/SettingsLink.ets) 复制名称数组传参，[二级设置页](../main/src/main/ets/pages/ToolLaunchSettingsPage.ets) 再过滤一次，参数缺失不回退到全部工具。入口隐藏不会删除已存的打开方式。
 

@@ -47,6 +47,16 @@
         "backgroundModes": ["dataTransfer"]
       },
       {
+        "name": "ProxyAbility",
+        "label": "$string:task_proxy",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "startWindowIcon": "$media:chaoji_bust_style",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "singleton",
+        "exported": false,
+        "backgroundModes": ["dataTransfer"]
+      },
+      {
         "name": "CpamcAbility",
         "label": "$string:task_cpamc",
         "srcEntry": "./ets/mainability/ToolAbility.ets",

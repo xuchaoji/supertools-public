@@ -11,7 +11,9 @@ export default class ToolAbility extends UIAbility {
     if (!GlobalContextHolder.getInstance().uiAbilityContext) {
       AppUtil.init(this.context);
     }
-    const entry = this.context.abilityInfo.name === 'CpamcAbility' ? PageNames.CPAMC_PAGE : 'pages/ToolTask';
+    const name = this.context.abilityInfo.name;
+    const entry = name === 'ProxyAbility' ? PageNames.PROXY_PAGE :
+      name === 'CpamcAbility' ? PageNames.CPAMC_PAGE : 'pages/ToolTask';
     const win = stage.getMainWindowSync();
     win.setWindowLayoutFullScreen(true).then(() => {
       return win.setWindowSystemBarProperties({ statusBarColor: '#00000000', navigationBarColor: '#00000000' });
