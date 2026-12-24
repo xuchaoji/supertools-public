@@ -18,6 +18,8 @@ import { CpamcClient, cpamcBase, CredentialRow } from '../utils/CpamcClient';
 interface Pool { name: string; total: number; issues: number; disabled: number; active: number }
 const FAVORITES = 'cpamc.endpoints.v1';
 const BLUE = $r('app.color.cpa_accent');
+const SUCCESS_MARK = $r('app.color.cpa_success_mark');
+const FAILURE_MARK = $r('app.color.cpa_failure_mark');
 const GREEN = $r('app.color.cpa_positive');
 const RED = $r('app.color.cpa_negative');
 const MUTED = $r('app.color.cpa_secondary');
@@ -355,7 +357,8 @@ struct CpamcPage {
   @Builder
   private badge(text: string, color: ResourceColor) {
     Text(text).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).padding({left: 10, right: 10, top: 5, bottom: 5})
-      .backgroundColor($r('app.color.cpa_surface')).borderRadius(12)
+      .backgroundColor(text === '活跃' ? $r('app.color.cpa_success_chip') :
+        text === '异常' ? $r('app.color.cpa_failure_chip') : $r('app.color.cpa_surface')).borderRadius(12)
   }
 
   @Builder
@@ -490,8 +493,8 @@ struct CpamcPage {
               Text(`${pool.active} / ${pool.total}   ›`).fontSize(14).fontColor(MUTED)
             }.width('100%')
             Row() {
-              if (pool.active) { Blank().layoutWeight(pool.active).backgroundColor(GREEN).height(6) }
-              if (pool.issues) { Blank().layoutWeight(pool.issues).backgroundColor(RED).height(6) }
+              if (pool.active) { Blank().layoutWeight(pool.active).backgroundColor(SUCCESS_MARK).height(6) }
+              if (pool.issues) { Blank().layoutWeight(pool.issues).backgroundColor(FAILURE_MARK).height(6) }
               if (pool.total > pool.active + pool.issues) {
                 Blank().layoutWeight(pool.total - pool.active - pool.issues).backgroundColor('#4492A4BC').height(6)
               }
@@ -505,6 +508,14 @@ struct CpamcPage {
     }
   }
 
+  // 缩短已知格式的展示名称；请求、筛选和详情始终使用原始文件名。
+  private credentialTitle(row: CredentialRow): string {
+    const name = row.name.replace(/\.json$/i, '');
+    const account = name.replace(/^codex-([a-f0-9]{8,}-)?/i, '');
+    if (row.provider.toLowerCase() !== 'codex' || !account.includes('@')) return name || row.name;
+    return account.replace(/-(plus|pro|free|team|business|enterprise)$/i, '');
+  }
+
   @Builder
   private credential(row: CredentialRow) {
     GlassCard() {
@@ -513,7 +524,8 @@ struct CpamcPage {
           Text(row.provider.slice(0, 1).toUpperCase()).fontColor(BLUE).backgroundColor('#16246BFD').borderRadius(13)
             .fontSize(19).fontWeight(FontWeight.Bold).width(42).height(42).textAlign(TextAlign.Center)
           Column({space: 3}) {
-            Text(row.name).fontSize(15).maxLines(2).textOverflow({overflow: TextOverflow.Ellipsis}).fontWeight(FontWeight.Medium)
+            Text(this.credentialTitle(row)).fontSize(15).lineHeight(21).wordBreak(WordBreak.BREAK_ALL)
+              .width('100%').fontWeight(FontWeight.Medium)
             Text(row.provider).fontSize(12).fontColor(MUTED)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           this.badge(row.disabled ? '停用' : row.issue ? '异常' : row.status === 'active' ? '活跃' : row.status,
@@ -523,7 +535,7 @@ struct CpamcPage {
           Row({space: 3}) {
             ForEach(row.recent, (v: number) => {
               Blank().layoutWeight(1).height(12).borderRadius(3)
-                .backgroundColor(v === 1 ? GREEN : v === -1 ? RED : v === 2 ? '#EEA538' : '#448699AA')
+                .backgroundColor(v === 1 ? SUCCESS_MARK : v === -1 ? FAILURE_MARK : v === 2 ? '#EEA538' : '#448699AA')
             }, (v: number, i: number) => `${i}:${v}`)
           }.width('100%').height(12)
         }
@@ -536,7 +548,7 @@ struct CpamcPage {
           if (row.recent.length) {
             Text('近期请求从左到右：绿 成功 · 橙 混合 · 红 失败 · 灰 空闲').fontSize(12).fontColor(MUTED)
           }
-          Text(row.name).fontSize(14).wordBreak(WordBreak.BREAK_ALL)
+          Text(row.name).fontSize(14).wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.InApp)
           if (!this.preview) {
             Row({space: 6}) {
               CpaAction({ label: '模型', wide: true, onAction: () => { this.showModels(row); } }).layoutWeight(1)
@@ -570,7 +582,6 @@ struct CpamcPage {
 
   @Builder
   private credentials() {
-    CpaSearch({ hint: '查找凭据或提供商', value: this.query, onEdit: (v: string) => { this.query = v; this.limit = 30; } })
     Row({space: 6}) {
       ForEach(['全部', '异常', '停用', '活跃'], (label: string, i: number) => {
         CpaAction({ label: label, selected: this.filter === i, wide: true, tall: 36,
@@ -650,6 +661,15 @@ struct CpamcPage {
             .onClick(() => { this.warning = ''; })
         }
       }
+      if (this.online && this.tab === 1) {
+        Column() {
+          CpaSearch({ hint: '查找凭据或提供商', value: this.query, onEdit: (v: string) => {
+            this.query = v;
+            this.limit = 30;
+            this.scroll.scrollEdge(Edge.Top);
+          } })
+        }.width('100%').constraintSize({maxWidth: 680}).padding({left: 16, right: 16, top: 12})
+      }
       Scroll(this.scroll) {
         Column({space: 14}) {
           if (!this.online) {
@@ -690,7 +710,7 @@ struct CpamcPage {
             CpaConfig({client: this.client!, openRoute: () => { this.navigate(4); }})
           }
         }.width('100%').constraintSize({maxWidth: 680}).padding(16)
-      }.align(Alignment.Top).width('100%').layoutWeight(1)
+      }.align(Alignment.Top).width('100%').layoutWeight(1).clip(true)
       if (this.online) {
         Column() { this.navigation() }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, bottom: 8})
       }

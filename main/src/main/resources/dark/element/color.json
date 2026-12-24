@@ -1,5 +1,9 @@
 {
   "color": [
+    { "name": "cpa_success_mark", "value": "#34D98A" },
+    { "name": "cpa_failure_mark", "value": "#FF6961" },
+    { "name": "cpa_success_chip", "value": "#103F31" },
+    { "name": "cpa_failure_chip", "value": "#532328" },
     { "name": "reading_secondary", "value": "#E9EFF9" },
     { "name": "reading_accent", "value": "#BFDCFF" },
     { "name": "reading_input", "value": "#910B1018" },

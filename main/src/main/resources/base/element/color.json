@@ -1,12 +1,16 @@
 {
   "color": [
+    { "name": "cpa_success_mark", "value": "#12B76A" },
+    { "name": "cpa_failure_mark", "value": "#F04438" },
+    { "name": "cpa_success_chip", "value": "#DCFCEB" },
+    { "name": "cpa_failure_chip", "value": "#FFE5E4" },
     { "name": "reading_secondary", "value": "#242C38" },
     { "name": "reading_accent", "value": "#00316B" },
     { "name": "reading_input", "value": "#8CFFFFFF" },
     { "name": "cpa_secondary", "value": "#303844" },
     { "name": "cpa_accent", "value": "#003777" },
-    { "name": "cpa_positive", "value": "#004B37" },
-    { "name": "cpa_negative", "value": "#800F20" },
+    { "name": "cpa_positive", "value": "#007348" },
+    { "name": "cpa_negative", "value": "#BC222E" },
     { "name": "cpa_warning", "value": "#693300" },
     { "name": "cpa_surface", "value": "#55FFFFFF" },
     { "name": "cpa_primary", "value": "#164FAD" },
