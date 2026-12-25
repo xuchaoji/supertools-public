@@ -25,7 +25,8 @@ export function caNotice(): string {
 // Only these fields are shared across windows before a proxy is started.
 export function syncRules(target: ProxyConfig): void {
   const saved = controller.config;
-  target.debugEnabled = saved.debugEnabled && !target.lan && !target.upstreamHost.trim();
+  target.debugEnabled = saved.debugEnabled && target.lan === saved.lan && !target.upstreamHost.trim() &&
+    (!target.lan || target.clientIp === saved.clientIp);
   target.debugHost = saved.debugHost;
   target.debugExclude = saved.debugExclude;
   target.include = saved.include;
@@ -273,16 +274,18 @@ export struct PanelSettings {
         Row({ space: 8 }) {
           Text('已获授权，开启 HTTPS 解密').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold)
           Toggle({ type: ToggleType.Switch, isOn: this.draft.debugEnabled })
-            .enabled(!this.running && !this.draft.lan && !this.draft.upstreamHost.trim())
+            .enabled(!this.running && !this.draft.upstreamHost.trim())
             .onChange((v: boolean) => { this.draft.debugEnabled = v; })
         }.width('100%')
-        this.note('仅限本机直连，不支持上游代理。关闭后保留规则，HTTPS 全部透传。')
+        this.note('支持本机或一台授权测试手机，须清空上游代理。关闭后保留规则，HTTPS 全部透传。')
         if (this.draft.debugEnabled) {
-          this.field('授权域名', 'api.example.com\n*.example.org', this.draft.debugHost,
+          this.field('授权域名', this.draft.lan ? 'api.example.com' : 'api.example.com\n*.example.org', this.draft.debugHost,
             (v: string) => { this.draft.debugHost = v; }, true)
           this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
             (v: string) => { this.draft.debugExclude = v; }, true)
-          this.note('两栏共 24 条，用逗号或换行分隔。完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未命中授权或已排除的连接保持加密透传。')
+          this.note(this.draft.lan ? '局域网仅授权完整测试域名，不含协议、路径或通配符。排除优先，其余域名加密透传。' :
+            '完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未授权或排除的连接加密透传。')
+          this.note('两栏共 24 条，用逗号或换行分隔。')
           this.note('支持 HTTP/1.1（443 / 8443）。仅对你有权测试的域名启用，切勿采集生产凭证。')
         }
       }.padding(16).width('100%')
@@ -299,7 +302,7 @@ export struct PanelSettings {
             Column({ space: 12 }) {
               this.heading('如何使用')
               this.note('1  仅调试自己或已获授权的设备。先启动代理，再把应用或 WLAN 的手动 HTTP 代理设为实时页显示的地址和端口。不会自动更改系统设置。')
-              this.note('2  仅遵循代理设置的请求可见。局域网 HTTPS 使用加密隧道，不需要安装 CA。')
+              this.note('2  仅遵循代理设置的请求可见。加密透传无需 CA；解密时请在测试客户端核对指纹并信任当前 CA。')
               this.note('3  优先保持应用在前台。暂停只停止记录；退出页面不停止代理。结束时先撤销客户端代理设置，再点停止，避免断网。')
               this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。不支持分块上传或协议升级。')
             }.padding(16).width('100%')
@@ -311,10 +314,11 @@ export struct PanelSettings {
                 CpaAction({ label: '仅本机', selected: !this.draft.lan, wide: true, active: !this.running,
                   onAction: () => { this.draft.lan = false; } }).layoutWeight(1)
                 CpaAction({ label: '授权局域网', selected: this.draft.lan, wide: true, active: !this.running,
-                  onAction: () => { this.draft.debugEnabled = false; this.draft.lan = true; } }).layoutWeight(1)
+                  onAction: () => { this.draft.lan = true; } }).layoutWeight(1)
               }.width('100%')
               if (this.draft.lan) {
-                this.note('已关闭解密，保留域名规则。仅在可信网络使用，来源 IP 不等同身份认证。')
+                this.note(this.draft.debugEnabled ? '仅在隔离网络调试自有设备。来源 IP 不等同身份认证，请核对客户端和每一个授权域名。' :
+                  '当前加密透传。如需调试自有服务，请在上方启用 HTTPS 解密并填写完整域名。')
                 this.note('本机开热点时：下方填另一台手机的 Wi-Fi IPv4，不填网关。另一台手机的代理主机填其 Wi-Fi 详情中的网关，端口填下方监听端口。')
                 this.field('授权客户端 IPv4', '例如 192.168.1.20', this.draft.clientIp, (v: string) => { this.draft.clientIp = v; })
               } else {

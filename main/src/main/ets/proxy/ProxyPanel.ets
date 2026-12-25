@@ -170,9 +170,9 @@ export struct ProxyPanel {
       this.navigate(3);
       return;
     }
-    const mode = cfg.lan ? `局域网监听，按 IP 仅授权 ${cfg.clientIp}。仅在可信网络使用。` : '仅允许本机连接。';
+    const mode = cfg.lan ? `局域网监听，按 IP 仅授权 ${cfg.clientIp}。请确认测试手机当前地址，限隔离网络。` : '仅允许本机连接。';
     const storage = cfg.persist ? '将保存脱敏历史。' : controller.config.persist ? '启动后会移除已保存的历史文件。' : '';
-    const debug = cfg.debugEnabled ? `授权：${ruleSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
+    const debug = cfg.debugEnabled ? `授权：${cfg.lan ? cfg.debugHost : ruleSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
       '请确认已核对全部规则并在测试客户端信任此 CA。暂停记录仍会解密。\n' : '';
     this.confirm(cfg.debugEnabled ? '启动 HTTPS 解密调试？' : '启动 HTTP 代理？',
       `${debug}${mode}请只处理已获授权的流量，明文内容可能含隐私。${storage}退出页面不会停止转发。`,

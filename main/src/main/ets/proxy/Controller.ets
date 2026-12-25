@@ -10,7 +10,8 @@ import { debugReset } from 'libhdc_z.so';
 import { util } from '@kit.ArkTS';
 
 function ruleBytes(c: ProxyConfig): Uint8Array {
-  const values = [c.debugEnabled ? '1' : '0', c.debugHost, c.debugExclude, c.include, c.exclude, c.block];
+  // Never restore a LAN grant as a loopback grant after process restart.
+  const values = [c.debugEnabled && !c.lan ? '1' : '0', c.debugHost, c.debugExclude, c.include, c.exclude, c.block];
   return new util.TextEncoder().encodeInto(JSON.stringify(values));
 }
 
@@ -133,6 +134,8 @@ class ProxyController {
       if (bytes.length <= 900 && (c.debugHost || c.debugExclude || c.debugEnabled)) await putAsset(RULES, bytes);
       else if (this.config.debugHost || this.config.debugExclude || this.config.debugEnabled) await removeAsset(RULES);
       this.applyRules(c);
+      this.config.lan = c.lan;
+      this.config.clientIp = c.clientIp;
     } finally {
       this.exportingCert = false;
       this.revision++;
