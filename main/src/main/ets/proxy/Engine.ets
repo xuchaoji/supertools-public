@@ -51,6 +51,7 @@ class Flow {
   private responded: boolean = false;
   private closed: boolean = false;
   private upstreamReady: (() => void) | null = null;
+  private sourceReady: Promise<void> | null = null;
 
   private budget: QueueBudget;
   constructor(client: socket.TCPSocketConnection, config: ProxyConfig, budget: QueueBudget, ended: (s: ProxySession) => void) {
@@ -65,16 +66,35 @@ class Flow {
     this.client.on('close', () => this.finish(this.tlsId && !this.ready ? '客户端中断，请检查 CA 信任及域名' : ''));
     this.client.on('error', () => this.finish('客户端连接异常'));
     this.client.on('message', (info: socket.SocketMessageInfo) => {
-      if (!this.s.source) {
-        const ip = (info.remoteInfo?.address || '').replace(/^::ffff:/i, '');
-        if (ip !== (this.config.lan ? this.config.clientIp : '127.0.0.1')) {
-          this.finish('来源与授权不符，请核对客户端当前 IPv4');
-          return;
-        }
-        this.s.source = ip;
+      if (!this.sourceReady) {
+        this.sourceReady = this.acceptSource(info.remoteInfo?.address || '').then((ip: string) => {
+          if (this.closed) return;
+          if (!ip) {
+            this.finish('来源与授权不符，请核对客户端当前 IPv4，或在设置中留空授权客户端');
+            return;
+          }
+          this.s.source = ip;
+        });
       }
-      this.enqueue(info.message, true);
+      this.sourceReady.then(() => {
+        if (!this.closed) this.enqueue(info.message, true);
+      }).catch(() => {});
     });
+  }
+
+  private async acceptSource(remoteInfoAddress: string): Promise<string> {
+    let ip = (remoteInfoAddress || '').trim().replace(/^::ffff:/i, '');
+    if (!ip) {
+      try {
+        const address = await this.client.getRemoteAddress();
+        ip = (address?.address || '').trim().replace(/^::ffff:/i, '');
+      } catch (_) { /* address unavailable */ }
+    }
+    if (!ip) return '';
+    if (!this.config.lan) return ip === '127.0.0.1' ? ip : '';
+    if (!privateIp(ip)) return '';
+    if (this.config.clientIp && ip !== this.config.clientIp) return '';
+    return ip;
   }
 
   private timeout(ms: number): void {
@@ -400,7 +420,7 @@ export class ProxyEngine {
     const invalid = validateDebug(config);
     if (invalid) throw new Error(invalid);
     if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('监听端口无效');
-    if (config.lan && !privateIp(config.clientIp)) throw new Error('请指定单个私网 IPv4');
+    if (config.lan && config.clientIp && !privateIp(config.clientIp)) throw new Error('授权客户端请填写私网 IPv4，留空则允许同网设备');
     if (config.upstreamHost && (!validHost(config.upstreamHost) || !Number.isInteger(config.upstreamPort) ||
       config.upstreamPort < 1 || config.upstreamPort > 65535 || config.upstreamPort === config.port ||
       (ipv4(config.upstreamHost) && !privateIp(config.upstreamHost) && !publicIp(config.upstreamHost)))) {

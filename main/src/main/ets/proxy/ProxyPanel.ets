@@ -170,7 +170,7 @@ export struct ProxyPanel {
       this.navigate(3);
       return;
     }
-    const mode = cfg.lan ? `局域网监听，按 IP 仅授权 ${cfg.clientIp}。请确认测试手机当前地址，限隔离网络。` : '仅允许本机连接。';
+    const mode = cfg.lan ? (cfg.clientIp ? `局域网监听，仅授权客户端 ${cfg.clientIp}。` : '局域网监听，允许同网任意设备连接。') : '仅允许本机连接。';
     const storage = cfg.persist ? '将保存脱敏历史。' : controller.config.persist ? '启动后会移除已保存的历史文件。' : '';
     const debug = cfg.debugEnabled ? `授权：${cfg.lan ? cfg.debugHost : ruleSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
       '请确认已核对全部规则并在测试客户端信任此 CA。暂停记录仍会解密。\n' : '';
@@ -256,7 +256,7 @@ export struct ProxyPanel {
         } })
     }.width('100%')
     if (this.config.lan) {
-      Text(`授权 ${this.config.clientIp} · 本机开热点时，代理填对方 Wi-Fi 网关:${this.config.port}`)
+      Text(`${this.config.clientIp ? '授权 ' + this.config.clientIp : '同网设备可连'} · 开热点时，代理主机填客户端 Wi-Fi 网关:${this.config.port}`)
         .fontSize(13).fontColor(MUTED).width('100%')
     }
     if (this.running && this.diagnostics) {

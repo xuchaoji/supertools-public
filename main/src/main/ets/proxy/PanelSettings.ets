@@ -167,8 +167,8 @@ export struct PanelSettings {
     }
     if (!/^\d{1,5}$/.test(this.port) || d.port < 1024 || d.port > 65535) {
       error = '监听端口须在 1024–65535 之间';
-    } else if (d.lan && !privateIp(d.clientIp)) {
-      error = '请填写一台已授权设备的私网 IPv4 地址';
+    } else if (d.lan && d.clientIp && !privateIp(d.clientIp)) {
+      error = '授权客户端请填写私网 IPv4 地址，或留空允许同网设备';
     } else if (d.upstreamHost && (!/^\d{1,5}$/.test(this.upstreamPort) || d.upstreamPort < 1 ||
       d.upstreamPort > 65535 || d.upstreamPort === d.port)) {
       error = '上游端口须在 1–65535 之间，且不能与监听端口相同';
@@ -279,12 +279,11 @@ export struct PanelSettings {
         }.width('100%')
         this.note('支持本机或一台授权测试手机，须清空上游代理。关闭后保留规则，HTTPS 全部透传。')
         if (this.draft.debugEnabled) {
-          this.field('授权域名', this.draft.lan ? 'api.example.com' : 'api.example.com\n*.example.org', this.draft.debugHost,
+          this.field('授权域名', 'api.example.com\n*.example.org', this.draft.debugHost,
             (v: string) => { this.draft.debugHost = v; }, true)
           this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
             (v: string) => { this.draft.debugExclude = v; }, true)
-          this.note(this.draft.lan ? '局域网仅授权完整测试域名，不含协议、路径或通配符。排除优先，其余域名加密透传。' :
-            '完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未授权或排除的连接加密透传。')
+          this.note('完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未授权或排除的连接加密透传。')
           this.note('两栏共 24 条，用逗号或换行分隔。')
           this.note('支持 HTTP/1.1（443 / 8443）。仅对你有权测试的域名启用，切勿采集生产凭证。')
         }
@@ -317,10 +316,11 @@ export struct PanelSettings {
                   onAction: () => { this.draft.lan = true; } }).layoutWeight(1)
               }.width('100%')
               if (this.draft.lan) {
-                this.note(this.draft.debugEnabled ? '仅在隔离网络调试自有设备。来源 IP 不等同身份认证，请核对客户端和每一个授权域名。' :
+                this.note(this.draft.debugEnabled ? '仅调试自有或已获授权的设备。来源 IP 不等同身份认证，请核对每一个授权域名。' :
                   '当前加密透传。如需调试自有服务，请在上方启用 HTTPS 解密并填写完整域名。')
-                this.note('本机开热点时：下方填另一台手机的 Wi-Fi IPv4，不填网关。另一台手机的代理主机填其 Wi-Fi 详情中的网关，端口填下方监听端口。')
-                this.field('授权客户端 IPv4', '例如 192.168.1.20', this.draft.clientIp, (v: string) => { this.draft.clientIp = v; })
+                this.note('本机开热点时：授权客户端可留空，或填另一台手机的 Wi-Fi IPv4。另一台手机的代理主机填其 Wi-Fi 详情中的网关，端口填下方监听端口。')
+                this.field('授权客户端 IPv4（可留空）', '留空允许同网设备，或填 192.168.1.20', this.draft.clientIp,
+                  (v: string) => { this.draft.clientIp = v; })
               } else {
                 this.note('仅监听 127.0.0.1，本机其他应用也可能使用此代理。')
               }
@@ -368,8 +368,8 @@ export struct PanelSettings {
       if (this.running) {
         Text('代理运行中，请停止后修改配置').width('100%').textAlign(TextAlign.Center).padding(12).fontSize(14)
       } else {
-        if (this.draft.lan && !privateIp(this.draft.clientIp.trim())) {
-          Text('请填写客户端私网 IPv4，例如 192.168.43.16').fontColor(RED).fontSize(14)
+        if (this.draft.lan && this.draft.clientIp.trim() && !privateIp(this.draft.clientIp.trim())) {
+          Text('授权客户端请填写私网 IPv4，例如 192.168.43.16，或留空允许同网设备').fontColor(RED).fontSize(14)
         }
         CpaAction({ label: this.pending || '应用设置 · 下次启动生效', wide: true, primary: true, active: !this.pending,
           tall: 46, onAction: () => { this.save(); } })
