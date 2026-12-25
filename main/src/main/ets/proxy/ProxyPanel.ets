@@ -35,6 +35,7 @@ export struct ProxyPanel {
   @State private error: string = '';
   @State private warning: string = '';
   @State private address: string = '';
+  @State private diagnostics: string = '';
   @State private config: ProxyConfig = new ProxyConfig();
   @State private current: ProxySession | undefined = undefined;
   @State private filter: PanelFilter = new PanelFilter();
@@ -58,6 +59,7 @@ export struct ProxyPanel {
       await controller.init(this.getUIContext().getHostContext() as common.UIAbilityContext);
       if (!this.active) return;
       this.timer = setInterval(() => {
+        if (this.diagnostics !== controller.diagnostics) this.diagnostics = controller.diagnostics;
         if (!this.current && (controller.revision !== this.revision || Math.floor(Date.now() / 60000) !== this.lastMinute)) {
           this.sync();
         }
@@ -83,6 +85,7 @@ export struct ProxyPanel {
     this.revision = controller.revision;
     this.certNotice = caNotice();
     this.running = controller.running;
+    this.diagnostics = controller.diagnostics;
     this.paused = controller.paused;
     this.warning = controller.warning;
     this.retained = controller.sessions.length;
@@ -253,9 +256,14 @@ export struct ProxyPanel {
         } })
     }.width('100%')
     if (this.config.lan) {
-      Text(`按 IP 授权 · ${this.config.clientIp}`).fontSize(13).fontColor(MUTED).width('100%')
+      Text(`授权 ${this.config.clientIp} · 本机开热点时，代理填对方 Wi-Fi 网关:${this.config.port}`)
+        .fontSize(13).fontColor(MUTED).width('100%')
     }
-    Text(this.config.debugEnabled ? `HTTPS 解密 · 授权 ${ruleSummary(this.config.debugHost)} ›` : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
+    if (this.running && this.diagnostics) {
+      Text(this.diagnostics).fontSize(13).fontColor(MUTED).width('100%')
+    }
+    Text(this.config.debugEnabled ? `HTTPS 解密 · 授权 ${ruleSummary(this.config.debugHost)} ›` :
+      this.config.lan ? '局域网 HTTPS 加密透传 · 无需安装 CA ›' : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
       .fontSize(13).fontColor(this.config.debugEnabled ? RED : BLUE).width('100%').enabled(!this.busy)
       .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       .onClick(() => this.navigate(3))

@@ -56,6 +56,7 @@ class ProxyController {
   revision: number = 0;
   warning: string = '';
   private engine: ProxyEngine = new ProxyEngine();
+  get diagnostics(): string { return this.running ? this.engine.diagnostics : ''; }
   private archive?: Archive;
   private ready?: Promise<void>;
   private saving: Promise<void> = Promise.resolve();

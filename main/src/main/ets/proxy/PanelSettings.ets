@@ -3,6 +3,7 @@ import { GlassCard } from '../components/GlassCard';
 import { CpaAction } from '../components/CpaControls';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { ProxyConfig } from './Models';
+import { privateIp } from './EngineHttp';
 import { controller, debugError } from './Controller';
 
 const MUTED = $r('app.color.cpa_secondary');
@@ -24,7 +25,7 @@ export function caNotice(): string {
 // Only these fields are shared across windows before a proxy is started.
 export function syncRules(target: ProxyConfig): void {
   const saved = controller.config;
-  target.debugEnabled = saved.debugEnabled;
+  target.debugEnabled = saved.debugEnabled && !target.lan && !target.upstreamHost.trim();
   target.debugHost = saved.debugHost;
   target.debugExclude = saved.debugExclude;
   target.include = saved.include;
@@ -165,8 +166,7 @@ export struct PanelSettings {
     }
     if (!/^\d{1,5}$/.test(this.port) || d.port < 1024 || d.port > 65535) {
       error = '监听端口须在 1024–65535 之间';
-    } else if (d.lan && (!/^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.\d{1,3}\.\d{1,3}$/.test(d.clientIp) ||
-      d.clientIp.split('.').some((part: string) => String(Number(part)) !== part || Number(part) > 255))) {
+    } else if (d.lan && !privateIp(d.clientIp)) {
       error = '请填写一台已授权设备的私网 IPv4 地址';
     } else if (d.upstreamHost && (!/^\d{1,5}$/.test(this.upstreamPort) || d.upstreamPort < 1 ||
       d.upstreamPort > 65535 || d.upstreamPort === d.port)) {
@@ -272,7 +272,8 @@ export struct PanelSettings {
       Column({ space: 12 }) {
         Row({ space: 8 }) {
           Text('已获授权，开启 HTTPS 解密').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold)
-          Toggle({ type: ToggleType.Switch, isOn: this.draft.debugEnabled }).enabled(!this.running)
+          Toggle({ type: ToggleType.Switch, isOn: this.draft.debugEnabled })
+            .enabled(!this.running && !this.draft.lan && !this.draft.upstreamHost.trim())
             .onChange((v: boolean) => { this.draft.debugEnabled = v; })
         }.width('100%')
         this.note('仅限本机直连，不支持上游代理。关闭后保留规则，HTTPS 全部透传。')
@@ -298,7 +299,7 @@ export struct PanelSettings {
             Column({ space: 12 }) {
               this.heading('如何使用')
               this.note('1  仅调试自己或已获授权的设备。先启动代理，再把应用或 WLAN 的手动 HTTP 代理设为实时页显示的地址和端口。不会自动更改系统设置。')
-              this.note('2  仅遵循代理设置的请求可见。HTTP 可查看明文，HTTPS 默认仅显示隧道信息。开启解密前请先导出并安装 CA。')
+              this.note('2  仅遵循代理设置的请求可见。局域网 HTTPS 使用加密隧道，不需要安装 CA。')
               this.note('3  优先保持应用在前台。暂停只停止记录；退出页面不停止代理。结束时先撤销客户端代理设置，再点停止，避免断网。')
               this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。不支持分块上传或协议升级。')
             }.padding(16).width('100%')
@@ -310,10 +311,11 @@ export struct PanelSettings {
                 CpaAction({ label: '仅本机', selected: !this.draft.lan, wide: true, active: !this.running,
                   onAction: () => { this.draft.lan = false; } }).layoutWeight(1)
                 CpaAction({ label: '授权局域网', selected: this.draft.lan, wide: true, active: !this.running,
-                  onAction: () => { this.draft.lan = true; } }).layoutWeight(1)
+                  onAction: () => { this.draft.debugEnabled = false; this.draft.lan = true; } }).layoutWeight(1)
               }.width('100%')
               if (this.draft.lan) {
-                this.note('仅在可信网络使用。按来源 IP 限制一台设备，不是身份认证；IP 变化后请重新核对。')
+                this.note('已关闭解密，保留域名规则。仅在可信网络使用，来源 IP 不等同身份认证。')
+                this.note('本机开热点时：下方填另一台手机的 Wi-Fi IPv4，不填网关。另一台手机的代理主机填其 Wi-Fi 详情中的网关，端口填下方监听端口。')
                 this.field('授权客户端 IPv4', '例如 192.168.1.20', this.draft.clientIp, (v: string) => { this.draft.clientIp = v; })
               } else {
                 this.note('仅监听 127.0.0.1，本机其他应用也可能使用此代理。')
@@ -350,7 +352,10 @@ export struct PanelSettings {
             Column({ space: 14 }) {
               this.heading('上游代理')
               this.note('留空直连。仅支持无鉴权的 HTTP CONNECT 代理，不可回环到本服务。')
-              this.field('上游主机', '域名或 IPv4，不含协议', this.draft.upstreamHost, (v: string) => { this.draft.upstreamHost = v; })
+                this.field('上游主机', '域名或 IPv4，不含协议', this.draft.upstreamHost, (v: string) => {
+                  if (v.trim()) this.draft.debugEnabled = false;
+                  this.draft.upstreamHost = v;
+                })
               this.field('上游端口', '8080', this.upstreamPort, (v: string) => { this.upstreamPort = v; })
             }.padding(16).width('100%')
           }
@@ -359,6 +364,9 @@ export struct PanelSettings {
       if (this.running) {
         Text('代理运行中，请停止后修改配置').width('100%').textAlign(TextAlign.Center).padding(12).fontSize(14)
       } else {
+        if (this.draft.lan && !privateIp(this.draft.clientIp.trim())) {
+          Text('请填写客户端私网 IPv4，例如 192.168.43.16').fontColor(RED).fontSize(14)
+        }
         CpaAction({ label: this.pending || '应用设置 · 下次启动生效', wide: true, primary: true, active: !this.pending,
           tall: 46, onAction: () => { this.save(); } })
       }

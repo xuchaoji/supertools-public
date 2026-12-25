@@ -4,7 +4,10 @@ import { shouldDebug, validateDebug } from './DebugRules';
 import { ProxyConfig, ProxySession } from './Models';
 import { bytes, Header, ipv4, privateIp, publicIp, Preview, Request, ResponseBody, validHost } from './EngineHttp';
 
-const MAX_CLIENTS: number = 16;
+const MAX_CLIENTS: number = 48;
+class QueueBudget {
+  used: number = 0;
+}
 const MAX_PENDING: number = 2 * 1024 * 1024;
 
 async function resolveIp(host: string, upstream: boolean): Promise<string> {
@@ -49,7 +52,9 @@ class Flow {
   private closed: boolean = false;
   private upstreamReady: (() => void) | null = null;
 
-  constructor(client: socket.TCPSocketConnection, config: ProxyConfig, ended: (s: ProxySession) => void) {
+  private budget: QueueBudget;
+  constructor(client: socket.TCPSocketConnection, config: ProxyConfig, budget: QueueBudget, ended: (s: ProxySession) => void) {
+    this.budget = budget;
     this.client = client;
     this.config = config;
     this.ended = ended;
@@ -61,9 +66,9 @@ class Flow {
     this.client.on('error', () => this.finish('客户端连接异常'));
     this.client.on('message', (info: socket.SocketMessageInfo) => {
       if (!this.s.source) {
-        const ip = info.remoteInfo.address;
+        const ip = (info.remoteInfo?.address || '').replace(/^::ffff:/i, '');
         if (ip !== (this.config.lan ? this.config.clientIp : '127.0.0.1')) {
-          this.finish();
+          this.finish('来源与授权不符，请核对客户端当前 IPv4');
           return;
         }
         this.s.source = ip;
@@ -79,14 +84,17 @@ class Flow {
 
   private enqueue(message: ArrayBuffer, fromClient: boolean): void {
     if (this.closed || !message.byteLength) return;
-    this.pending += message.byteLength;
-    if (this.pending > MAX_PENDING || ++this.fragments > 1024) {
+    const size = message.byteLength;
+    if (this.pending + size > MAX_PENDING || this.budget.used + size > 16 * 1024 * 1024 || this.fragments >= 1024) {
       this.finish('发送队列超限');
       return;
     }
+    this.pending += size;
+    this.budget.used += size;
+    this.fragments++;
     const run = async (): Promise<void> => {
-      if (this.closed) return;
       try {
+        if (this.closed) return;
         if (this.ready) this.timeout(90000);
         if (fromClient && this.tlsId) await this.unwrap(message);
         else if (fromClient) await this.receive(new Uint8Array(message));
@@ -95,7 +103,8 @@ class Flow {
         if (this.tlsId && !this.ready) this.finish('HTTPS 握手失败，请检查测试证书信任和域名');
         else await this.fail(502, '上游连接或报文异常');
       } finally {
-        this.pending -= message.byteLength;
+        this.pending -= size;
+        this.budget.used -= size;
         this.fragments--;
       }
     };
@@ -203,9 +212,16 @@ class Flow {
   private async open(): Promise<void> {
     this.timeout(20000);
     const lookup = Date.now();
-    const target = await resolveIp(this.request.host, false);
     const proxy = this.config.upstreamHost;
-    const ip = proxy ? await resolveIp(proxy, true) : target;
+    let target = '';
+    let ip = '';
+    try {
+      target = await resolveIp(this.request.host, false);
+      ip = proxy ? await resolveIp(proxy, true) : target;
+    } catch (_) {
+      await this.fail(502, 'DNS 解析失败或目标 IPv4 不符合限制');
+      return;
+    }
     if (this.closed) return;
     const connecting = Date.now();
     this.s.dnsMs = Math.max(0, connecting - lookup);
@@ -364,6 +380,20 @@ class Flow {
 export class ProxyEngine {
   private server: socket.TCPSocketServer | null = null;
   private flows: Set<Flow> = new Set<Flow>();
+  private accepted: number = 0;
+  private failures: number = 0;
+  private lastError: string = '';
+
+  private problem(reason: string): void {
+    this.failures++;
+    this.lastError = reason;
+  }
+
+  get diagnostics(): string {
+    if (!this.accepted) return '等待连接 · 请核对代理地址、端口和网络可达性';
+    return `接入 ${this.accepted} · 当前 ${this.flows.size}/${MAX_CLIENTS} · 异常 ${this.failures}` +
+      (this.lastError ? `\n最近异常：${this.lastError}` : '');
+  }
 
   async start(config: ProxyConfig, onSession: (s: ProxySession) => void, shouldRecord: () => boolean): Promise<void> {
     if (this.server) throw new Error('代理已启动');
@@ -378,20 +408,28 @@ export class ProxyEngine {
     }
     const snapshot = JSON.parse(JSON.stringify(config)) as ProxyConfig;
     const server = socket.constructTCPSocketServerInstance();
+    const budget = new QueueBudget();
+    this.accepted = 0;
+    this.failures = 0;
+    this.lastError = '';
     this.server = server;
     try {
       server.on('connect', (client: socket.TCPSocketConnection) => {
-        if (this.server !== server || this.flows.size >= MAX_CLIENTS) {
+        if (this.server !== server) { closeClient(client); return; }
+        this.accepted++;
+        if (this.flows.size >= MAX_CLIENTS) {
+          this.problem('并发连接已满，请稍后重试');
           closeClient(client);
           return;
         }
         const capture = shouldRecord();
-        const flow: Flow = new Flow(client, snapshot, (s: ProxySession) => {
+        const flow: Flow = new Flow(client, snapshot, budget, (s: ProxySession) => {
           this.flows.delete(flow);
+          if (this.server === server && s.error) this.problem(s.error);
           if (s.url && capture && shouldRecord()) onSession(s);
         });
         this.flows.add(flow);
-        try { flow.begin(); } catch (_) { flow.finish(); }
+        try { flow.begin(); } catch (_) { flow.finish('客户端事件注册失败'); }
       });
       await server.listen({ address: snapshot.lan ? '0.0.0.0' : '127.0.0.1', family: 1, port: snapshot.port });
       if (this.server !== server) {
