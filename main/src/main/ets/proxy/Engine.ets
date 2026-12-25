@@ -70,7 +70,7 @@ class Flow {
         this.sourceReady = this.acceptSource(info.remoteInfo?.address || '').then((ip: string) => {
           if (this.closed) return;
           if (!ip) {
-            this.finish('来源与授权不符，请核对客户端当前 IPv4，或在设置中留空授权客户端');
+            this.finish('来源不是本机或私网地址，请确认测试设备与本机在同一 Wi-Fi 或热点内');
             return;
           }
           this.s.source = ip;
@@ -92,9 +92,8 @@ class Flow {
     }
     if (!ip) return '';
     if (!this.config.lan) return ip === '127.0.0.1' ? ip : '';
-    if (!privateIp(ip)) return '';
-    if (this.config.clientIp && ip !== this.config.clientIp) return '';
-    return ip;
+    // LAN mode accepts loopback (same phone) and any private IPv4 (same Wi-Fi or hotspot client).
+    return ip === '127.0.0.1' || privateIp(ip) ? ip : '';
   }
 
   private timeout(ms: number): void {
@@ -420,7 +419,6 @@ export class ProxyEngine {
     const invalid = validateDebug(config);
     if (invalid) throw new Error(invalid);
     if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('监听端口无效');
-    if (config.lan && config.clientIp && !privateIp(config.clientIp)) throw new Error('授权客户端请填写私网 IPv4，留空则允许同网设备');
     if (config.upstreamHost && (!validHost(config.upstreamHost) || !Number.isInteger(config.upstreamPort) ||
       config.upstreamPort < 1 || config.upstreamPort > 65535 || config.upstreamPort === config.port ||
       (ipv4(config.upstreamHost) && !privateIp(config.upstreamHost) && !publicIp(config.upstreamHost)))) {

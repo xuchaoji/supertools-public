@@ -1,5 +1,5 @@
 import { ProxyConfig } from './Models';
-import { validHost, ipv4, privateIp } from './EngineHttp';
+import { validHost, ipv4 } from './EngineHttp';
 
 function splitRules(text: string): string[] {
   return text.split(/[,，\n]/).map((v: string) => v.trim().toLowerCase()).filter((v: string) => !!v);
@@ -16,7 +16,6 @@ function validRule(rule: string): boolean {
 export function validateDebug(c: ProxyConfig): string {
   if (!c.debugEnabled) return '';
   if (c.upstreamHost.trim()) return 'HTTPS 调试须直连源站，请清空上游代理';
-  if (c.lan && c.clientIp && !privateIp(c.clientIp)) return '授权客户端请填写私网 IPv4，留空则允许同网设备';
   const allow = splitRules(c.debugHost);
   if (!allow.length) return '请至少填写一个明确授权的测试域名';
   const rules = allow.concat(splitRules(c.debugExclude));
