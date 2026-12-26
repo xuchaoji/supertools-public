@@ -1,5 +1,6 @@
 import { util } from '@kit.ArkTS';
 import { ProxyConfig, ProxySession } from './Models';
+import { hostMatchesPattern, splitDomainRules } from './DomainRules';
 
 const HEAD_LIMIT: number = 32768;
 const PREVIEW_LIMIT: number = 65536;
@@ -33,10 +34,7 @@ export function validHost(host: string): boolean {
 }
 
 function blocked(host: string, rules: string): boolean {
-  return rules.split(/[,\n]/).some((raw: string) => {
-    const rule = raw.trim().toLowerCase().replace(/^\*?\./, '');
-    return rule.length > 0 && (host === rule || host.endsWith('.' + rule));
-  });
+  return splitDomainRules(rules).some((rule: string) => hostMatchesPattern(host, rule));
 }
 
 export class Header {

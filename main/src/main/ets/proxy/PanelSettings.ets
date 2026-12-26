@@ -66,19 +66,29 @@ export struct PanelSettings {
     this.active = false;
   }
 
+  private patch(change: (draft: ProxyConfig) => void): void {
+    const next = JSON.parse(JSON.stringify(this.draft)) as ProxyConfig;
+    change(next);
+    this.draft = next;
+  }
+
   private refresh(): void {
     const info = controller.certInfo;
     const saved = controller.config;
     const rules = JSON.stringify([String(saved.debugEnabled), saved.debugHost, saved.debugExclude,
       saved.include, saved.exclude, saved.block]);
-    if (this.ruleSnapshot && this.ruleSnapshot !== rules) syncRules(this.draft);
+    if (this.ruleSnapshot && this.ruleSnapshot !== rules) {
+      this.patch((draft: ProxyConfig) => { syncRules(draft); });
+    }
     this.ruleSnapshot = rules;
     if (this.fingerprint && this.fingerprint !== info.fingerprint) {
-      this.draft.debugEnabled = false;
-      if (!info.fingerprint) {
-        this.draft.debugHost = '';
-        this.draft.debugExclude = '';
-      }
+      this.patch((draft: ProxyConfig) => {
+        draft.debugEnabled = false;
+        if (!info.fingerprint) {
+          draft.debugHost = '';
+          draft.debugExclude = '';
+        }
+      });
       this.showDetails = false;
     }
     this.fingerprint = info.fingerprint;
@@ -133,11 +143,13 @@ export struct PanelSettings {
       if (renew) await controller.renewCertificate();
       else await controller.resetCertificate();
       if (!this.active) return;
-      this.draft.debugEnabled = false;
-      if (!renew) {
-        this.draft.debugHost = '';
-        this.draft.debugExclude = '';
-      }
+      this.patch((draft: ProxyConfig) => {
+        draft.debugEnabled = false;
+        if (!renew) {
+          draft.debugHost = '';
+          draft.debugExclude = '';
+        }
+      });
       this.showDetails = false;
       this.notify(renew ? '已更新，请重新导出并安装新 CA' : '已销毁，请手动撤销旧 CA 信任');
     } catch (e) {
@@ -272,14 +284,14 @@ export struct PanelSettings {
           Text('已获授权，开启 HTTPS 解密').layoutWeight(1).fontSize(16).fontWeight(FontWeight.Bold)
           Toggle({ type: ToggleType.Switch, isOn: this.draft.debugEnabled })
             .enabled(!this.running && !this.draft.upstreamHost.trim())
-            .onChange((v: boolean) => { this.draft.debugEnabled = v; })
+            .onChange((v: boolean) => { this.patch((draft: ProxyConfig) => { draft.debugEnabled = v; }); })
         }.width('100%')
         this.note('支持本机或一台授权测试手机，须清空上游代理。关闭后保留规则，HTTPS 全部透传。')
         if (this.draft.debugEnabled) {
           this.field('授权域名', 'api.example.com\n*.example.org', this.draft.debugHost,
-            (v: string) => { this.draft.debugHost = v; }, true)
+            (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugHost = v; }); }, true)
           this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
-            (v: string) => { this.draft.debugExclude = v; }, true)
+            (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugExclude = v; }); }, true)
           this.note('完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未授权或排除的连接加密透传。')
           this.note('两栏共 24 条，用逗号或换行分隔。')
           this.note('支持 HTTP/1.1（443 / 8443）。仅对你有权测试的域名启用，切勿采集生产凭证。')
@@ -308,9 +320,9 @@ export struct PanelSettings {
               this.heading('监听范围')
               Row({ space: 8 }) {
                 CpaAction({ label: '仅本机', selected: !this.draft.lan, wide: true, active: !this.running,
-                  onAction: () => { this.draft.lan = false; } }).layoutWeight(1)
+                  onAction: () => { this.patch((draft: ProxyConfig) => { draft.lan = false; }); } }).layoutWeight(1)
                 CpaAction({ label: '授权局域网', selected: this.draft.lan, wide: true, active: !this.running,
-                  onAction: () => { this.draft.lan = true; } }).layoutWeight(1)
+                  onAction: () => { this.patch((draft: ProxyConfig) => { draft.lan = true; }); } }).layoutWeight(1)
               }.width('100%')
               if (this.draft.lan) {
                 this.note(this.draft.debugEnabled ? '仅调试自有或已获授权的设备。来源 IP 不等同身份认证，请核对每一个授权域名。' :
@@ -323,7 +335,7 @@ export struct PanelSettings {
               Row() {
                 Text('保存脱敏历史').layoutWeight(1).fontSize(15).fontWeight(FontWeight.Medium)
                 Toggle({ type: ToggleType.Switch, isOn: this.draft.persist }).enabled(!this.running)
-                  .onChange((v: boolean) => { this.draft.persist = v; })
+                  .onChange((v: boolean) => { this.patch((draft: ProxyConfig) => { draft.persist = v; }); })
               }.width('100%')
               this.note('开启后保留脱敏记录，不保存正文。网址路径等仍可能包含私密数据。代理不会自动启动。')
             }.padding(16).width('100%')
@@ -331,20 +343,27 @@ export struct PanelSettings {
           GlassCard() {
             Column({ space: 14 }) {
               this.heading('域名过滤与拦截')
-              this.note('填写域名，不含协议和路径；多个用逗号或换行隔开，包含子域。前两项限定记录范围，范围外的 HTTPS 不解密。')
-              this.field('只记录', '留空记录全部', this.draft.include, (v: string) => { this.draft.include = v; }, true)
-              this.field('不记录', '例如 static.example.com', this.draft.exclude, (v: string) => { this.draft.exclude = v; }, true)
-              this.field('阻止访问', '会拒绝转发匹配的请求', this.draft.block, (v: string) => { this.draft.block = v; }, true)
+              this.note('支持完整域名、*.example.com 与 t*.example.com 标签通配，不含协议和路径；多个用逗号或换行隔开。不带 * 或 *. 前缀的域名匹配主域及子域。前两项限定记录范围，范围外的 HTTPS 不解密。')
+              this.field('只记录', '留空记录全部', this.draft.include,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.include = v; }); }, true)
+              this.field('不记录', '例如 static.example.com', this.draft.exclude,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.exclude = v; }); }, true)
+              this.field('阻止访问', '会拒绝转发匹配的请求', this.draft.block,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.block = v; }); }, true)
             }.padding(16).width('100%')
           }
           GlassCard() {
             Column({ space: 14 }) {
               this.heading('HTTP 响应与改写')
               this.note('只对明文 HTTP 生效，留空关闭。仅支持同源 URL 前缀替换，主机和端口必须一致。')
-              this.field('模拟响应 · 精确 URL', 'http://example.com/test', this.draft.mockUrl, (v: string) => { this.draft.mockUrl = v; })
-              this.field('响应正文', '文本或 JSON', this.draft.mockBody, (v: string) => { this.draft.mockBody = v; }, true)
-              this.field('原 URL 前缀', 'http://example.com/v1/', this.draft.replaceFrom, (v: string) => { this.draft.replaceFrom = v; })
-              this.field('替换为', 'http://example.com/v2/', this.draft.replaceTo, (v: string) => { this.draft.replaceTo = v; })
+              this.field('模拟响应 · 精确 URL', 'http://example.com/test', this.draft.mockUrl,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.mockUrl = v; }); })
+              this.field('响应正文', '文本或 JSON', this.draft.mockBody,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.mockBody = v; }); }, true)
+              this.field('原 URL 前缀', 'http://example.com/v1/', this.draft.replaceFrom,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.replaceFrom = v; }); })
+              this.field('替换为', 'http://example.com/v2/', this.draft.replaceTo,
+                (v: string) => { this.patch((draft: ProxyConfig) => { draft.replaceTo = v; }); })
             }.padding(16).width('100%')
           }
           GlassCard() {
@@ -352,8 +371,10 @@ export struct PanelSettings {
               this.heading('上游代理')
               this.note('留空直连。仅支持无鉴权的 HTTP CONNECT 代理，不可回环到本服务。')
                 this.field('上游主机', '域名或 IPv4，不含协议', this.draft.upstreamHost, (v: string) => {
-                  if (v.trim()) this.draft.debugEnabled = false;
-                  this.draft.upstreamHost = v;
+                  this.patch((draft: ProxyConfig) => {
+                    if (v.trim()) draft.debugEnabled = false;
+                    draft.upstreamHost = v;
+                  });
                 })
               this.field('上游端口', '8080', this.upstreamPort, (v: string) => { this.upstreamPort = v; })
             }.padding(16).width('100%')

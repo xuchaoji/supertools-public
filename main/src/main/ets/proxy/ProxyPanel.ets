@@ -38,7 +38,14 @@ export struct ProxyPanel {
   @State private diagnostics: string = '';
   @State private config: ProxyConfig = new ProxyConfig();
   @State private current: ProxySession | undefined = undefined;
-  @State private filter: PanelFilter = new PanelFilter();
+  @State private keyword: string = '';
+  @State private searchBody: boolean = false;
+  @State private filterType: string = '';
+  @State private filterMethod: string = '';
+  @State private filterStatus: string = '';
+  @State private filterSource: string = '';
+  @State private filterDomain: string = '';
+  @State private filterHostPattern: string = '';
   @State private feed: PanelFeed = new PanelFeed([], 0, 0, new PanelFilter());
   @State private grouped: boolean = false;
   @State private filtering: boolean = false;
@@ -96,7 +103,35 @@ export struct ProxyPanel {
   }
 
   private rebuild(): void {
-    if (this.tab !== 3) this.feed = new PanelFeed(controller.sessions, this.tab, controller.startedAt, this.filter);
+    if (this.tab !== 3) {
+      const filter = new PanelFilter();
+      filter.keyword = this.keyword;
+      filter.searchBody = this.searchBody;
+      filter.type = this.filterType;
+      filter.method = this.filterMethod;
+      filter.status = this.filterStatus;
+      filter.source = this.filterSource;
+      filter.domain = this.filterDomain;
+      filter.hostPattern = this.filterHostPattern;
+      this.feed = new PanelFeed(controller.sessions, this.tab, controller.startedAt, filter);
+    }
+  }
+
+  private applyFilter(): void {
+    this.limit = PAGE;
+    this.rebuild();
+  }
+
+  private resetFilter(): void {
+    this.keyword = '';
+    this.searchBody = false;
+    this.filterType = '';
+    this.filterMethod = '';
+    this.filterStatus = '';
+    this.filterSource = '';
+    this.filterDomain = '';
+    this.filterHostPattern = '';
+    this.limit = PAGE;
   }
 
   private async perform(operation: () => Promise<void>): Promise<void> {
@@ -123,8 +158,11 @@ export struct ProxyPanel {
       this.sync();
     } else if (this.filtering) {
       this.filtering = false;
-    } else if (this.filter.domain) {
+    } else if (this.filterDomain) {
       this.domain('');
+    } else if (this.filterHostPattern) {
+      this.filterHostPattern = '';
+      this.applyFilter();
     } else if (this.tab !== 0) {
       this.navigate(0);
     } else {
@@ -136,7 +174,7 @@ export struct ProxyPanel {
   private navigate(index: number): void {
     if (this.tab !== 3 && !this.current) this.scroll.scrollEdge(Edge.Top);
     this.tab = index;
-    this.filter = new PanelFilter();
+    this.resetFilter();
     this.filtering = false;
     this.grouped = false;
     this.limit = PAGE;
@@ -144,7 +182,7 @@ export struct ProxyPanel {
   }
 
   private domain(name: string): void {
-    this.filter.domain = name;
+    this.filterDomain = name;
     this.grouped = !name;
     this.limit = PAGE;
     this.rebuild();
@@ -315,7 +353,7 @@ export struct ProxyPanel {
         Row({ space: 6 }) {
           ForEach([''].concat(values), (value: string) => {
             CpaAction({ label: value || '全部', selected: selected === value, inset: 11, tall: 34, fontSize: 13,
-              onAction: () => { change(value); this.limit = PAGE; this.rebuild(); } })
+              onAction: () => { change(value); this.applyFilter(); } })
           }, (value: string) => `${value}:${value === selected}`)
         }
       }.layoutWeight(1).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start)
@@ -325,10 +363,10 @@ export struct ProxyPanel {
   @Builder
   private search() {
     Row({ space: 8 }) {
-      CpaSearch({ hint: this.filter.searchBody ? '域名、路径、正文' : '域名、路径、状态码', value: this.filter.keyword,
-        onEdit: (v: string) => { this.filter.keyword = v; this.limit = PAGE; this.rebuild(); } }).layoutWeight(1)
-      CpaAction({ label: this.filtering ? '收起' : '筛选', selected: this.filtering || !!this.filter.type ||
-        !!this.filter.method || !!this.filter.status || !!this.filter.source || this.filter.searchBody, tall: 42,
+      CpaSearch({ hint: this.searchBody ? '域名/通配、路径、正文' : '域名/通配、路径、状态码', value: this.keyword,
+        onEdit: (v: string) => { this.keyword = v; this.applyFilter(); } }).layoutWeight(1)
+      CpaAction({ label: this.filtering ? '收起' : '筛选', selected: this.filtering || !!this.filterType ||
+        !!this.filterMethod || !!this.filterStatus || !!this.filterSource || !!this.filterHostPattern || this.searchBody, tall: 42,
         onAction: () => { this.filtering = !this.filtering; } })
     }.width('100%')
     if (this.filtering) {
@@ -336,16 +374,23 @@ export struct ProxyPanel {
         Column({ space: 9 }) {
           Row({ space: 10 }) {
             Text('同时搜索请求和响应的文本预览').layoutWeight(1).fontSize(14).fontColor(INK)
-            Toggle({ type: ToggleType.Switch, isOn: this.filter.searchBody }).onChange((enabled: boolean) => {
-              this.filter.searchBody = enabled; this.limit = PAGE; this.rebuild();
+            Toggle({ type: ToggleType.Switch, isOn: this.searchBody }).onChange((enabled: boolean) => {
+              this.searchBody = enabled; this.applyFilter();
             })
           }.width('100%')
-          this.options('类型', this.feed.types, this.filter.type, (v: string) => { this.filter.type = v; })
-          this.options('方法', this.feed.methods, this.filter.method, (v: string) => { this.filter.method = v; })
-          this.options('状态', ['1xx', '2xx', '3xx', '4xx', '5xx', '异常'], this.filter.status, (v: string) => { this.filter.status = v; })
-          this.options('来源', this.feed.sources, this.filter.source, (v: string) => { this.filter.source = v; })
+          Row({ space: 8 }) {
+            Text('域名').fontSize(13).fontColor(MUTED)
+            CpaSearch({ hint: '通配过滤，如 *.baidu.com', value: this.filterHostPattern,
+              onEdit: (v: string) => { this.filterHostPattern = v; this.applyFilter(); } }).layoutWeight(1)
+          }.width('100%')
+          Text('支持 *.example.com（主域及子域）与 t*.baidu.com 标签通配；搜索框也可直接输入通配域名。')
+            .fontSize(12).lineHeight(18).fontColor(MUTED).width('100%')
+          this.options('类型', this.feed.types, this.filterType, (v: string) => { this.filterType = v; })
+          this.options('方法', this.feed.methods, this.filterMethod, (v: string) => { this.filterMethod = v; })
+          this.options('状态', ['1xx', '2xx', '3xx', '4xx', '5xx', '异常'], this.filterStatus, (v: string) => { this.filterStatus = v; })
+          this.options('来源', this.feed.sources, this.filterSource, (v: string) => { this.filterSource = v; })
           CpaAction({ label: '重置全部条件', wide: true, onAction: () => {
-            this.filter = new PanelFilter(); this.limit = PAGE; this.rebuild();
+            this.resetFilter(); this.rebuild();
           } })
         }.padding(12).width('100%')
       }
@@ -398,8 +443,8 @@ export struct ProxyPanel {
     GlassCard() {
       Column({ space: 6 }) {
         Row({ space: 6 }) {
-          if (this.filter.domain) {
-            Text(`‹ ${this.filter.domain}`).fontSize(15).fontWeight(FontWeight.Bold).fontColor(BLUE).layoutWeight(1)
+          if (this.filterDomain) {
+            Text(`‹ ${this.filterDomain}`).fontSize(15).fontWeight(FontWeight.Bold).fontColor(BLUE).layoutWeight(1)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).height(38).onClick(() => this.domain(''))
           } else {
             CpaAction({ label: '会话', selected: !this.grouped, onAction: () => { this.grouped = false; this.limit = PAGE; } })

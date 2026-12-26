@@ -143,7 +143,7 @@ class Flow {
         return;
       }
       if (this.request.blocked) {
-        await this.fail(403, '规则或地址限制');
+        await this.fail(403, `规则或地址限制：${this.request.host}:${this.request.port}`);
         return;
       }
       data = data.slice(n);

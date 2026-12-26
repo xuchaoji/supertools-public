@@ -6,6 +6,7 @@ import { Archive, sanitize } from './Archive';
 import { ProxyEngine } from './Engine';
 import { CertInfo, DebugCert, RULES, putAsset, readAsset, removeAsset } from './DebugCert';
 import { validateDebug } from './DebugRules';
+import { hostMatchesPattern, splitDomainRules, validDomainPattern } from './DomainRules';
 import { debugReset } from 'libhdc_z.so';
 import { util } from '@kit.ArkTS';
 
@@ -23,22 +24,17 @@ export function debugError(c: ProxyConfig): string {
 }
 
 export function domains(text: string): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[,\n]/)) {
-    const item = raw.trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
-    if (!raw.trim()) continue;
-    if (!item || item.length > 253 || !item.split('.').every((label: string) =>
-      /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
-      throw new Error('域名格式无效，请用英文逗号或换行分隔，不含协议、端口和路径');
+  const out = splitDomainRules(text);
+  for (const item of out) {
+    if (!validDomainPattern(item)) {
+      throw new Error('域名格式无效，请用英文逗号或换行分隔，支持完整域名、*.example.com 或标签通配，不含协议、端口和路径');
     }
-    if (!out.includes(item)) out.push(item);
   }
   return out;
 }
 
 export function matchesDomain(host: string, list: string[]): boolean {
-  const name = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
-  return list.some((item: string) => name === item || name.endsWith('.' + item));
+  return list.some((item: string) => hostMatchesPattern(host, item));
 }
 
 function weight(s: ProxySession): number {

@@ -1,4 +1,5 @@
 import { ProxySession } from './Models';
+import { hostMatchesPattern, normalizeHostName } from './DomainRules';
 
 export function sizeText(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -34,6 +35,7 @@ export class PanelFilter {
   status: string = '';
   source: string = '';
   domain: string = '';
+  hostPattern: string = '';
 }
 
 export class DomainSummary {
@@ -76,22 +78,25 @@ export class PanelFeed {
     const methods = new Set<string>();
     const sources = new Set<string>();
     const q = f.keyword.trim().toLowerCase();
+    const pattern = f.hostPattern.trim().toLowerCase();
     for (const s of items) {
       if (tab === 0 && (!since || s.time < since || s.source === 'HAR')) continue;
       if (tab === 2 && !s.favorite) continue;
       this.total++;
       const type = contentType(s);
       const source = s.source || '未知来源';
-      const host = s.host.toLowerCase() || '未知域名';
+      const host = normalizeHostName(s.host) || '未知域名';
       types.add(type);
       methods.add(s.method);
       sources.add(source);
       if ((f.type && type !== f.type) || (f.method && s.method !== f.method) ||
-        (f.source && source !== f.source) || (f.domain && f.domain !== host)) continue;
+        (f.source && source !== f.source) || (f.domain && f.domain !== host) ||
+        (pattern && !hostMatchesPattern(host, pattern))) continue;
       const failed = !!s.error || s.status === 0;
       const status = failed ? '异常' : `${Math.floor(s.status / 100)}xx`;
       if (f.status && f.status !== status) continue;
-      if (q && !`${s.method} ${host} ${s.url} ${source} ${s.status} ${s.error}`.toLowerCase().includes(q)) {
+      const wildcardHit = q.includes('*') && hostMatchesPattern(host, q);
+      if (q && !wildcardHit && !`${s.method} ${host} ${s.url} ${source} ${s.status} ${s.error}`.toLowerCase().includes(q)) {
         if (!f.searchBody) continue;
         const requestMatch = !s.requestBase64 && s.requestBody.toLowerCase().includes(q);
         if (!requestMatch && (s.responseBase64 || !s.responseBody.toLowerCase().includes(q))) continue;
