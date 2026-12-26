@@ -10,6 +10,9 @@ export interface CredentialRow {
   status: string;
   disabled: boolean;
   issue: boolean;
+  quotaBlocked: boolean;
+  retryAt: number;
+  requiresSignIn: boolean;
   success: number;
   failed: number;
   recent: number[];
@@ -24,6 +27,16 @@ function count(value?: number | string): number {
 }
 
 interface AccountRef { chatgpt_account_id?: string; chatgptAccountId?: string }
+interface CooldownWire {
+  scope?: string;
+  reason?: string;
+  retry_at?: string;
+  remaining_seconds?: number;
+  model_key?: string;
+  http_status?: number;
+}
+interface StatusErrorWire { resets_at?: number }
+interface StatusMessageWire { error?: StatusErrorWire }
 interface CredentialWire extends AccountRef {
   quota_plugin_id?: string;
   quota_provider?: string;
@@ -41,6 +54,12 @@ interface CredentialWire extends AccountRef {
   status?: string;
   unavailable?: boolean;
   disabled?: boolean;
+  quota_blocked?: boolean;
+  recovery_stage?: string;
+  next_retry_after?: string;
+  cooldowns?: CooldownWire[];
+  status_message?: string;
+  requires_sign_in?: boolean;
 }
 interface ModelWire { id: string }
 interface ApiReply {
@@ -60,6 +79,35 @@ export function cpamcBase(input: string): string {
 
 function label(value: string | undefined): string {
   return typeof value === 'string' ? value : '';
+}
+
+function parseTime(value: string | undefined): number {
+  if (typeof value !== 'string' || !value) return 0;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && time > 0 ? time : 0;
+}
+
+function quotaRetryAt(file: CredentialWire): number {
+  const cooldowns = Array.isArray(file.cooldowns) ? file.cooldowns : [];
+  let retry = 0;
+  for (const item of cooldowns) {
+    if (!item) continue;
+    const reason = label(item.reason);
+    if (reason !== 'credential_quota' && reason !== 'quota') continue;
+    const time = parseTime(item.retry_at);
+    if (time > 0 && (!retry || time < retry)) retry = time;
+  }
+  if (!retry) retry = parseTime(file.next_retry_after);
+  if (!retry && typeof file.status_message === 'string' && file.status_message) {
+    try {
+      const parsed = JSON.parse(file.status_message) as StatusMessageWire;
+      const resets = parsed && parsed.error ? parsed.error.resets_at : undefined;
+      if (typeof resets === 'number' && Number.isFinite(resets) && resets > 0) retry = resets * 1000;
+    } catch (_) {
+      // 非 JSON 状态消息不参与时间解析。
+    }
+  }
+  return retry;
 }
 
 export interface ConfigSnapshot {
@@ -163,6 +211,11 @@ export class CpamcClient {
       const status = label(file.status);
       const disabled = file.disabled === true || status === 'disabled';
       const index = typeof file.auth_index === 'number' ? String(file.auth_index) : label(file.auth_index);
+      const cooldowns = Array.isArray(file.cooldowns) ? file.cooldowns : [];
+      const cooling = file.quota_blocked === true || label(file.recovery_stage) === 'quota_blocked' ||
+        cooldowns.some((item: CooldownWire) => !!item && (label(item.reason) === 'credential_quota' || label(item.reason) === 'quota'));
+      const quotaBlocked = !disabled && cooling;
+      const requiresSignIn = file.requires_sign_in === true;
       const plugin = label(file.quota_plugin_id);
       const candidates = [label(file.quota_provider), label(file.type), label(file.provider)];
       const kind = /^[\w-]+$/.test(plugin) ? 'plugin' : candidates.some((s: string) => /^kimi[-_.]ai$/i.test(s)) ? 'kimi-ai' : candidates.map((s: string) => s.toLowerCase())
@@ -175,10 +228,12 @@ export class CpamcClient {
       return { name: label(file.name), provider: label(file.provider) || label(file.type) || '其他',
         index: index, quotaKind: kind, plugin: plugin,
         status: status || '未知', disabled: disabled, success: count(file.success), failed: count(file.failed),
+        quotaBlocked: quotaBlocked, retryAt: quotaBlocked ? quotaRetryAt(file) : 0, requiresSignIn: requiresSignIn,
         priority: typeof file.priority === 'number' ? file.priority : undefined,
         recent: Array.isArray(file.recent_requests) ? file.recent_requests.slice(-20).map((b: RequestBucket) =>
           !b ? 0 : count(b.failed) ? (count(b.success) ? 2 : -1) : count(b.success) ? 1 : 0) : [],
-        issue: !disabled && (file.unavailable === true || status === 'error' || status === 'unavailable') };
+        issue: !disabled && !quotaBlocked &&
+          (file.unavailable === true || status === 'error' || status === 'unavailable' || requiresSignIn) };
     });
   }
 

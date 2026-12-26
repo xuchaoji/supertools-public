@@ -14,15 +14,18 @@ import { CpaQuotas } from '../components/CpaQuotas';
 import { CpaVault } from '../utils/CpaVault';
 import { SafeArea } from '../utils/SafeArea';
 import { CpamcClient, cpamcBase, CredentialRow } from '../utils/CpamcClient';
+import { resetHint } from '../utils/CpaQuota';
 
-interface Pool { name: string; total: number; issues: number; disabled: number; active: number }
+interface Pool { name: string; total: number; issues: number; cooling: number; disabled: number; active: number }
 const FAVORITES = 'cpamc.endpoints.v1';
 const BLUE = $r('app.color.cpa_accent');
 const SUCCESS_MARK = $r('app.color.cpa_success_mark');
 const FAILURE_MARK = $r('app.color.cpa_failure_mark');
 const GREEN = $r('app.color.cpa_positive');
 const RED = $r('app.color.cpa_negative');
+const WARNING = $r('app.color.cpa_warning');
 const MUTED = $r('app.color.cpa_secondary');
+const COOLING_MARK = '#EEA538';
 
 @Entry
 @Component
@@ -69,6 +72,8 @@ struct CpamcPage {
 
   @State private isDark: boolean = false;
   private themeMq: mediaquery.MediaQueryListener | null = null;
+  @State private now: number = Date.now();
+  private clock: number = -1;
 
   aboutToAppear(): void {
     try {
@@ -76,6 +81,9 @@ struct CpamcPage {
       this.isDark = this.themeMq.matches;
       this.themeMq.on('change', (event: mediaquery.MediaQueryResult) => { this.isDark = event.matches; });
     } catch { this.isDark = false; }
+    this.clock = setInterval(() => {
+      if (this.online) this.now = Date.now();
+    }, 60000);
     try {
       const list = JSON.parse(PreferencesUtil.getStringSync(FAVORITES, '[]')) as string[];
       if (Array.isArray(list)) this.saved = list.filter((s: string) => typeof s === 'string' && !!s && cpamcBase(s) === s).slice(0, 8);
@@ -137,14 +145,17 @@ struct CpamcPage {
   private summarize(data: CredentialRow[]): void {
     const groups = new Map<string, Pool>();
     data.forEach((r: CredentialRow) => {
-      const group: Pool = groups.get(r.provider) || { name: r.provider, total: 0, active: 0, disabled: 0, issues: 0 };
+      const group: Pool = groups.get(r.provider) ||
+        { name: r.provider, total: 0, active: 0, disabled: 0, issues: 0, cooling: 0 };
       group.total++;
       if (r.disabled) group.disabled++;
+      else if (r.quotaBlocked) group.cooling++;
       else if (r.issue) group.issues++;
       else if (r.status === 'active') group.active++;
       groups.set(r.provider, group);
     });
-    this.pools = Array.from(groups.values()).sort((a: Pool, b: Pool) => b.issues - a.issues || b.total - a.total);
+    this.pools = Array.from(groups.values()).sort((a: Pool, b: Pool) =>
+      (b.issues + b.cooling) - (a.issues + a.cooling) || b.total - a.total);
     this.rows = data;
   }
 
@@ -157,6 +168,7 @@ struct CpamcPage {
     for (let i = 0; i < 9; i++) {
       data.push({name: `示例节点 0${i + 1}`, provider: providers[i % 3], index: String(i),
         disabled: i === 8, issue: i === 3, status: i === 3 ? 'error' : i === 8 ? 'disabled' : 'active',
+        quotaBlocked: i === 2, retryAt: i === 2 ? Date.now() + 21600000 : 0, requiresSignIn: false,
         success: 180 - i * 13, failed: i === 3 ? 32 : 1, recent: [1,1,0,1,1,1,2,1,1,1,1,0,1,1,1,1,1,1,1,i === 3 ? -1 : 1] });
     }
     this.summarize(data);
@@ -167,6 +179,8 @@ struct CpamcPage {
   aboutToDisappear(): void {
     this.themeMq?.off('change');
     this.themeMq = null;
+    if (this.clock !== -1) clearInterval(this.clock);
+    this.clock = -1;
     this.disconnect();
   }
 
@@ -237,6 +251,7 @@ struct CpamcPage {
       const start = Date.now();
       const data = await active.list();
       if (this.client !== active) return;
+      this.now = Date.now();
       this.delay = Date.now() - start;
       this.routeDirty = false;
       this.updated = new Date().toTimeString().slice(0, 8);
@@ -324,7 +339,8 @@ struct CpamcPage {
   private filtered(): CredentialRow[] {
     const q = this.query.trim().toLowerCase();
     const list = this.rows.filter((r: CredentialRow) => (!this.provider || r.provider === this.provider) &&
-      (this.filter === 0 || (this.filter === 1 ? r.issue : this.filter === 2 ? r.disabled : r.status === 'active' && !r.issue && !r.disabled)) &&
+      (this.filter === 0 || (this.filter === 1 ? r.issue : this.filter === 2 ? r.disabled :
+        this.filter === 3 ? r.status === 'active' && !r.issue && !r.disabled && !r.quotaBlocked : r.quotaBlocked)) &&
       `${r.name} ${r.provider}`.toLowerCase().includes(q));
     return this.sortFailures ? list.sort((a: CredentialRow, b: CredentialRow) => b.failed - a.failed) : list;
   }
@@ -346,6 +362,28 @@ struct CpamcPage {
     return JSON.stringify([row.name, row.index]);
   }
 
+  private statusLabel(row: CredentialRow): string {
+    if (row.disabled) return '停用';
+    if (row.quotaBlocked) return row.retryAt > 0 && row.retryAt <= this.now ? '待刷新' : '额度冷却';
+    if (row.issue) return '异常';
+    return row.status === 'active' ? '活跃' : row.status;
+  }
+
+  private statusColor(row: CredentialRow): ResourceColor {
+    if (row.disabled) return MUTED;
+    if (row.quotaBlocked) return WARNING;
+    if (row.issue) return RED;
+    return row.status === 'active' ? GREEN : BLUE;
+  }
+
+  private coolingHint(row: CredentialRow): string {
+    if (!row.quotaBlocked) return '';
+    if (row.retryAt <= 0) return '额度已用尽，等待服务端释放额度';
+    if (row.retryAt <= this.now) return '已到额度恢复时间，点右上角刷新凭据';
+    const local = new Date(row.retryAt).toLocaleString();
+    return `额度已用尽 · ${resetHint(row.retryAt, this.now)}（${local} 恢复）`;
+  }
+
   @Styles
   private inputSurface() {
     .backgroundColor(ImmersiveStyles.inputBg())
@@ -357,8 +395,10 @@ struct CpamcPage {
   @Builder
   private badge(text: string, color: ResourceColor) {
     Text(text).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).padding({left: 10, right: 10, top: 5, bottom: 5})
-      .backgroundColor(text === '活跃' ? $r('app.color.cpa_success_chip') :
-        text === '异常' ? $r('app.color.cpa_failure_chip') : $r('app.color.cpa_surface')).borderRadius(12)
+      .backgroundColor(text.includes('活跃') ? $r('app.color.cpa_success_chip') :
+        text.includes('异常') ? $r('app.color.cpa_failure_chip') :
+        text.includes('冷却') || text.includes('待刷新') ? $r('app.color.cpa_warning_chip') :
+        $r('app.color.cpa_surface')).borderRadius(12)
   }
 
   @Builder
@@ -470,7 +510,9 @@ struct CpamcPage {
     GlassCard() {
       Row() {
         this.metric('全部凭据', this.rows.length, BLUE, 0)
-        this.metric('活跃', this.rows.filter((r: CredentialRow) => r.status === 'active' && !r.disabled && !r.issue).length, GREEN, 3)
+        this.metric('活跃', this.rows.filter((r: CredentialRow) =>
+          r.status === 'active' && !r.disabled && !r.issue && !r.quotaBlocked).length, GREEN, 3)
+        this.metric('额度冷却', this.rows.filter((r: CredentialRow) => r.quotaBlocked).length, WARNING, 4)
         this.metric('需检查', this.rows.filter((r: CredentialRow) => r.issue).length, RED, 1)
         this.metric('已停用', this.rows.filter((r: CredentialRow) => r.disabled).length, MUTED, 2)
       }.width('100%')
@@ -489,14 +531,16 @@ struct CpamcPage {
           Column({space: 9}) {
             Row({space: 8}) {
               Text(pool.name).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+              if (pool.cooling) { this.badge(`${pool.cooling} 冷却`, WARNING) }
               if (pool.issues) { this.badge(`${pool.issues} 异常`, RED) }
               Text(`${pool.active} / ${pool.total}   ›`).fontSize(14).fontColor(MUTED)
             }.width('100%')
             Row() {
               if (pool.active) { Blank().layoutWeight(pool.active).backgroundColor(SUCCESS_MARK).height(6) }
+              if (pool.cooling) { Blank().layoutWeight(pool.cooling).backgroundColor(COOLING_MARK).height(6) }
               if (pool.issues) { Blank().layoutWeight(pool.issues).backgroundColor(FAILURE_MARK).height(6) }
-              if (pool.total > pool.active + pool.issues) {
-                Blank().layoutWeight(pool.total - pool.active - pool.issues).backgroundColor('#4492A4BC').height(6)
+              if (pool.total > pool.active + pool.issues + pool.cooling) {
+                Blank().layoutWeight(pool.total - pool.active - pool.issues - pool.cooling).backgroundColor('#4492A4BC').height(6)
               }
             }.width('100%').height(6).borderRadius(3).clip(true)
           }.onClick(() => this.inspectPool(pool.name, 0))
@@ -528,8 +572,7 @@ struct CpamcPage {
               .width('100%').fontWeight(FontWeight.Medium)
             Text(row.provider).fontSize(12).fontColor(MUTED)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-          this.badge(row.disabled ? '停用' : row.issue ? '异常' : row.status === 'active' ? '活跃' : row.status,
-            row.disabled ? MUTED : row.issue ? RED : row.status === 'active' ? GREEN : BLUE)
+          this.badge(this.statusLabel(row), this.statusColor(row))
         }.width('100%')
         if (row.recent.length) {
           Row({space: 3}) {
@@ -543,6 +586,9 @@ struct CpamcPage {
           Text(`成功 ${row.success}    失败 ${row.failed}`).fontSize(13).fontColor(MUTED).layoutWeight(1)
           Text(this.detail === this.rowKey(row) ? '收起  ↑' : '详情  ↓').fontSize(14).fontColor(BLUE)
         }.width('100%').padding({bottom: 3})
+        if (row.quotaBlocked) {
+          Text(this.coolingHint(row)).fontSize(12).lineHeight(18).fontColor(WARNING).width('100%')
+        }
         if (this.detail === this.rowKey(row)) {
           Divider()
           if (row.recent.length) {
@@ -583,7 +629,7 @@ struct CpamcPage {
   @Builder
   private credentials() {
     Row({space: 6}) {
-      ForEach(['全部', '异常', '停用', '活跃'], (label: string, i: number) => {
+      ForEach(['全部', '异常', '停用', '活跃', '冷却'], (label: string, i: number) => {
         CpaAction({ label: label, selected: this.filter === i, wide: true, tall: 36,
           onAction: () => { this.filter = i; this.limit = 30; } }).layoutWeight(1)
       })

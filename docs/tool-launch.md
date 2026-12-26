@@ -4,6 +4,8 @@
 
 ## CPAMC 路由与日志
 
+凭据状态先看服务端冷却信息：`quota_blocked` / `recovery_stage=quota_blocked` 或 `credential_quota` 冷却中的凭据显示橙色「额度冷却」，恢复时间依次取凭据冷却 `retry_at`、`next_retry_after` 或 `status_message.error.resets_at`，不把额度用尽显示成凭据异常。只有非冷却的 `unavailable`、`status=error`、`requires_sign_in` 才计入「需检查 / 异常」。倒计时每分钟本地刷新，到点只提示刷新，不自动查询服务器；移除或解析新字段时不保留原始错误消息与凭据内容。
+
 额度窗口保留毫秒时间戳，优先解析上游绝对时间，否则按查询时刻加相对秒数。满一天显示天和小时，满一小时显示小时和分钟。无有效时间则隐藏；到点提醒手动刷新，不推测余额变化。
 
 凭据页滚动时搜索栏固定，避免仅剩边框。Codex 展示名仅简化常见前后缀，不用于查询或更新；展开核对完整文件名。刷新图标用闭合轮廓避免 fillColor 填满圆弧；请求色块用独立亮色，不复用小字颜色。
