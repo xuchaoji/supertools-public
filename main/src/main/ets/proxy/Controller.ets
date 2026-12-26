@@ -92,7 +92,8 @@ class ProxyController {
         throw new Error('rules');
       }
       const c = new ProxyConfig();
-      c.debugEnabled = values[0] === '1' && this.certInfo.exported && this.certInfo.expires > Date.now();
+      // 现在默认同时监听局域网，重启后不自动恢复解密授权，避免把旧的仅回环授权扩大到同网设备。
+      c.debugEnabled = false;
       c.debugHost = values[1];
       c.debugExclude = values[2];
       c.include = values[3];

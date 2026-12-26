@@ -288,11 +288,11 @@ export struct PanelSettings {
         }.width('100%')
         this.note('支持本机或一台授权测试手机，须清空上游代理。关闭后保留规则，HTTPS 全部透传。')
         if (this.draft.debugEnabled) {
-          this.field('授权域名', 'api.example.com\n*.example.org', this.draft.debugHost,
+          this.field('授权域名', '留空或 * 抓取全部域名，也可填 *.example.com', this.draft.debugHost,
             (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugHost = v; }); }, true)
           this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
             (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugExclude = v; }); }, true)
-          this.note('完整域名精确匹配；*.example.com 不含 example.com，禁止全局 *。排除优先，未授权或排除的连接加密透传。')
+          this.note('留空或填写 * 表示抓取全部域名（未设置排除时等同 ProxyPin 全量解密）。也可填完整域名精确匹配，或 *.example.com 通配子域（不含根域）。排除优先，被排除的连接加密透传。')
           this.note('两栏共 24 条，用逗号或换行分隔。')
           this.note('支持 HTTP/1.1（443 / 8443）。仅对你有权测试的域名启用，切勿采集生产凭证。')
         }
@@ -321,12 +321,12 @@ export struct PanelSettings {
               Row({ space: 8 }) {
                 CpaAction({ label: '仅本机', selected: !this.draft.lan, wide: true, active: !this.running,
                   onAction: () => { this.patch((draft: ProxyConfig) => { draft.lan = false; }); } }).layoutWeight(1)
-                CpaAction({ label: '授权局域网', selected: this.draft.lan, wide: true, active: !this.running,
+                CpaAction({ label: '本机 + 局域网', selected: this.draft.lan, wide: true, active: !this.running,
                   onAction: () => { this.patch((draft: ProxyConfig) => { draft.lan = true; }); } }).layoutWeight(1)
               }.width('100%')
               if (this.draft.lan) {
-                this.note(this.draft.debugEnabled ? '仅调试自有或已获授权的设备。来源 IP 不等同身份认证，请核对每一个授权域名。' :
-                  '当前加密透传。如需调试自有服务，请在上方启用 HTTPS 解密并填写完整域名。')
+                this.note(this.draft.debugEnabled ? '默认同时监听本机与局域网。仅调试自有或已获授权的设备；来源 IP 不等同身份认证。' :
+                  '当前加密透传。需要查看 HTTPS 内容时，在上方开启解密并导出安装 CA 即可，授权域名留空默认抓取全部。')
                 this.note('同网设备、本机回环以及本机开热点时的热点设备都可直接连接。开热点时，另一台手机的代理主机填其 Wi-Fi 详情中的网关，端口填下方监听端口。')
               } else {
                 this.note('仅监听 127.0.0.1，本机其他应用也可能使用此代理。')

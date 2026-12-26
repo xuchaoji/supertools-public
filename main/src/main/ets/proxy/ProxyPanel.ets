@@ -24,6 +24,12 @@ function ruleSummary(text: string): string {
   return `${rules.length} 条（${sample.length > 65 ? sample.substring(0, 65) + '…' : sample}${rules.length > 2 ? ' 等' : ''}）`;
 }
 
+function authSummary(text: string): string {
+  const rules = text.split(/[,，\n]/).map((item: string) => item.trim()).filter((item: string) => !!item);
+  if (!rules.length || rules.includes('*')) return '全部域名';
+  return ruleSummary(text);
+}
+
 @Component
 export struct ProxyPanel {
   onExit: () => void = () => {};
@@ -97,8 +103,9 @@ export struct ProxyPanel {
     this.warning = controller.warning;
     this.retained = controller.sessions.length;
     const ip = this.config.lan ? WebServerUtil.getInstance().getIpAddress() : '127.0.0.1';
-    const host = this.config.lan && (ip === '0.0.0.0' || ip === '127.0.0.1') ? '本机 WLAN IP' : ip;
-    this.address = `${host}:${this.config.port}`;
+    const host = ip === '0.0.0.0' || ip === '127.0.0.1' ? '本机 WLAN IP' : ip;
+    this.address = this.config.lan ? `本机 127.0.0.1:${this.config.port} · 局域网 ${host}:${this.config.port}` :
+      `本机 127.0.0.1:${this.config.port}`;
     this.rebuild();
   }
 
@@ -208,9 +215,9 @@ export struct ProxyPanel {
       this.navigate(3);
       return;
     }
-    const mode = cfg.lan ? '局域网监听，允许本机、同网设备及热点设备连接。' : '仅允许本机连接。';
+    const mode = cfg.lan ? '默认同时监听本机与局域网，允许本机回环、同网设备及热点设备连接。' : '仅允许本机连接。';
     const storage = cfg.persist ? '将保存脱敏历史。' : controller.config.persist ? '启动后会移除已保存的历史文件。' : '';
-    const debug = cfg.debugEnabled ? `授权：${cfg.lan ? cfg.debugHost : ruleSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
+    const debug = cfg.debugEnabled ? `抓取域名：${authSummary(cfg.debugHost)}\n排除：${ruleSummary(cfg.debugExclude)}\n` +
       '请确认已核对全部规则并在测试客户端信任此 CA。暂停记录仍会解密。\n' : '';
     this.confirm(cfg.debugEnabled ? '启动 HTTPS 解密调试？' : '启动 HTTP 代理？',
       `${debug}${mode}请只处理已获授权的流量，明文内容可能含隐私。${storage}退出页面不会停止转发。`,
@@ -285,7 +292,7 @@ export struct ProxyPanel {
           Text(this.running ? this.paused ? '暂停记录 · 仍在转发' : '记录中' : '未启动')
             .fontWeight(FontWeight.Bold).fontSize(15).fontColor(INK)
         }
-        Text(this.address).fontSize(13).fontColor(MUTED).copyOption(CopyOptions.InApp)
+        Text(this.address).fontSize(13).fontColor(MUTED).copyOption(CopyOptions.InApp).maxLines(2)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       CpaAction({ label: this.running ? this.paused ? '继续记录' : '暂停记录' : '开始抓包', primary: !this.running || this.paused,
         active: !this.busy, tall: 40, inset: 16, onAction: () => {
@@ -300,7 +307,7 @@ export struct ProxyPanel {
     if (this.running && this.diagnostics) {
       Text(this.diagnostics).fontSize(13).fontColor(MUTED).width('100%')
     }
-    Text(this.config.debugEnabled ? `HTTPS 解密 · 授权 ${ruleSummary(this.config.debugHost)} ›` :
+    Text(this.config.debugEnabled ? `HTTPS 解密 · 抓取 ${authSummary(this.config.debugHost)} ›` :
       this.config.lan ? '局域网 HTTPS 加密透传 · 无需安装 CA ›' : 'HTTPS 默认透传 · 设置解密与导出 CA ›')
       .fontSize(13).fontColor(this.config.debugEnabled ? RED : BLUE).width('100%').enabled(!this.busy)
       .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })

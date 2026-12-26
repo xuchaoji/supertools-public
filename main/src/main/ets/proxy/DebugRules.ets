@@ -6,6 +6,7 @@ function splitRules(text: string): string[] {
 }
 
 function validRule(rule: string): boolean {
+  if (rule === '*') return true;
   const wildcard = rule.startsWith('*.');
   const host = wildcard ? rule.slice(2) : rule;
   if (!validHost(host) || ipv4(host)) return false;
@@ -17,7 +18,6 @@ export function validateDebug(c: ProxyConfig): string {
   if (!c.debugEnabled) return '';
   if (c.upstreamHost.trim()) return 'HTTPS 调试须直连源站，请清空上游代理';
   const allow = splitRules(c.debugHost);
-  if (!allow.length) return '请至少填写一个明确授权的测试域名';
   const rules = allow.concat(splitRules(c.debugExclude));
   if (rules.length > 24) return 'HTTPS 授权和排除合计最多 24 条';
   if (!rules.every(validRule)) return '仅支持完整域名或 *.example.com，不支持全局通配、IP 或路径';
@@ -25,6 +25,7 @@ export function validateDebug(c: ProxyConfig): string {
 }
 
 function match(host: string, rule: string): boolean {
+  if (rule === '*') return true;
   return rule.startsWith('*.') ? host.endsWith(rule.slice(1)) : host === rule;
 }
 
@@ -38,5 +39,8 @@ export function shouldDebug(host: string, c: ProxyConfig): boolean {
     return host === base || host.endsWith('.' + base);
   };
   if (excluded.some(covers) || (include.length && !include.some(covers))) return false;
-  return splitRules(c.debugHost).some((r: string) => match(host, r));
+  const allow = splitRules(c.debugHost);
+  // 留空或 * 表示抓取全部域名；排除优先。
+  if (!allow.length || allow.includes('*')) return true;
+  return allow.some((r: string) => match(host, r));
 }

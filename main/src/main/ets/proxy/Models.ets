@@ -38,7 +38,8 @@ export class ProxyConfig {
   debugEnabled: boolean = false;
   debugExclude: string = '';
   debugHost: string = '';
-  lan: boolean = false;
+  // 默认同时监听本机回环与任意私网设备，减少开箱配置。
+  lan: boolean = true;
   clientIp: string = '';
   include: string = '';
   exclude: string = '';
