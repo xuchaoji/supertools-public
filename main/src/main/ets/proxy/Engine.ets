@@ -23,6 +23,24 @@ function closeClient(client: socket.TCPSocketConnection): void {
   try { client.close().catch(() => {}); } catch (_) { /* already closed */ }
 }
 
+function badRequest(reason: string): string {
+  switch (reason) {
+    case 'host': return '目标域名无效';
+    case 'target': return '目标地址无效或过长';
+    case 'origin': return 'Host 与隧道目标不一致或路径无效';
+    case 'unsupported': return '方法、头部数量或 Upgrade 不受支持';
+    case 'encoding': return '不支持该传输编码';
+    case 'expect': return 'Expect 头不受支持';
+    case 'body': return 'CONNECT 不应携带正文';
+    case 'header':
+    case 'chunk':
+    case 'framing':
+    case 'length':
+    case 'status': return '头部或长度格式无效';
+    default: return '格式无效';
+  }
+}
+
 // Two independent ordered queues: a slow write must not reorder fragments or block the opposite direction.
 class Flow {
   private client: socket.TCPSocketConnection;
@@ -40,6 +58,8 @@ class Flow {
   private responseHead: Header = new Header();
   private upload: Preview = new Preview();
   private body: ResponseBody = new ResponseBody();
+  private uploadChunks: ResponseBody | null = null;
+  private uploadSink: ProxySession = new ProxySession();
   private incoming: Promise<void> = Promise.resolve();
   private outgoing: Promise<void> = Promise.resolve();
   private pending: number = 0;
@@ -138,14 +158,15 @@ class Flow {
         n = this.requestHead.read(data);
         if (n < 0) return;
         this.request.parse(this.requestHead, this.config, this.s, this.secureHost, this.securePort);
-      } catch (_) {
-        await this.fail(400, '请求格式错误或不支持');
+      } catch (e) {
+        await this.fail(400, `请求格式错误或不支持（${badRequest((e as Error).message)}）`);
         return;
       }
       if (this.request.blocked) {
         await this.fail(403, `规则或地址限制：${this.request.host}:${this.request.port}`);
         return;
       }
+      if (this.request.continue100) await this.sendClient(bytes('HTTP/1.1 100 Continue\r\n\r\n'));
       data = data.slice(n);
       if (this.request.tunnel && !this.tlsId && shouldDebug(this.request.host, this.config)) {
         this.secureHost = this.request.host;
@@ -160,7 +181,7 @@ class Flow {
         if (data.length && !this.closed) await this.unwrap(data.buffer as ArrayBuffer);
         return;
       }
-      if (!this.request.tunnel && data.length > this.request.length) {
+      if (!this.request.tunnel && !this.request.chunked && data.length > this.request.length) {
         await this.fail(400, '不支持流水线请求');
         return;
       }
@@ -175,15 +196,26 @@ class Flow {
       this.timeout(90000);
     }
     if (!this.request.tunnel) {
-      if (this.s.uploaded + data.length > this.request.length) {
-        this.finish('超出请求长度');
-        return;
+      if (this.request.chunked) {
+        if (!this.uploadChunks) {
+          this.uploadChunks = new ResponseBody();
+          this.uploadChunks.initChunked();
+        }
+        this.uploadChunks.read(data, this.uploadSink);
+        if (this.uploadSink.truncated) this.s.truncated = true;
+      } else {
+        if (this.s.uploaded + data.length > this.request.length) {
+          this.finish('超出请求长度');
+          return;
+        }
+        this.upload.append(data, this.s);
+        this.s.uploaded += data.length;
       }
-      this.upload.append(data, this.s);
+    } else {
+      this.s.uploaded += data.length;
     }
-    this.s.uploaded += data.length;
     if (this.request.mock) {
-      if (this.s.uploaded === this.request.length) await this.local(200, this.config.mockBody, '');
+      if (!this.request.chunked && this.s.uploaded === this.request.length) await this.local(200, this.config.mockBody, '');
     } else if (data.length) {
       await this.sendRemote(data);
     }
@@ -387,8 +419,14 @@ class Flow {
     if (this.firstAt) this.s.receiveMs = Math.max(0, Date.now() - this.firstAt);
     this.s.error = reason;
     if (!this.request.tunnel) {
-      this.s.requestBody = this.upload.text();
-      this.s.requestBase64 = this.upload.binary;
+      if (this.request.chunked && this.uploadChunks) {
+        this.s.requestBody = this.uploadChunks.preview.text();
+        this.s.requestBase64 = this.uploadChunks.preview.binary;
+        this.s.uploaded = this.uploadSink.downloaded;
+      } else {
+        this.s.requestBody = this.upload.text();
+        this.s.requestBase64 = this.upload.binary;
+      }
       this.s.responseBody = this.body.preview.text();
       this.s.responseBase64 = this.body.preview.binary;
     }

@@ -104,7 +104,7 @@ export struct ProxyPanel {
     this.retained = controller.sessions.length;
     const ip = this.config.lan ? WebServerUtil.getInstance().getIpAddress() : '127.0.0.1';
     const host = ip === '0.0.0.0' || ip === '127.0.0.1' ? '本机 WLAN IP' : ip;
-    this.address = this.config.lan ? `本机 127.0.0.1:${this.config.port} · 局域网 ${host}:${this.config.port}` :
+    this.address = this.config.lan ? `本机 127.0.0.1:${this.config.port}\n局域网 ${host}:${this.config.port}` :
       `本机 127.0.0.1:${this.config.port}`;
     this.rebuild();
   }
@@ -353,18 +353,33 @@ export struct ProxyPanel {
   }
 
   @Builder
-  private options(label: string, values: string[], selected: string, change: (value: string) => void) {
+  private options(label: string, values: string[], field: string) {
     Row({ space: 8 }) {
       Text(label).fontSize(13).fontColor(MUTED)
       Scroll() {
         Row({ space: 6 }) {
           ForEach([''].concat(values), (value: string) => {
-            CpaAction({ label: value || '全部', selected: selected === value, inset: 11, tall: 34, fontSize: 13,
-              onAction: () => { change(value); this.applyFilter(); } })
-          }, (value: string) => `${value}:${value === selected}`)
+            CpaAction({ label: value || '全部', selected: this.filterValue(field) === value, inset: 11, tall: 34, fontSize: 13,
+              onAction: () => { this.setFilterValue(field, value); this.applyFilter(); } })
+          }, (value: string) => `${value}:${this.filterValue(field) === value}`)
         }
       }.layoutWeight(1).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start)
     }.width('100%')
+  }
+
+  private filterValue(field: string): string {
+    if (field === 'type') return this.filterType;
+    if (field === 'method') return this.filterMethod;
+    if (field === 'status') return this.filterStatus;
+    if (field === 'source') return this.filterSource;
+    return '';
+  }
+
+  private setFilterValue(field: string, value: string): void {
+    if (field === 'type') this.filterType = value;
+    else if (field === 'method') this.filterMethod = value;
+    else if (field === 'status') this.filterStatus = value;
+    else if (field === 'source') this.filterSource = value;
   }
 
   @Builder
@@ -392,10 +407,10 @@ export struct ProxyPanel {
           }.width('100%')
           Text('支持 *.example.com（主域及子域）与 t*.baidu.com 标签通配；搜索框也可直接输入通配域名。')
             .fontSize(12).lineHeight(18).fontColor(MUTED).width('100%')
-          this.options('类型', this.feed.types, this.filterType, (v: string) => { this.filterType = v; })
-          this.options('方法', this.feed.methods, this.filterMethod, (v: string) => { this.filterMethod = v; })
-          this.options('状态', ['1xx', '2xx', '3xx', '4xx', '5xx', '异常'], this.filterStatus, (v: string) => { this.filterStatus = v; })
-          this.options('来源', this.feed.sources, this.filterSource, (v: string) => { this.filterSource = v; })
+          this.options('类型', this.feed.types, 'type')
+          this.options('方法', this.feed.methods, 'method')
+          this.options('状态', ['1xx', '2xx', '3xx', '4xx', '5xx', '异常'], 'status')
+          this.options('来源', this.feed.sources, 'source')
           CpaAction({ label: '重置全部条件', wide: true, onAction: () => {
             this.resetFilter(); this.rebuild();
           } })

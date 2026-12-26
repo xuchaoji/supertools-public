@@ -1,4 +1,4 @@
-import { socket } from '@kit.NetworkKit';
+import { connection, socket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { wifiManager } from '@kit.ConnectivityKit';
@@ -178,10 +178,30 @@ export class WebServerUtil {
     try {
       const ipInfo = wifiManager.getIpInfo();
       const ip: number = ipInfo.ipAddress;
-      return (ip >>> 24) + '.' + (ip >> 16 & 0xFF) + '.' + (ip >> 8 & 0xFF) + '.' + (ip & 0xFF);
+      if (ip) {
+        const wifi = (ip >>> 24) + '.' + (ip >> 16 & 0xFF) + '.' + (ip >> 8 & 0xFF) + '.' + (ip & 0xFF);
+        if (wifi !== '0.0.0.0' && wifi !== '127.0.0.1') return wifi;
+      }
+    } catch (e) { /* 热点或 Wi-Fi 关闭时回退到连接属性 */ }
+    try {
+      const nh = connection.getDefaultNetSync();
+      if (nh) {
+        const props = connection.getConnectionPropertiesSync(nh);
+        const addrs = props.linkAddresses || [];
+        let other = '';
+        for (const la of addrs) {
+          const ip: string = la.address.address || '';
+          if (!ip || ip.indexOf('.') < 0 || ip.startsWith('127.')) continue;
+          if (ip.startsWith('192.168.') || ip.startsWith('10.') ||
+            /^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip)) return ip;
+          if (!other) other = ip;
+        }
+        if (other) return other;
+      }
     } catch (e) {
-      return '127.0.0.1';
+      // 保持回环地址兜底。
     }
+    return '127.0.0.1';
   }
 
   public start(): Promise<string> {

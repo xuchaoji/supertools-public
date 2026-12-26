@@ -14,6 +14,21 @@ const SUB = $r('sys.color.font_secondary');
 const BLUE = $r('sys.color.font_emphasize');
 const ACTIVE = $r('sys.color.comp_background_emphasize');
 const WHITE = $r('sys.color.font_on_primary');
+const BODY_HINTS: string[] = ['{"key": "value"}', '纯文本内容', 'key=value&key2=value2'];
+
+@Component
+struct DetailPill {
+  @Prop label: string = '';
+  @Prop active: boolean = false;
+  onTap: () => void = () => {};
+
+  build() {
+    Text(this.label).fontSize(13).fontWeight(FontWeight.Medium).maxLines(1)
+      .fontColor(this.active ? WHITE : INK).height(34).textAlign(TextAlign.Center)
+      .padding({ left: 10, right: 10 }).backgroundColor(this.active ? ACTIVE : ImmersiveStyles.inputBg())
+      .borderRadius(18).onClick(() => { this.onTap(); })
+  }
+}
 
 @Component
 export struct ProxyDetail {
@@ -179,14 +194,6 @@ export struct ProxyDetail {
   }
 
   @Builder
-  private pill(label: string, active: boolean, action: () => void) {
-    Text(label).fontSize(13).fontWeight(FontWeight.Medium).maxLines(1)
-      .fontColor(active ? WHITE : INK).height(34).textAlign(TextAlign.Center)
-      .padding({ left: 10, right: 10 }).backgroundColor(active ? ACTIVE : ImmersiveStyles.inputBg())
-      .borderRadius(18).onClick(() => { action(); })
-  }
-
-  @Builder
   private metric(name: string, value: string) {
     Column({ space: 3 }) {
       Text(name).fontSize(12).fontColor(SUB)
@@ -222,11 +229,11 @@ export struct ProxyDetail {
         }, (f: FramePreview, i: number) => `${this.framePage}-${i}-${f.at}`)
         if (this.current.frames.length > 8) {
           Row({ space: 8 }) {
-            this.pill('上一页', false, () => { this.framePage = Math.max(0, this.framePage - 1); })
+            DetailPill({ label: '上一页', active: false, onTap: () => { this.framePage = Math.max(0, this.framePage - 1); } })
             Text(`${this.framePage + 1} / ${Math.ceil(this.current.frames.length / 8)}`).fontSize(13)
-            this.pill('下一页', false, () => {
+            DetailPill({ label: '下一页', active: false, onTap: () => {
               if ((this.framePage + 1) * 8 < this.current.frames.length) this.framePage++;
-            })
+            } })
           }
         }
       }.width('100%').padding(14)
@@ -267,8 +274,8 @@ export struct ProxyDetail {
           Text('HTTPS 隧道仅显示连接信息，无法查看加密内容。').fontSize(13).fontColor(SUB).width('100%')
         } else if (this.current.protocol !== 'WS' && this.current.protocol !== 'WSS' && !this.current.frames.length) {
           Row() {
-            GlassButton({ label: '复制脱敏 cURL', fontSize: 13, onAction: () => { this.copyCurl(); } }).width('49%')
-            GlassButton({ label: '编辑重发', fontSize: 13, bgColor: ACTIVE, textColor: WHITE, strokeWidth: 0,
+            GlassButton({ label: '复制脱敏 cURL', fontSize: 13, fillWidth: true, onAction: () => { this.copyCurl(); } }).width('49%')
+            GlassButton({ label: '编辑重发', fontSize: 13, fillWidth: true, bgColor: ACTIVE, textColor: WHITE, strokeWidth: 0,
               onAction: () => { this.startEdit(); } }).width('49%')
           }.width('100%').justifyContent(FlexAlign.SpaceBetween)
         }
@@ -302,11 +309,6 @@ export struct ProxyDetail {
     }
   }
 
-  @Builder
-  private formatButton(label: string) {
-    this.pill(label, this.mode === label, () => { this.mode = label; this.page = 0; })
-  }
-
   private pageCount(): number {
     if (this.mode === 'Hex') return Math.ceil(this.view.bytes.length / 512);
     const text = this.mode === '格式化' ? this.view.pretty : this.view.raw;
@@ -327,15 +329,15 @@ export struct ProxyDetail {
       Scroll() {
         Row({ space: 6 }) {
           if (this.view.imageUri) {
-            this.formatButton('图片')
+            DetailPill({ label: '图片', active: this.mode === '图片', onTap: () => { this.mode = '图片'; this.page = 0; } })
           }
           if (this.view.pretty) {
-            this.formatButton('树')
-            this.formatButton('格式化')
+            DetailPill({ label: '树', active: this.mode === '树', onTap: () => { this.mode = '树'; this.page = 0; } })
+            DetailPill({ label: '格式化', active: this.mode === '格式化', onTap: () => { this.mode = '格式化'; this.page = 0; } })
           }
-          this.formatButton('原文')
+          DetailPill({ label: '原文', active: this.mode === '原文', onTap: () => { this.mode = '原文'; this.page = 0; } })
           if (this.view.bytes.length) {
-            this.formatButton('Hex')
+            DetailPill({ label: 'Hex', active: this.mode === 'Hex', onTap: () => { this.mode = 'Hex'; this.page = 0; } })
           }
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
@@ -367,8 +369,8 @@ export struct ProxyDetail {
     GlassCard() {
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          this.pill('请求', !this.isResponse, () => { this.showSide(false); })
-          this.pill('响应', this.isResponse, () => { this.showSide(true); })
+          DetailPill({ label: '请求', active: !this.isResponse, onTap: () => { this.showSide(false); } })
+          DetailPill({ label: '响应', active: this.isResponse, onTap: () => { this.showSide(true); } })
           Blank()
           Text(this.current.truncated ? '预览已截断或省略' : '脱敏预览').fontSize(11).fontColor(SUB)
         }.width('100%')
@@ -397,8 +399,8 @@ export struct ProxyDetail {
         Scroll() {
           Row({ space: 6 }) {
             ForEach(METHODS, (method: http.RequestMethod, i: number) => {
-              this.pill(method, this.methodIndex === i, () => { this.methodIndex = i; })
-            }, (method: http.RequestMethod) => method)
+              DetailPill({ label: method, active: this.methodIndex === i, onTap: () => { this.methodIndex = i; } })
+            }, (method: http.RequestMethod, i: number) => `${method}:${this.methodIndex === i}`)
           }
         }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
         TextArea({ text: this.address, placeholder: 'https://example.com/api/test' })
@@ -414,11 +416,11 @@ export struct ProxyDetail {
         if (this.hasPayload()) {
           Row({ space: 6 }) {
             Text('正文').fontSize(14).fontColor(SUB)
-            this.pill('JSON', this.typeIndex === 0, () => { this.typeIndex = 0; })
-            this.pill('文本', this.typeIndex === 1, () => { this.typeIndex = 1; })
-            this.pill('表单', this.typeIndex === 2, () => { this.typeIndex = 2; })
+            DetailPill({ label: 'JSON', active: this.typeIndex === 0, onTap: () => { this.typeIndex = 0; } })
+            DetailPill({ label: '文本', active: this.typeIndex === 1, onTap: () => { this.typeIndex = 1; } })
+            DetailPill({ label: '表单', active: this.typeIndex === 2, onTap: () => { this.typeIndex = 2; } })
           }.width('100%')
-          TextArea({ text: this.payload, placeholder: TYPES[this.typeIndex] }).width('100%').height(180)
+          TextArea({ text: this.payload, placeholder: BODY_HINTS[this.typeIndex] }).width('100%').height(180)
             .fontSize(14).fontColor(INK).padding(12).maxLength(16384)
             .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())
             .onChange((value: string) => { this.payload = value; })
@@ -427,7 +429,7 @@ export struct ProxyDetail {
           Text('当前系统不能禁用自动重定向，发送需 API 23 或更高版本。').fontSize(13).fontColor(SUB)
         } else {
           GlassButton({ label: this.sending ? '正在发送…' : '核对并发送', bgColor: ACTIVE, textColor: WHITE,
-            strokeWidth: 0, isEnabled: !this.sending && !!this.address.trim(),
+            strokeWidth: 0, fillWidth: true, isEnabled: !this.sending && !!this.address.trim(),
             onAction: () => { this.confirmSend(); } }).width('100%')
         }
       }.padding(16).width('100%').enabled(!this.sending)

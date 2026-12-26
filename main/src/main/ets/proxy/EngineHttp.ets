@@ -2,7 +2,7 @@ import { util } from '@kit.ArkTS';
 import { ProxyConfig, ProxySession } from './Models';
 import { hostMatchesPattern, splitDomainRules } from './DomainRules';
 
-const HEAD_LIMIT: number = 32768;
+const HEAD_LIMIT: number = 65536;
 const PREVIEW_LIMIT: number = 65536;
 
 export function bytes(text: string): Uint8Array {
@@ -89,6 +89,8 @@ export class Request {
   tunnel: boolean = false;
   mock: boolean = false;
   blocked: boolean = false;
+  chunked: boolean = false;
+  continue100: boolean = false;
   length: number = 0;
   wire: Uint8Array = new Uint8Array(0);
 
@@ -112,22 +114,35 @@ export class Request {
   }
 
   parse(head: Header, config: ProxyConfig, s: ProxySession, secureHost: string = '', securePort: number = 443): void {
-    const start = /^(GET|HEAD|POST|PUT|DELETE|OPTIONS|PATCH|CONNECT) ([!-~]+) HTTP\/1\.[01]$/.exec(head.first);
-    if (!start || head.values('host').length !== 1 || head.values('transfer-encoding').length ||
-      head.values('upgrade').length || head.values('expect').length) throw new Error('unsupported');
-    const size = head.contentLength();
-    this.length = Math.max(size, 0);
+    const start = /^([A-Z]{1,16}) ([!-~]+) HTTP\/1\.[01]$/.exec(head.first);
+    const hosts = head.values('host');
+    if (!start || hosts.length > 1 || head.values('upgrade').length) throw new Error('unsupported');
     this.tunnel = start[1] === 'CONNECT';
+    const transfer = head.values('transfer-encoding').join(',').trim().toLowerCase();
+    if (transfer && (this.tunnel || transfer !== 'chunked')) throw new Error('encoding');
+    this.chunked = transfer === 'chunked';
+    const expects = head.values('expect');
+    if (expects.length > 1 || (expects.length === 1 && expects[0].trim().toLowerCase() !== '100-continue')) {
+      throw new Error('expect');
+    }
+    this.continue100 = expects.length === 1;
+    const size = head.contentLength();
+    this.length = this.chunked ? 0 : Math.max(size, 0);
     if (this.tunnel && this.length !== 0) throw new Error('body');
     const secure = secureHost !== '';
     let url = start[2];
     let path = url;
     if (secure) {
       // Never let an inner request choose a different destination from the outer CONNECT.
-      const authority = /^([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?$/i.exec(head.values('host')[0]);
-      if (this.tunnel || !head.first.endsWith(' HTTP/1.1') || path.length > 8192 || !path.startsWith('/') ||
-        path.startsWith('//') || /[#\\]/.test(path) || !authority || authority[1].toLowerCase() !== secureHost.toLowerCase() ||
-        Number(authority[2] || '443') !== securePort) throw new Error('origin');
+      const hostHeader = hosts.length ? hosts[0] : '';
+      if (this.tunnel || path.length > 8192 || !path.startsWith('/') || path.startsWith('//') || /[#\\]/.test(path)) {
+        throw new Error('origin');
+      }
+      if (hostHeader) {
+        const authority = /^([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?$/i.exec(hostHeader);
+        if (!authority || authority[1].toLowerCase() !== secureHost.toLowerCase() ||
+          Number(authority[2] || '443') !== securePort) throw new Error('origin');
+      }
       this.host = secureHost.toLowerCase();
       this.port = securePort;
       this.checkTarget(config, true);
@@ -145,7 +160,7 @@ export class Request {
       path = this.target(config.replaceTo + url.substring(config.replaceFrom.length), config);
     }
     const skip = ['host', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate',
-      'te', 'trailer', 'content-length', 'accept-encoding'];
+      'te', 'trailer', 'content-length', 'accept-encoding', 'expect'];
     if (originalHost !== this.host || originalPort !== this.port) this.blocked = true;
     head.values('connection').join(',').split(',').forEach((key: string) => skip.push(key.trim().toLowerCase()));
     const lines = head.lines.filter((line: string) => !skip.includes(line.substring(0, line.indexOf(':')).toLowerCase()));
@@ -204,6 +219,12 @@ export class ResponseBody {
     this.chunked = enc.length > 0;
     this.remaining = this.chunked ? 0 : length;
     this.done = s.method === 'HEAD' || s.status === 204 || s.status === 304 || length === 0;
+  }
+
+  initChunked(): void {
+    this.chunked = true;
+    this.remaining = 0;
+    this.done = false;
   }
 
   needsMore(): boolean {

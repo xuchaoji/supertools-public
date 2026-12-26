@@ -215,15 +215,15 @@ export struct PanelSettings {
   }
 
   @Builder
-  private field(label: string, hint: string, value: string, change: (v: string) => void, multiline: boolean = false) {
+  private field(label: string, hint: string, value: () => string, change: (v: string) => void, multiline: boolean = false) {
     Column({ space: 6 }) {
       Text(label).fontSize(14).fontWeight(FontWeight.Medium).width('100%')
       if (multiline) {
-        TextArea({ text: value, placeholder: hint }).width('100%').height(76).fontSize(14)
+        TextArea({ text: value(), placeholder: hint }).width('100%').height(76).fontSize(14)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(12).maxLength(8192)
           .onChange((v: string) => change(v))
       } else {
-        TextInput({ text: value, placeholder: hint }).width('100%').height(44).fontSize(14)
+        TextInput({ text: value(), placeholder: hint }).width('100%').height(44).fontSize(14)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(12).maxLength(2048)
           .onChange((v: string) => change(v))
       }
@@ -288,9 +288,9 @@ export struct PanelSettings {
         }.width('100%')
         this.note('支持本机或一台授权测试手机，须清空上游代理。关闭后保留规则，HTTPS 全部透传。')
         if (this.draft.debugEnabled) {
-          this.field('授权域名', '留空或 * 抓取全部域名，也可填 *.example.com', this.draft.debugHost,
+          this.field('授权域名', '留空或 * 抓取全部域名，也可填 *.example.com', () => this.draft.debugHost,
             (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugHost = v; }); }, true)
-          this.field('排除解密', '例如 login.example.org', this.draft.debugExclude,
+          this.field('排除解密', '例如 login.example.org', () => this.draft.debugExclude,
             (v: string) => { this.patch((draft: ProxyConfig) => { draft.debugExclude = v; }); }, true)
           this.note('留空或填写 * 表示抓取全部域名（未设置排除时等同 ProxyPin 全量解密）。也可填完整域名精确匹配，或 *.example.com 通配子域（不含根域）。排除优先，被排除的连接加密透传。')
           this.note('两栏共 24 条，用逗号或换行分隔。')
@@ -312,7 +312,7 @@ export struct PanelSettings {
               this.note('1  仅调试自己或已获授权的设备。先启动代理，再把应用或 WLAN 的手动 HTTP 代理设为实时页显示的地址和端口。不会自动更改系统设置。')
               this.note('2  仅遵循代理设置的请求可见。加密透传无需 CA；解密时请在测试客户端核对指纹并信任当前 CA。')
               this.note('3  优先保持应用在前台。暂停只停止记录；退出页面不停止代理。结束时先撤销客户端代理设置，再点停止，避免断网。')
-              this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。不支持分块上传或协议升级。')
+              this.note('目标限公网 IPv4，HTTP 80 / 8080，隧道 443 / 8443，不可与监听端口相同。支持分块上传与 100-continue，不支持协议升级。')
             }.padding(16).width('100%')
           }
           GlassCard() {
@@ -331,7 +331,7 @@ export struct PanelSettings {
               } else {
                 this.note('仅监听 127.0.0.1，本机其他应用也可能使用此代理。')
               }
-              this.field('监听端口', '1024–65535', this.port, (v: string) => { this.port = v; })
+              this.field('监听端口', '1024–65535', () => this.port, (v: string) => { this.port = v; })
               Row() {
                 Text('保存脱敏历史').layoutWeight(1).fontSize(15).fontWeight(FontWeight.Medium)
                 Toggle({ type: ToggleType.Switch, isOn: this.draft.persist }).enabled(!this.running)
@@ -344,11 +344,11 @@ export struct PanelSettings {
             Column({ space: 14 }) {
               this.heading('域名过滤与拦截')
               this.note('支持完整域名、*.example.com 与 t*.example.com 标签通配，不含协议和路径；多个用逗号或换行隔开。不带 * 或 *. 前缀的域名匹配主域及子域。前两项限定记录范围，范围外的 HTTPS 不解密。')
-              this.field('只记录', '留空记录全部', this.draft.include,
+              this.field('只记录', '留空记录全部', () => this.draft.include,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.include = v; }); }, true)
-              this.field('不记录', '例如 static.example.com', this.draft.exclude,
+              this.field('不记录', '例如 static.example.com', () => this.draft.exclude,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.exclude = v; }); }, true)
-              this.field('阻止访问', '会拒绝转发匹配的请求', this.draft.block,
+              this.field('阻止访问', '会拒绝转发匹配的请求', () => this.draft.block,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.block = v; }); }, true)
             }.padding(16).width('100%')
           }
@@ -356,13 +356,13 @@ export struct PanelSettings {
             Column({ space: 14 }) {
               this.heading('HTTP 响应与改写')
               this.note('只对明文 HTTP 生效，留空关闭。仅支持同源 URL 前缀替换，主机和端口必须一致。')
-              this.field('模拟响应 · 精确 URL', 'http://example.com/test', this.draft.mockUrl,
+              this.field('模拟响应 · 精确 URL', 'http://example.com/test', () => this.draft.mockUrl,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.mockUrl = v; }); })
-              this.field('响应正文', '文本或 JSON', this.draft.mockBody,
+              this.field('响应正文', '文本或 JSON', () => this.draft.mockBody,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.mockBody = v; }); }, true)
-              this.field('原 URL 前缀', 'http://example.com/v1/', this.draft.replaceFrom,
+              this.field('原 URL 前缀', 'http://example.com/v1/', () => this.draft.replaceFrom,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.replaceFrom = v; }); })
-              this.field('替换为', 'http://example.com/v2/', this.draft.replaceTo,
+              this.field('替换为', 'http://example.com/v2/', () => this.draft.replaceTo,
                 (v: string) => { this.patch((draft: ProxyConfig) => { draft.replaceTo = v; }); })
             }.padding(16).width('100%')
           }
@@ -370,13 +370,13 @@ export struct PanelSettings {
             Column({ space: 14 }) {
               this.heading('上游代理')
               this.note('留空直连。仅支持无鉴权的 HTTP CONNECT 代理，不可回环到本服务。')
-                this.field('上游主机', '域名或 IPv4，不含协议', this.draft.upstreamHost, (v: string) => {
+                this.field('上游主机', '域名或 IPv4，不含协议', () => this.draft.upstreamHost, (v: string) => {
                   this.patch((draft: ProxyConfig) => {
                     if (v.trim()) draft.debugEnabled = false;
                     draft.upstreamHost = v;
                   });
                 })
-              this.field('上游端口', '8080', this.upstreamPort, (v: string) => { this.upstreamPort = v; })
+              this.field('上游端口', '8080', () => this.upstreamPort, (v: string) => { this.upstreamPort = v; })
             }.padding(16).width('100%')
           }
         }.width('100%').padding({ top: 8, bottom: 12 }).enabled(!this.pending)
