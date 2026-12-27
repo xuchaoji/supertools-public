@@ -26,7 +26,7 @@
 |---|---|
 | 项目名 | supertools-public |
 | 应用 ID | `com.xuchaoji.hmos.supertools` |
-| 版本 | [3.0.9 / 3000009](../AppScope/app.json5)；构建编号不等于应用版本 |
+| 版本 | [3.1.0 / 3001000](../AppScope/app.json5)；构建编号不等于应用版本 |
 | 平台 | HarmonyOS，最低 5.0.5(17)；DEV 包名追加 `.dev` |
 | SDK 版本 | 编译/目标 API 26.0.0(26)；compatibleSdkVersion 5.0.5(17) |
 | 目标设备 | phone, tablet, 2in1 |
@@ -100,7 +100,7 @@ import { PhotoHelper } from '@pura/picker_utils';
 ```
 supertools-public/
 ├── AppScope/                       # 应用级全局配置
-│   ├── app.json5                   # 应用清单 (bundleName, versionCode 3000009)
+│   ├── app.json5                   # 应用清单 (bundleName, versionCode 3001000)
 │   └── resources/                  # 全局 i18n 资源
 ├── hvigorfile.ts                   # 根构建入口 (appTasks + hmrouter appPlugin)
 ├── hvigor/hvigor-config.json5      # Hvigor 构建配置 (daemon/parallel/logging)
@@ -1150,6 +1150,8 @@ statusBarContentColor: '#FFFFFF' })` 把状态栏切成深色 + 白图标，退�
 （`targets[].source.sourceRoots` 是**扩展**源集目录，`src/main` 始终参与构建，同名文件由目标源集覆盖。）
 
 ### 7.2.1 dev target 的应用名称与图标
+
+正式版应用名 `app_name` 和桌面入口 `MainAbility_label` 统一由 AppScope 提供，base、zh 均为「超熵实验室」，en 为「Entroverse Lab」。不要在 main 中重复定义。AGC 简体中文上架名称须与包内默认名称一致。
 
 dev target 与 AG 上架版本必须能一眼区分，相关配置分散在三处：
 

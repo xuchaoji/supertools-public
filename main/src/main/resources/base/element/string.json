@@ -8,18 +8,6 @@
     { "name": "task_web", "value": "本地 Web 服务" },
     { "name": "task_browser", "value": "H5 页面打开" },
     {
-      "name": "module_desc",
-      "value": "SuperTools"
-    },
-    {
-      "name": "MainAbility_desc",
-      "value": "super tools"
-    },
-    {
-      "name": "MainAbility_label",
-      "value": "SuperTools"
-    },
-    {
       "name": "tools_tab",
       "value": "Tools"
     },

@@ -1,6 +1,6 @@
 # 构建、签名与发布
 
-基线 `cc655f7`。版本取 [AppScope](../AppScope/app.json5) 的 `3.0.9 / 3000009`。日常迭代增加构建编号；仅在明确要求升级时改版本。公开的 [build-profile.json5](../build-profile.json5) 是工程骨架，`signingConfigs` 为空，不能据此声称已有发布签名。
+基线 `cc655f7`。版本取 [AppScope](../AppScope/app.json5) 的 `3.1.0 / 3001000`。日常迭代增加构建编号；仅在明确要求升级时改版本。公开的 [build-profile.json5](../build-profile.json5) 是工程骨架，`signingConfigs` 为空，不能据此声称已有发布签名。
 
 ## 选择正确的构建
 

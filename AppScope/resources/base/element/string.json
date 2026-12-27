@@ -2,7 +2,7 @@
   "string": [
     {
       "name": "app_name",
-      "value": "Entroverse Lab"
+      "value": "超熵实验室"
     },
     {
       "name": "app_name_dev",
@@ -10,15 +10,15 @@
     },
     {
       "name": "module_desc",
-      "value": "Entroverse Lab"
+      "value": "超熵实验室"
     },
     {
       "name": "MainAbility_desc",
-      "value": "Entroverse Lab"
+      "value": "超熵实验室"
     },
     {
       "name": "MainAbility_label",
-      "value": "Entroverse Lab"
+      "value": "超熵实验室"
     },
     {
       "name": "tools_tab",
