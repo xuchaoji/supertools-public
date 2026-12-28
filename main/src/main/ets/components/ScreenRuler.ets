@@ -71,7 +71,7 @@ export struct ScreenRuler {
   }
 
   @Builder
-  size(label: string, w: number, h: number) {
+  dimensionBlock(label: string, w: number, h: number) {
     Column({ space: 3 }) {
       Text(label).fontSize(13).fontColor('#AABCCB')
       Text(`${this.m.vp(w)} × ${this.m.vp(h)} vp`).fontSize(24).fontWeight(FontWeight.Bold)
@@ -93,15 +93,15 @@ export struct ScreenRuler {
           this.edge('↑ 上', this.m.top)
           Scroll() {
             Column({ space: 16 }) {
-              this.size('屏幕  ·  宽 × 高', this.m.screenWidth, this.m.screenHeight)
+              this.dimensionBlock('屏幕  ·  宽 × 高', this.m.screenWidth, this.m.screenHeight)
               if (this.m.width !== this.m.screenWidth || this.m.height !== this.m.screenHeight) {
-                this.size('当前窗口', this.m.width, this.m.height)
+                this.dimensionBlock('当前窗口', this.m.width, this.m.height)
               }
               Row() {
                 this.edge('← 左', this.m.left)
                 this.edge('右 →', this.m.right)
               }.width('100%').justifyContent(FlexAlign.SpaceBetween)
-              this.size('窗口安全区  ·  宽 × 高', this.m.safeWidth(), this.m.safeHeight())
+              this.dimensionBlock('窗口安全区  ·  宽 × 高', this.m.safeWidth(), this.m.safeHeight())
               Text(`1 vp = ${Number(this.m.density.toFixed(3))} px`).fontSize(12).fontColor('#AABCCB')
               Button('关闭标尺').fontSize(14).backgroundColor('#253E4C').onClick(() => this.closeRuler())
             }.width('100%')
