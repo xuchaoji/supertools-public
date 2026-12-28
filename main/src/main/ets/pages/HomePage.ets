@@ -35,6 +35,7 @@ import { FloatWindowUtil } from "../utils/FloatWindowUtil";
 import { RouterEntryParams } from "../model/RouterDemoParams";
 import { Toast } from "../utils/Toast";
 import { ToolLaunch } from '../utils/ToolLaunch';
+import { ScreenRuler } from '../components/ScreenRuler';
 
 const TAG: string = 'HOME_PAGE';
 
@@ -82,6 +83,12 @@ interface CropCanvasSize {
 @HMRouter({ pageUrl: PageNames.HOME_PAGE })
 @ComponentV2
 export struct HomePage {
+  @Local showRuler: boolean = false;
+
+  @Builder
+  rulerCover() {
+    ScreenRuler({ closeRuler: () => { this.showRuler = false; } })
+  }
   @Local currentIndex: number = 0;
   @Local gripEnabled: boolean = false;
   @Local isHdcVisible: boolean = false;
@@ -439,6 +446,12 @@ export struct HomePage {
       onClick: (event: ClickEvent) => {
         HMRouterMgr.push({ pageUrl: PageNames.DEVICE_INFO_PAGE })
       }
+    })
+    this.listData.push({
+      name: '屏幕标尺',
+      desc: '屏幕尺寸、安全区与四边避让值',
+      icon: $r('app.media.screen_ruler'),
+      onClick: () => { this.showRuler = true; }
     })
     if (TargetConstants.IS_AG_TARGET) {
       this.listData.push({
@@ -2011,6 +2024,9 @@ export struct HomePage {
     }
     .width('100%')
     .height('100%')
+    .bindContentCover(this.showRuler, this.rulerCover(), {
+      onDisappear: () => { this.showRuler = false; }
+    })
   }
 
   @Computed
