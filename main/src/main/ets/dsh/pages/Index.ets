@@ -2248,9 +2248,11 @@ struct Index {
         })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-      WallpaperHost({ fullScreen: true, transparentFallback: true }) {
-        Column().width('100%').height('100%')
-      }
+      Stack() {
+        WallpaperHost({ fullScreen: true, transparentFallback: true }) {
+          Column().width('100%').height('100%')
+        }
+      }.width('100%').height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .hitTestBehavior(HitTestMode.None)
 
