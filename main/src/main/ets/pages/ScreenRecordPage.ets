@@ -56,7 +56,7 @@ export struct ScreenRecordPage {
   }
 
   build() {
-    WallpaperHost({ readingScene: 'data' }) {
+    WallpaperHost() {
       Column({ space: ToolLayout.gap }) {
         if (!this.scrollHeader.hidden || this.viewModel.recordings.length === 0) {
           Column() {

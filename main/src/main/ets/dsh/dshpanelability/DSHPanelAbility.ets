@@ -1,6 +1,7 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { applyToolBars } from '../../utils/ToolBars';
 
 const DOMAIN = 0x0000;
 
@@ -42,15 +43,9 @@ export default class DSHPanelAbility extends UIAbility {
     const dark: boolean = colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     // Pages and presenters read this to re-theme the floating ball and cards.
     AppStorage.setOrCreate<boolean>('panel.dark', dark);
-    const content: string = dark ? '#F2F4F7' : '#182431';
     try {
       window.getLastWindow(this.context).then((mainWindow: window.Window) => {
-        mainWindow.setWindowSystemBarProperties({
-          statusBarColor: '#00000000',
-          statusBarContentColor: content,
-          navigationBarColor: '#00000000',
-          navigationBarContentColor: content
-        }).catch(() => {});
+        applyToolBars(mainWindow, colorMode).catch(() => {});
         mainWindow.setWindowBackgroundColor(dark ? '#000000' : '#F2F3F5');
       }).catch(() => {});
     } catch (err) {

@@ -19,8 +19,8 @@ import { WallpaperUtil } from '../utils/WallpaperUtil';
 export struct WallpaperHost {
   /** 独立全屏入口未被 Index 下移，不需要抵消状态栏。 */
   @Prop fullScreen: boolean = false;
-  /** 仅在壁纸实际显示时叠加，默认不影响其他页面。 */
-  @Prop readingScene: string = 'tool';
+  // 独立面板无壁纸时保留下层渐变。
+  @Prop transparentFallback: boolean = false;
   /** 页面内容（渲染在壁纸之上） */
   @BuilderParam content: () => void;
   @StorageProp('WallpaperPath') @Watch('onWallpaperChanged') wallpaperPath: string = '';
@@ -32,6 +32,14 @@ export struct WallpaperHost {
   @State layerY: number = 0;
 
   aboutToAppear(): void {
+    Readability.level();
+    if (!this.wallpaperPath) {
+      const saved = WallpaperUtil.getPath();
+      if (saved) {
+        AppStorage.setOrCreate<number>('WallpaperBlur', WallpaperUtil.getBlur());
+        AppStorage.setOrCreate<string>('WallpaperPath', saved);
+      }
+    }
     this.loadWallpaper();
   }
 
@@ -46,8 +54,8 @@ export struct WallpaperHost {
       this.wallpaperPm = undefined;
       return;
     }
-    let w = 1084;
-    let h = 2412;
+    let w = 1308;
+    let h = 2880;
     try {
       const d = display.getDefaultDisplaySync();
       w = d.width;
@@ -56,7 +64,7 @@ export struct WallpaperHost {
       // 使用默认尺寸
     }
     this.layerH = h;
-    this.layerY = AppUtil.getStatusBarHeight();
+    this.layerY = this.fullScreen ? 0 : AppUtil.getStatusBarHeight();
     WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
       // 路径可能已变化，丢弃过期解码结果
       if (this.wallpaperPath === path) {
@@ -70,13 +78,15 @@ export struct WallpaperHost {
       // 壁纸层：与 Index 根级相同的全屏几何（高度=全屏高，向上偏移=状态栏高），
       // 两层渲染同一画面、无缝衔接；模糊半径与根级同一映射
       if (this.wallpaperPm) {
-        Image(this.wallpaperPm)
-          .width('100%')
-          .height(`${this.layerH}px`)
-          .position({ y: this.fullScreen ? '0px' : `-${this.layerY}px` })
-          .objectFit(ImageFit.Cover)
-          .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
-        ReadingBackdrop({ scene: this.readingScene })
+        Stack() {
+          Image(this.wallpaperPm)
+            .width('100%')
+            .height(this.fullScreen ? '100%' : `${this.layerH}px`)
+            .position({ y: `-${this.layerY}px` })
+            .objectFit(ImageFit.Cover)
+            .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
+          ReadingBackdrop()
+        }.width('100%').height('100%').clip(true).hitTestBehavior(HitTestMode.None)
       }
 
       // 页面内容
@@ -86,14 +96,13 @@ export struct WallpaperHost {
     .height('100%')
     // 与主页一致的底版色：有壁纸时透明透出壁纸，无壁纸时用与主页相同的灰底，
     // 避免子页面透出 NavDestination 白底 / 根级灰底，造成观感不一致
-    .backgroundColor(this.wallpaperPm ? Color.Transparent : $r('sys.color.background_secondary'))
+    .backgroundColor(this.wallpaperPm || this.transparentFallback ? Color.Transparent : $r('sys.color.background_secondary'))
   }
 }
 
 // 和图片分层绘制，不对正文、网页、视频、二维码做混色或透明度处理。
 @Component
 export struct ReadingBackdrop {
-  @Prop scene: string = 'tool';
   @StorageProp('ReadingLevel') level: number = 1;
   @State private dark: boolean = false;
   private listener?: mediaquery.MediaQueryListener;
@@ -111,7 +120,7 @@ export struct ReadingBackdrop {
 
   build() {
     Column().width('100%').height('100%')
-      .backgroundColor(Readability.tint(this.level, this.scene, this.dark))
+      .backgroundColor(Readability.tint(this.level, this.dark))
       .hitTestBehavior(HitTestMode.None)
   }
 }

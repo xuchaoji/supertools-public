@@ -1,4 +1,5 @@
 import { GlassCard } from '../../components/GlassCard';
+import { WallpaperHost } from '../../components/WallpaperHost';
 import { common, Want } from '@kit.AbilityKit';
 import { window, uiMaterial } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -2246,6 +2247,12 @@ struct Index {
             [['#F8FAFF', 0.0], ['#EEF3FA', 0.35], ['#E0EBFB', 0.75], ['#D0E2FF', 1.0]]
         })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+      WallpaperHost({ fullScreen: true, transparentFallback: true }) {
+        Column().width('100%').height('100%')
+      }
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .hitTestBehavior(HitTestMode.None)
 
       Column() {
         this.Header()

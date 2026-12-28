@@ -11,6 +11,9 @@ import { SpKeys } from '../constant/SpKeys';
  * 因此必须把选中的图片复制到应用沙箱持久化，才能作为沉浸光感的常驻背景。
  */
 export class WallpaperUtil {
+  // 状态栏、正文与独立窗口共用同一次解码；更换或移除壁纸时丢弃旧引用。
+  private static cachedKey: string = '';
+  private static pending?: Promise<image.PixelMap | undefined>;
   /** 当前壁纸路径（空字符串表示未设置） */
   static getPath(): string {
     try {
@@ -88,6 +91,8 @@ export class WallpaperUtil {
 
   /** 移除壁纸并删除沙箱中的图片文件 */
   static remove(): void {
+    WallpaperUtil.cachedKey = '';
+    WallpaperUtil.pending = undefined;
     const path = WallpaperUtil.getPath();
     if (path !== '' && !path.includes('://')) {
       try {
@@ -115,7 +120,19 @@ export class WallpaperUtil {
    * @param height 目标高度（px）
    * @returns 解码后的 PixelMap；失败返回 undefined
    */
-  static async loadPixelMap(path: string, width: number, height: number): Promise<image.PixelMap | undefined> {
+  static loadPixelMap(path: string, width: number, height: number): Promise<image.PixelMap | undefined> {
+    const key = `${width}:${height}:${path}`;
+    if (WallpaperUtil.cachedKey === key && WallpaperUtil.pending) return WallpaperUtil.pending;
+    WallpaperUtil.cachedKey = key;
+    const task = WallpaperUtil.decode(path, width, height);
+    WallpaperUtil.pending = task;
+    task.then((pm: image.PixelMap | undefined) => {
+      if (!pm && WallpaperUtil.pending === task) WallpaperUtil.pending = undefined;
+    });
+    return task;
+  }
+
+  private static async decode(path: string, width: number, height: number): Promise<image.PixelMap | undefined> {
     let srcFile: fileIo.File | null = null;
     let source: image.ImageSource | undefined = undefined;
     try {

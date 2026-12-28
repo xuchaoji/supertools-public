@@ -48,7 +48,7 @@ export struct MarkdownNotesPage {
   }
 
   build() {
-    WallpaperHost({ readingScene: 'notes' }) {
+    WallpaperHost() {
       NotesFeature({
         safeBottom: this.safeBottom,
         bindNavigation: (back: () => boolean, hide: () => void): void => {

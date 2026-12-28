@@ -172,7 +172,7 @@ struct RouterDemoPage {
 
   build() {
     Stack() {
-      WallpaperHost() {
+      WallpaperHost({ fullScreen: true }) {
         Column() {
           ToolScroll({
             safeBottom: this.safeBottom, bar: BarState.Off, maxWidth: 800,

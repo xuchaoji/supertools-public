@@ -484,7 +484,6 @@ export struct HomePage {
     this.wallpaperPath = WallpaperUtil.getPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.readingLevel = Readability.level();
-    Readability.setSettings(this.currentIndex === SETTING_TAB_INDEX);
     this.lightSense = LightSense.getLevel();
     this.panelExperiment = LightSense.panelsEnabled();
     this.loadWallpaperPm();
@@ -696,7 +695,7 @@ export struct HomePage {
     this.wallpaperLayerH = h;
     this.wallpaperLayerY = AppUtil.getStatusBarHeight();
     WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
-      this.wallpaperPm = pm;
+      if (this.wallpaperPath === path) this.wallpaperPm = pm;
     });
   }
 
@@ -1531,8 +1530,6 @@ export struct HomePage {
         }
       })
       .onChange((index: number) => {
-        // 点击和滑动可能已经提前修改 currentIndex，仍须同步根窗口的壁纸衬底。
-        Readability.setSettings(index === SETTING_TAB_INDEX);
         if (index !== this.currentIndex) {
           // 内容滑动/点击切换后，overlay 的滑动胶囊会自动平移到新位置
           this.currentIndex = index;
@@ -2011,8 +2008,7 @@ export struct HomePage {
           .width('100%')
           .height(`${this.wallpaperLayerH}px`)
           .position({ y: `-${this.wallpaperLayerY}px` })
-          .backgroundColor(Readability.tint(this.readingLevel,
-            this.currentIndex === SETTING_TAB_INDEX ? 'settings' : 'home', this.isDark))
+          .backgroundColor(Readability.tint(this.readingLevel, this.isDark))
           .hitTestBehavior(HitTestMode.None)
       }
       // 底部悬浮 Tab 栏：固定短宽度 + 单手握持贴边（宽度不随握姿变化）

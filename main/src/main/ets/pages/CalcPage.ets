@@ -164,7 +164,7 @@ export struct CalcPage {
   build() {
     // @Entry 根节点必须是容器组件，外层包 Stack，内层 WallpaperHost 提供全局壁纸背景
     Stack() {
-      WallpaperHost({ readingScene: 'data' }) {
+      WallpaperHost() {
         Column({ space: ToolLayout.gap }) {
           // 标题栏
           PageHeader({ title: '设备高负载模拟器', subtitle: '多 Worker 线程计算，模拟设备满载场景' })

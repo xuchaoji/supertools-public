@@ -1,4 +1,5 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { applyToolBars } from '../utils/ToolBars';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import { HMRouterMgr } from '@hadss/hmrouter';
@@ -22,6 +23,13 @@ const DOMAIN = 0x0000;
 const TAG: string = 'MainAbility';
 
 export default class MainAbility extends UIAbility {
+  private barWindow?: window.Window;
+
+  onConfigurationUpdate(config: Configuration): void {
+    if (this.barWindow && config.colorMode !== undefined) {
+      applyToolBars(this.barWindow, config.colorMode).catch(() => {});
+    }
+  }
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     try {
       advertising.init(this.context);
@@ -162,13 +170,11 @@ export default class MainAbility extends UIAbility {
     // 因此把 loadContent 放到全屏 Promise 成功回调中执行。
     try {
       const mainWindow = windowStage.getMainWindowSync();
+      this.barWindow = mainWindow;
       mainWindow.setWindowLayoutFullScreen(true).then(() => {
         // 底部手势条系统栏透明：否则页面铺满后，最底部仍会露出一条白色导航条，
         // 设置壁纸时会出现“壁纸到最底部突然断掉”的白色边距。
-        return mainWindow.setWindowSystemBarProperties({
-          statusBarColor: '#00000000',
-          navigationBarColor: '#00000000'
-        });
+        return applyToolBars(mainWindow, this.context.config.colorMode);
       }).then(() => {
         loadPage();
       }).catch((e: Object) => {
@@ -182,6 +188,7 @@ export default class MainAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    this.barWindow = undefined;
     // Main window is destroyed, release UI related resources
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageDestroy');
   }

@@ -87,7 +87,6 @@ struct Index {
   @StorageProp('WallpaperBlur') wallpaperBlur: number = 0;
   @State wallpaperPm: image.PixelMap | undefined = undefined;
 
-  @StorageProp('ReadingSettings') readingSettings: boolean = false;
   modifier: MyNavModifier = new MyNavModifier();
 
   aboutToAppear(): void {
@@ -136,7 +135,7 @@ struct Index {
           .height('100%')
           .objectFit(ImageFit.Cover)
           .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
-        ReadingBackdrop({ scene: this.readingSettings ? 'settings' : 'home' })
+        ReadingBackdrop()
       }
 
       // 内容层：从状态栏下方开始；有壁纸时透明让壁纸透出，无壁纸时保持原灰底
@@ -156,7 +155,7 @@ struct Index {
       .padding({
         top: `${AppUtil.getStatusBarHeight()}px`
       })
-      .backgroundColor(this.wallpaperPm ? Color.Transparent : $r('sys.color.comp_background_gray'))
+      .backgroundColor(this.wallpaperPm ? Color.Transparent : $r('sys.color.background_secondary'))
     }
     .width('100%')
     .height('100%')

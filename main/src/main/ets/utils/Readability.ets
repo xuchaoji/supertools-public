@@ -38,27 +38,15 @@ export class Readability {
     AppStorage.setOrCreate<number>('ReadingLevel', level);
   }
 
-  static setSettings(active: boolean): void {
-    AppStorage.setOrCreate<boolean>('ReadingSettings', active);
-  }
-
   static setWallpaper(ready: boolean): void { readingState.hasWallpaper = ready; }
 
   private static neutral(alpha: number, dark: boolean): string {
     return dark ? `rgba(0, 0, 0, ${alpha})` : `rgba(255, 255, 255, ${alpha})`;
   }
 
-  static tint(level: number, scene: string, dark: boolean): string {
-    let stops: number[] = [0.24, 0.54, 0.72, 0.94];
-    switch (scene) {
-      case 'home': stops = [0.08, 0.20, 0.43, 0.84]; break;
-      case 'settings': stops = [0.18, 0.42, 0.66, 0.92]; break;
-      case 'data': stops = [0.38, 0.66, 0.80, 0.96]; break;
-      case 'notes': stops = [0.50, 0.75, 0.86, 0.97]; break;
-      case 'cpamc': stops = [0.48, 0.72, 0.84, 0.96]; break;
-    }
-    const alpha = stops[Readability.normalize(level)];
-    return Readability.neutral(dark ? Math.min(0.98, alpha + 0.06) : alpha, dark);
+  // 背景不随页面改变；文字密集区域通过卡片而非整页加深。
+  static tint(level: number, dark: boolean): string {
+    return Readability.neutral([0.12, 0.36, 0.60, 0.84][Readability.normalize(level)], dark);
   }
 
   static surface(level: number, ready: boolean, dark: boolean): string {

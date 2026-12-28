@@ -5,6 +5,7 @@ import { MarkdownNotesPage } from './MarkdownNotesPage';
 import { H5Page } from './H5Page';
 import { LocalWebPage } from './LocalWebPage';
 import { WebHistoryPage } from './WebHistoryPage';
+import { WallpaperHost } from '../components/WallpaperHost';
 
 // 每个窗口持有自己的返回处理和导航栈，不能让独立页 pop 主工具箱。
 @Entry
@@ -45,6 +46,15 @@ struct ToolTask {
 
   build() {
     Stack() {
+      WallpaperHost({ fullScreen: true }) {
+        this.taskContent()
+      }
+    }
+  }
+
+  @Builder
+  private taskContent() {
+    Stack() {
       if (this.host.abilityInfo.name === 'HdcAbility') {
         HdcDebugPage({ onExit: () => { this.host.terminateSelf(); } })
       } else if (this.host.abilityInfo.name === 'MarkdownAbility') {
@@ -70,6 +80,5 @@ struct ToolTask {
     }
     .width('100%').height('100%')
     .padding({ top: `${AppUtil.getStatusBarHeight()}px` })
-    .backgroundColor($r('sys.color.background_secondary'))
   }
 }

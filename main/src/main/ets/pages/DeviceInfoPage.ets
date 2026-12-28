@@ -202,7 +202,7 @@ export struct DeviceInfoPage {
   build() {
     // @Entry 根节点必须是容器组件，外层包 Stack，内层 WallpaperHost 提供全局壁纸背景
     Stack() {
-      WallpaperHost({ readingScene: 'data' }) {
+      WallpaperHost() {
         Column() {
           ToolScroll({
             safeBottom: this.safeBottom,
