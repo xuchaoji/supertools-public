@@ -30,6 +30,7 @@ export struct ScreenRuler {
   @Local m: Measurement = new Measurement();
   @Local failed: boolean = false;
   private win?: window.Window;
+  private previousOrientation?: window.Orientation;
   private refresh = (): void => {
     try {
       if (!this.win) {
@@ -37,6 +38,7 @@ export struct ScreenRuler {
         this.win.on('avoidAreaChange', this.refresh);
         this.win.on('windowSizeChange', this.refresh);
         display.on('change', this.refresh);
+        this.enableRotation(this.win);
       }
       const props = this.win.getWindowProperties();
       const screen = display.getDisplayByIdSync(props.displayId);
@@ -56,11 +58,23 @@ export struct ScreenRuler {
     }
   };
 
+  private enableRotation(win: window.Window): void {
+    // 分窗等场景可能不允许应用控制方向，仍按实际窗口测量。
+    try {
+      this.previousOrientation = win.getPreferredOrientation();
+      win.setPreferredOrientation(window.Orientation.AUTO_ROTATION).catch(() => {});
+    } catch (_) {}
+  }
+
   aboutToAppear(): void { this.refresh(); }
   aboutToDisappear(): void {
     this.win?.off('avoidAreaChange', this.refresh);
     this.win?.off('windowSizeChange', this.refresh);
     display.off('change', this.refresh);
+    if (this.win && this.previousOrientation !== undefined) {
+      this.win.setPreferredOrientation(this.previousOrientation).catch(() => {});
+      this.previousOrientation = undefined;
+    }
     this.win = undefined;
   }
 
@@ -92,8 +106,16 @@ export struct ScreenRuler {
         Column({ space: 8 }) {
           this.edge('↑ 上', this.m.top)
           Scroll() {
-            Column({ space: 16 }) {
-              this.dimensionBlock('屏幕  ·  宽 × 高', this.m.screenWidth, this.m.screenHeight)
+            Column({ space: 12 }) {
+              if (this.m.safeWidth() > this.m.safeHeight() && this.m.safeWidth() / this.m.density >= 540) {
+                Row() {
+                  this.dimensionBlock('屏幕  ·  宽 × 高', this.m.screenWidth, this.m.screenHeight)
+                  this.dimensionBlock('窗口安全区  ·  宽 × 高', this.m.safeWidth(), this.m.safeHeight())
+                }.width('100%').justifyContent(FlexAlign.SpaceEvenly)
+              } else {
+                this.dimensionBlock('屏幕  ·  宽 × 高', this.m.screenWidth, this.m.screenHeight)
+                this.dimensionBlock('窗口安全区  ·  宽 × 高', this.m.safeWidth(), this.m.safeHeight())
+              }
               if (this.m.width !== this.m.screenWidth || this.m.height !== this.m.screenHeight) {
                 this.dimensionBlock('当前窗口', this.m.width, this.m.height)
               }
@@ -101,7 +123,6 @@ export struct ScreenRuler {
                 this.edge('← 左', this.m.left)
                 this.edge('右 →', this.m.right)
               }.width('100%').justifyContent(FlexAlign.SpaceBetween)
-              this.dimensionBlock('窗口安全区  ·  宽 × 高', this.m.safeWidth(), this.m.safeHeight())
               Text(`1 vp = ${Number(this.m.density.toFixed(3))} px`).fontSize(12).fontColor('#AABCCB')
               Button('关闭标尺').fontSize(14).backgroundColor('#253E4C').onClick(() => this.closeRuler())
             }.width('100%')
