@@ -14,8 +14,17 @@
   }
 
   const term = new Terminal({
-    cursorBlink: true, fontSize: 13, fontFamily: 'monospace', lineHeight: 1.15,
-    scrollback: 3000, theme: { background: '#101620', foreground: '#dce6f4', cursor: '#93d8fd' },
+    cursorBlink: true, cursorStyle: 'bar', cursorWidth: 2, fontSize: 14,
+    fontFamily: "'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace", lineHeight: 1.3,
+    scrollback: 3000,
+    theme: {
+      background: '#0c121b', foreground: '#d8e3f0', cursor: '#7dd3fc', cursorAccent: '#0c121b',
+      selectionBackground: '#254b69',
+      black: '#1b2635', red: '#f07178', green: '#9ece6a', yellow: '#e0af68',
+      blue: '#7aa2f7', magenta: '#bb9af7', cyan: '#7dcfff', white: '#c0caf5',
+      brightBlack: '#4b5d73', brightRed: '#ff8a93', brightGreen: '#b9f27c', brightYellow: '#ffd084',
+      brightBlue: '#93b8ff', brightMagenta: '#d3b4ff', brightCyan: '#a4e4ff', brightWhite: '#ffffff'
+    },
     linkHandler: { activate() {} }
   });
   // Disable OSC links and remote clipboard commands, including split sequences.
@@ -185,8 +194,9 @@
       data = '\x1b' + prefix + cursor;
     } else if (!data) {
       const code = { PgUp: 5, PgDn: 6, Del: 3 }[key];
-      if (!code) return;
-      data = `\x1b[${code}${mod !== 1 ? ';' + mod : ''}~`;
+      if (code) data = `\x1b[${code}${mod !== 1 ? ';' + mod : ''}~`;
+      else if ([...key].length === 1 && key !== ' ') data = key;
+      else return;
     } else if (pressed(alt)) data = '\x1b' + data;
     resetMods();
     term.input(data);

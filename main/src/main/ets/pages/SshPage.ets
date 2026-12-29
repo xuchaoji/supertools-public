@@ -1,10 +1,9 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { window } from '@kit.ArkUI';
 import { AppUtil } from '@pura/harmony-utils';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { PageHeader } from '../components/PageHeader';
-import { GlassButton } from '../components/GlassButton';
-import { GlassCard } from '../components/GlassCard';
 import { SafeArea } from '../utils/SafeArea';
 import { ToolLayout } from '../utils/ToolLayout';
 import { Toast } from '../utils/Toast';
@@ -13,6 +12,11 @@ import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
 
+const TERM_BG: string = '#0C121B';
+const TERM_INK: string = '#E3EDF8';
+const TERM_SUB: string = '#8FA3B9';
+const TERM_ACCENT: string = '#7DD3FC';
+
 @Entry
 @ComponentV2
 struct SshPage {
@@ -20,8 +24,18 @@ struct SshPage {
   @Local active: number = -1;
   @Local reconnect: SshConnect | null = null;
   private timer: number = -1;
+  private termWin: window.Window | null = null;
+  private barsReady: boolean = false;
+  private barsWantDark: boolean = false;
+  private barSerial: number = 0;
+  private origStatusColor: string = '';
+  private origNavColor: string = '';
+  private origStatusBg: string = '';
+  private origNavBg: string = '';
 
   aboutToDisappear(): void {
+    this.barSerial++;
+    this.restoreBars();
     this.shutdown();
   }
 
@@ -32,7 +46,72 @@ struct SshPage {
     this.sessions = [];
   }
 
+  private restartTimer(): void {
+    if (this.timer !== -1 || this.sessions.length === 0) return;
+    this.timer = setInterval(() => {
+      this.sessions.forEach((s: SshSession) => s.read());
+      if (this.sessions.every((s: SshSession) => s.state === 'closed')) {
+        clearInterval(this.timer);
+        this.timer = -1;
+      }
+    }, 50);
+  }
+
+  private restoreBars(): void {
+    if (!this.termWin || !this.barsReady) return;
+    const win = this.termWin;
+    const options: window.SystemBarProperties = {
+      statusBarColor: this.origStatusBg,
+      statusBarContentColor: this.origStatusColor,
+      navigationBarColor: this.origNavBg,
+      navigationBarContentColor: this.origNavColor
+    };
+    try {
+      win.setWindowSystemBarProperties(options).catch(() => {});
+    } catch (e) {
+      // 窗口已关闭时无需恢复。
+    }
+  }
+
+  private async applyTermBars(dark: boolean): Promise<void> {
+    this.barsWantDark = dark;
+    const serial = ++this.barSerial;
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const win = this.termWin ?? await window.getLastWindow(ctx);
+      if (serial !== this.barSerial) return;
+      this.termWin = win;
+      if (!this.barsReady) {
+        const props = win.getWindowSystemBarProperties();
+        this.origStatusColor = props.statusBarContentColor ?? '#000000';
+        this.origNavColor = props.navigationBarContentColor ?? '#000000';
+        this.origStatusBg = props.statusBarColor ?? '#00000000';
+        this.origNavBg = props.navigationBarColor ?? '#00000000';
+        this.barsReady = true;
+      }
+      if (dark) {
+        await win.setWindowSystemBarProperties({
+          statusBarColor: TERM_BG,
+          statusBarContentColor: '#FFFFFF',
+          navigationBarColor: TERM_BG,
+          navigationBarContentColor: '#FFFFFF'
+        });
+      } else {
+        await win.setWindowSystemBarProperties({
+          statusBarColor: this.origStatusBg,
+          statusBarContentColor: this.origStatusColor,
+          navigationBarColor: this.origNavBg,
+          navigationBarContentColor: this.origNavColor
+        });
+      }
+    } catch (e) {
+      // 系统栏颜色设置失败不影响终端操作。
+    }
+  }
+
   private leave(): void {
+    this.barsWantDark = false;
+    this.restoreBars();
     this.shutdown();
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (ctx.abilityInfo.name === 'SshAbility') {
@@ -49,8 +128,7 @@ struct SshPage {
 
   private back(): void {
     if (this.active !== -1) {
-      this.reconnect = null;
-      this.active = -1;
+      this.showHosts();
     } else if (this.sessions.some((s: SshSession) => s.state !== 'closed')) {
       this.getUIContext().showAlertDialog({ title: '退出 SSH 终端？', message: '退出将断开本窗口的所有连接。',
         primaryButton: { value: '取消', action: () => {} },
@@ -58,6 +136,18 @@ struct SshPage {
     } else {
       this.leave();
     }
+  }
+
+  private showHosts(): void {
+    this.active = -1;
+    this.applyTermBars(false);
+  }
+
+  private openSession(s: SshSession): void {
+    this.active = s.id;
+    this.reconnect = null;
+    this.restartTimer();
+    this.applyTermBars(true);
   }
 
   private connect(config: SshConnect): void {
@@ -70,17 +160,7 @@ struct SshPage {
       const pins = preferences.getPreferencesSync(ctx, { name: 'ssh_known_hosts_v1' });
       const item = new SshSession(config, pins);
       this.sessions = this.sessions.concat([item]);
-      this.active = item.id;
-      this.reconnect = null;
-      if (this.timer === -1) {
-        this.timer = setInterval(() => {
-          this.sessions.forEach((s: SshSession) => s.read());
-          if (this.sessions.every((s: SshSession) => s.state === 'closed')) {
-            clearInterval(this.timer);
-            this.timer = -1;
-          }
-        }, 50);
-      }
+      this.openSession(item);
     } catch (e) {
       Toast.show('无法读取本机主机指纹记录');
     }
@@ -90,7 +170,7 @@ struct SshPage {
     s.close();
     this.sessions = this.sessions.filter((other: SshSession) => other.id !== s.id);
     this.reconnect = retry ? s.target : null;
-    this.active = -1;
+    this.showHosts();
   }
 
   private confirm(s: SshSession): void {
@@ -104,88 +184,191 @@ struct SshPage {
       secondaryButton: { value: '已核实，替换', action: () => { s.trust(); } } });
   }
 
+  private stateColor(s: SshSession): string {
+    if (s.state === 'ready') return '#5EEAD4';
+    if (s.state === 'closed') return '#8193A8';
+    return '#FBBF24';
+  }
+
+  private stateText(s: SshSession): string {
+    if (s.state === 'ready') return '已连接';
+    if (s.state === 'verify') return '待核对指纹';
+    if (s.state === 'closed') return '已断开';
+    if (s.state === 'auth' || s.state === 'saving') return '认证中';
+    return '连接中';
+  }
+
+  @Builder
+  darkButton(label: string, primary: boolean, action: () => void) {
+    Button(label)
+      .width('100%')
+      .height(44)
+      .fontSize(14)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(primary ? '#07121D' : TERM_INK)
+      .backgroundColor(primary ? TERM_ACCENT : '#1A293B')
+      .border({ width: 1, color: primary ? TERM_ACCENT : '#2A3D53' })
+      .borderRadius(13)
+      .onClick(action)
+  }
+
+  @Builder
+  hostChips() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.sessions, (s: SshSession, index: number) => {
+          Button(`${index + 1} · ${(s.target.label || s.target.host).slice(0, 14)}${s.state === 'closed' ? ' ×' : ''}`)
+            .height(32).fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+            .backgroundColor('rgba(255,255,255,0.52)')
+            .border({ width: 1, color: 'rgba(255,255,255,0.62)' })
+            .borderRadius(16).padding({ left: 13, right: 13 })
+            .onClick(() => { this.openSession(s); })
+        }, (s: SshSession, index: number) => `host:${s.id}:${index}`)
+      }.padding({ left: 16, right: 16 })
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(44)
+  }
+
+  @Builder
+  sessionChips() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.sessions, (s: SshSession, index: number) => {
+          Button(`${index + 1} · ${(s.target.label || s.target.host).slice(0, 14)}`)
+            .height(30).fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(this.active === s.id ? '#E0F2FE' : '#9DB2C8')
+            .backgroundColor(this.active === s.id ? '#173A52' : '#131F2D')
+            .border({ width: 1, color: this.active === s.id ? '#38BDF8' : '#223246' })
+            .borderRadius(15).padding({ left: 12, right: 12 })
+            .onClick(() => { this.active = s.id; })
+        }, (s: SshSession, index: number) => `term:${s.id}:${index}`)
+      }.padding({ left: 12, right: 12 })
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(38)
+  }
+
+  @Builder
+  verifyCard(s: SshSession) {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Circle().width(9).height(9).fill(this.stateColor(s)).strokeWidth(0)
+        Text(s.message).fontSize(16).fontWeight(FontWeight.Bold).fontColor(TERM_INK).layoutWeight(1)
+      }.width('100%')
+      Text(`${s.target.user}@${s.target.host}:${s.target.port}`)
+        .fontSize(13).fontColor(TERM_SUB).width('100%').wordBreak(WordBreak.BREAK_ALL)
+      if (s.previous) {
+        Text('原指纹').fontSize(12).fontColor(TERM_SUB).width('100%')
+        Text(s.previous).fontFamily('monospace').fontSize(13).fontColor('#9DB2C8')
+          .width('100%').wordBreak(WordBreak.BREAK_ALL)
+      }
+      Text('服务器指纹').fontSize(12).fontColor(TERM_SUB).width('100%')
+      Text(s.fingerprint).fontFamily('monospace').fontSize(14).fontColor(TERM_ACCENT)
+        .width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.InApp)
+        .padding(12).backgroundColor('#0C1622').borderRadius(11)
+        .border({ width: 1, color: '#1E334A' })
+      Text('请通过可信渠道核对指纹。确认前不会向服务器发送登录凭据。')
+        .fontSize(13).lineHeight(20).fontColor(TERM_SUB).width('100%')
+      this.darkButton('取消连接', false, () => this.remove(s))
+      this.darkButton(s.previous ? '核实并替换指纹' : '已核实，信任并连接', true, () => this.confirm(s))
+    }.width('100%').padding(20).backgroundColor('#111D2B').borderRadius(20)
+    .border({ width: 1, color: '#1F3146' })
+  }
+
+  @Builder
+  sessionStatus(s: SshSession) {
+    Scroll() {
+      if (s.state === 'verify') {
+        this.verifyCard(s)
+      } else {
+        Column({ space: 14 }) {
+          Row({ space: 10 }) {
+            if (s.state !== 'closed') {
+              LoadingProgress().width(24).height(24).color(TERM_ACCENT)
+            }
+            Text(s.message).fontSize(16).fontWeight(FontWeight.Medium).fontColor(TERM_INK).layoutWeight(1)
+          }.width('100%')
+          Text(`${s.target.user}@${s.target.host}:${s.target.port}`)
+            .fontSize(13).fontColor(TERM_SUB).width('100%').wordBreak(WordBreak.BREAK_ALL)
+          if (s.state === 'closed') {
+            this.darkButton('重新连接', true, () => this.remove(s, true))
+          }
+        }.width('100%').padding(20).backgroundColor('#111D2B').borderRadius(20)
+        .border({ width: 1, color: '#1F3146' })
+      }
+    }.layoutWeight(1).width('100%').align(Alignment.Top).padding({ left: 16, right: 16, top: 14 })
+  }
+
   @Builder
   session(s: SshSession) {
     Column() {
       Row({ space: 8 }) {
-        Text(`${s.target.user}@${s.target.host}:${s.target.port}`).fontSize(13).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1).fontColor($r('sys.color.font_primary'))
-        GlassButton({ label: s.state === 'ready' ? '断开' : '关闭', onAction: () => {
-          if (s.state !== 'ready') {
-            this.remove(s);
-          } else {
-            this.getUIContext().showAlertDialog({ title: '断开当前会话？', message: '远端前台任务可能中止。',
-              primaryButton: { value: '取消', action: () => {} },
-              secondaryButton: { value: '断开', action: () => this.remove(s) } });
-          }
-        } })
-      }.width('100%').padding({ left: 16, right: 12, bottom: 6 })
+        Button('‹')
+          .width(40).height(40).padding(0)
+          .fontSize(30).fontWeight(FontWeight.Normal).fontColor(TERM_INK)
+          .backgroundColor('#152131').borderRadius(13)
+          .onClick(() => { this.showHosts(); })
+        Column({ space: 2 }) {
+          Row({ space: 6 }) {
+            Circle().width(7).height(7).fill(this.stateColor(s)).strokeWidth(0)
+            Text(s.target.label || s.target.host).fontSize(15).fontWeight(FontWeight.Bold)
+              .fontColor(TERM_INK).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            Text(this.stateText(s)).fontSize(11).fontColor(this.stateColor(s)).maxLines(1)
+          }.width('100%')
+          Text(`${s.target.user}@${s.target.host}:${s.target.port}`).fontSize(11).fontColor(TERM_SUB)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Button(s.state === 'ready' ? '断开' : '关闭')
+          .width(58).height(34).padding(0).fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor(TERM_INK).backgroundColor('#1A293B')
+          .border({ width: 1, color: '#2A3D53' }).borderRadius(11)
+          .onClick(() => {
+            if (s.state !== 'ready') {
+              this.remove(s);
+            } else {
+              this.getUIContext().showAlertDialog({ title: '断开当前会话？', message: '远端前台任务可能中止。',
+                primaryButton: { value: '取消', action: () => {} },
+                secondaryButton: { value: '断开', action: () => this.remove(s) } });
+            }
+          })
+      }.width('100%').height(52).padding({ left: 8, right: 10 })
+      if (this.sessions.length > 1) {
+        this.sessionChips()
+      }
       if (s.state === 'ready') {
         SshTerminal({ sessionId: s.id, output: s.output,
           onInput: (text: string) => s.send(text),
           onResize: (cols: number, rows: number) => s.resize(cols, rows) })
           .width('100%').layoutWeight(1)
       } else {
-        Scroll() {
-          GlassCard() {
-            Column({ space: ToolLayout.controlGap }) {
-              Text(s.message).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
-              if (s.state === 'verify') {
-                Text(`${s.target.user}@${s.target.host}:${s.target.port}`).fontSize(15).wordBreak(WordBreak.BREAK_ALL)
-                if (s.previous) {
-                  Text('原指纹').fontWeight(FontWeight.Medium)
-                  Text(s.previous).fontFamily('monospace').fontSize(14).wordBreak(WordBreak.BREAK_ALL)
-                }
-                Text('服务器指纹').fontWeight(FontWeight.Medium)
-                Text(s.fingerprint).fontFamily('monospace').fontSize(14).wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.InApp)
-                Text('请通过可信渠道核对指纹。确认前不会向服务器发送登录凭据。').fontSize(14)
-                GlassButton({ label: '取消连接', fillWidth: true, onAction: () => this.remove(s) }).width('100%')
-                GlassButton({ label: s.previous ? '核实并替换指纹…' : '已核实，信任并连接', fillWidth: true,
-                  onAction: () => this.confirm(s) }).width('100%')
-              } else if (s.state === 'closed') {
-                GlassButton({ label: '重新连接', fillWidth: true, onAction: () => this.remove(s, true) }).width('100%')
-              } else {
-                LoadingProgress().width(32).height(32)
-              }
-            }.width('100%').alignItems(HorizontalAlign.Start).padding(ToolLayout.card)
-          }
-        }.layoutWeight(1).width('100%').align(Alignment.Top).padding(ToolLayout.edge)
+        this.sessionStatus(s)
       }
-    }.layoutWeight(1).width('100%')
+    }.width('100%').height('100%').backgroundColor(TERM_BG)
   }
 
   build() {
     Stack() {
-      WallpaperHost({ fullScreen: true }) {
-      Column() {
-        PageHeader({ title: 'SSH 终端', subtitle: this.active === -1 ? '本机直连 · 主机与会话' : '返回主机列表可保留会话',
-          onBack: () => this.back() }).padding({ left: ToolLayout.edge, right: ToolLayout.edge, top: ToolLayout.top })
-        if (this.sessions.length > 0) {
-          Scroll() {
-            Row({ space: 8 }) {
-              GlassButton({ label: '主机', onAction: () => { this.reconnect = null; this.active = -1; } })
-              ForEach(this.sessions, (s: SshSession, index: number) => {
-                Button(`${index + 1} · ${(s.target.label || s.target.host).slice(0, 12)}${s.state === 'closed' ? ' ×' : ''}`)
-                  .fontSize(13).height(34).fontColor(this.active === s.id ? $r('sys.color.font_on_primary') : $r('sys.color.font_primary'))
-                  .backgroundColor(this.active === s.id ? $r('sys.color.comp_background_emphasize') : $r('sys.color.comp_background_tertiary'))
-                  .onClick(() => { this.active = s.id; })
-              }, (s: SshSession, index: number) => `${s.id}:${index}`)
-            }.padding({ left: 12, right: 12 })
-          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(48)
+      if (this.active === -1) {
+        WallpaperHost({ fullScreen: true }) {
+          Column() {
+            PageHeader({ title: 'SSH 终端', subtitle: '本机直连 · 主机与会话',
+              onBack: () => this.back() }).padding({ left: ToolLayout.edge, right: ToolLayout.edge, top: ToolLayout.top })
+            if (this.sessions.length > 0) {
+              this.hostChips()
+            }
+            SshHosts({ reconnect: this.reconnect, onConnect: (config: SshConnect) => this.connect(config) })
+              .width('100%').layoutWeight(1)
+          }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })
+          .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
         }
-        if (this.active === -1) {
-          SshHosts({ reconnect: this.reconnect, onConnect: (config: SshConnect) => this.connect(config) })
-            .width('100%').layoutWeight(1)
-        } else {
+      } else {
+        Column() {
           ForEach(this.sessions, (s: SshSession) => {
             if (s.id === this.active) {
               this.session(s)
             }
           }, (s: SshSession) => s.id.toString())
-        }
-      }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })
-      .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
+        }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })
+        .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
       }
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').backgroundColor(this.active === -1 ? Color.Transparent : TERM_BG)
   }
 }

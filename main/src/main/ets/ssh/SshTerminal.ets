@@ -117,7 +117,7 @@ export struct SshTerminal {
       Web({ src: 'resource://rawfile/ssh/index.html', controller: this.controller })
         .width('100%')
         .height('100%')
-        .backgroundColor('#101620')
+        .backgroundColor('#0C121B')
         .blockNetwork(true)
         .fileAccess(false)
         .domStorageAccess(false)
@@ -152,8 +152,8 @@ export struct SshTerminal {
         })
       if (this.failed) {
         Text('终端加载失败，请重新打开会话').fontColor('#FFB8AA').fontSize(14).padding(12)
-          .backgroundColor('#101620')
+          .backgroundColor('#0C121B')
       }
-    }.width('100%').height('100%').backgroundColor('#101620')
+    }.width('100%').height('100%').backgroundColor('#0C121B')
   }
 }
