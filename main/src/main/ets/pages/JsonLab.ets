@@ -157,7 +157,7 @@ export struct JsonLab {
           .maxLength(JSON_INPUT_LIMIT + 1)
           .onPaste((value, event) => {
             if (value.length > JSON_INPUT_LIMIT) {
-              event?.preventDefault();
+              event?.preventDefault?.();
               Toast.show(`粘贴内容超过 ${JSON_INPUT_LIMIT} 个字符`);
             }
           })
