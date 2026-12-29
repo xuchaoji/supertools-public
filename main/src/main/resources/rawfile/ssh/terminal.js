@@ -181,102 +181,177 @@
     term.paste(text);
   };
 
-  // Mobile selection is explicit so normal vertical swipes still scroll the terminal.
-  let anchor;
-  function selecting(value) {
-    toggle(select, value);
-    screen.classList.toggle('selecting', value);
-    anchor = undefined;
-  }
-  // Own touch scrolling, not wheel emulation: the gesture must never type into the remote shell.
-  let lastY = 0, leftover = 0, pinching = false, startGap = 0, startSize = 14, dragging = false;
-  function gap(points) {
-    return Math.hypot(points[0].clientX - points[1].clientX, points[0].clientY - points[1].clientY);
-  }
-  function touch(event) {
-    // Different xterm rows/glyphs have different targets. targetTouches alone loses the second finger.
-    const points = event.touches ? Array.from(event.touches).filter(p => screen.contains(p.target)) : event.targetTouches;
-    const start = event.type === 'touchstart';
-    const moving = event.type === 'touchmove';
-    if (pressed(select)) {
-      event.stopImmediatePropagation();
-      if (event.cancelable) event.preventDefault();
-      return;
-    }
-    // Prevent xterm's own touch handler from applying a second scroll or focus after a drag.
-    event.stopImmediatePropagation();
-    if (points.length >= 2 || pinching || dragging || moving) {
-      if (event.cancelable) event.preventDefault();
-    }
-    if (event.type === 'touchcancel' || points.length === 0) {
-      if (pinching) save();
-      dragging = pinching = false;
-      leftover = 0;
-      return;
-    }
-    if (points.length >= 2) {
-      if (!pinching || start) {
-        startGap = Math.max(1, gap(points));
-        startSize = term.options.fontSize;
-        pinching = true;
-      } else if (moving) {
-        fontSize(startSize * gap(points) / startGap);
-      }
-      return;
-    }
-    if (pinching) return; // Wait for both fingers to lift before another pan.
-    if (start) {
-      lastY = points[0].clientY;
-      leftover = 0;
-    } else if (moving) {
-      dragging = true;
-      const y = points[0].clientY;
-      const line = screen.querySelector('.xterm-screen').getBoundingClientRect().height / term.rows || 18;
-      leftover += lastY - y;
-      lastY = y;
-      const lines = Math.trunc(leftover / line);
-      if (lines) {
-        term.scrollLines(lines);
-        leftover -= lines * line;
-      }
-    }
-  }
-  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
-    screen.addEventListener(type, touch, { capture: true, passive: false });
-  }
-  screen.addEventListener('click', () => { if (!pressed(select)) term.focus(); });
-  function index(event) {
-    const rect = screen.querySelector('.xterm-screen').getBoundingClientRect();
-    const col = Math.max(0, Math.min(term.cols - 1, Math.floor((event.clientX - rect.left) * term.cols / rect.width)));
-    const row = Math.max(0, Math.min(term.rows - 1, Math.floor((event.clientY - rect.top) * term.rows / rect.height)));
+  // Keep all selection coordinates in xterm buffer cells, not DOM characters.
+  const overlay = document.querySelector('#selection'), bar = document.querySelector('#copybar');
+  const from = document.querySelector('#from'), to = document.querySelector('#to');
+  let anchor, range, hold, origin, tracking = false, skipClick = 0, edgeTimer, copyTimer;
+  const bounds = () => screen.querySelector('.xterm-screen').getBoundingClientRect();
+  const clamp = (n, max) => Math.max(0, Math.min(max, n));
+  function index(point) {
+    const rect = bounds();
+    const col = clamp(Math.floor((point.clientX - rect.left) * term.cols / rect.width), term.cols - 1);
+    const row = clamp(Math.floor((point.clientY - rect.top) * term.rows / rect.height), term.rows - 1);
     return (term.buffer.active.viewportY + row) * term.cols + col;
   }
-  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
-    screen.addEventListener(type, event => {
-      if (!pressed(select) || !event.isPrimary) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (type === 'pointerdown') {
-        screen.setPointerCapture(event.pointerId);
-        anchor = index(event);
-      }
-      if (anchor === undefined) return;
-      const end = index(event), start = Math.min(anchor, end);
-      term.select(start % term.cols, Math.floor(start / term.cols), Math.abs(anchor - end) + 1);
-      if (type === 'pointerup' || type === 'pointercancel') selecting(false);
-    }, true);
+  const cell = n => term.buffer.active.getLine(Math.floor(n / term.cols))?.getCell(n % term.cols);
+  const leading = n => cell(n)?.getWidth() === 0 && n % term.cols ? n - 1 : n;
+  const trailing = n => n + (cell(n)?.getWidth() === 2 ? 1 : 0);
+  function position() {
+    if (!range) return;
+    const r = bounds(), h = r.height / term.rows, w = r.width / term.cols;
+    const y = n => r.top + (Math.floor(n / term.cols) - term.buffer.active.viewportY) * h;
+    const top = y(range[0]), bottom = y(range[1]) + h;
+    const x1 = r.left + range[0] % term.cols * w, x2 = r.left + (range[1] % term.cols + 1) * w;
+    for (const [grip,x,v] of [[from,x1,top],[to,x2,bottom]]) {
+      grip.hidden = v < r.top - 1 || v > r.bottom + 1;
+      grip.style.left = `${Math.max(11, Math.min(innerWidth - 11, x))}px`;
+      grip.style.top = `${v}px`;
+    }
+    bar.style.left = `${clamp((x1 + x2 - bar.offsetWidth) / 2, innerWidth - bar.offsetWidth)}px`;
+    const above = top - bar.offsetHeight - 28;
+    const below = bottom + 28;
+    bar.style.top = `${above >= 0 ? above : below + bar.offsetHeight < screen.clientHeight ? below : Math.max(0, screen.clientHeight - bar.offsetHeight)}px`;
+  }
+  function selecting(value) {
+    clearTimeout(hold); clearInterval(edgeTimer);
+    toggle(select, value);
+    screen.classList.toggle('selecting', value);
+    anchor = range = undefined;
+    tracking = false;
+    overlay.hidden = true;
+    term.clearSelection();
+  }
+  function mark(a, b) {
+    const first = leading(Math.min(a,b)), end = trailing(Math.max(a,b));
+    range = [first,end];
+    term.select(first % term.cols, Math.floor(first / term.cols), end - first + 1);
+    overlay.hidden = false;
+    position();
+  }
+  function word(n) {
+    const at = leading(n), base = at - at % term.cols;
+    let a = at, b = trailing(at);
+    const solid = i => /\S/.test(cell(leading(i))?.getChars() || '');
+    if (solid(at)) {
+      while (a > base && solid(a-1)) --a;
+      while (b < base + term.cols - 1 && solid(b+1)) ++b;
+    }
+    selecting(true); mark(a,b); anchor = a;
+  }
+  function extend(point) {
+    if (anchor === undefined) return;
+    const drag = () => mark(anchor, index(point));
+    drag(); clearInterval(edgeTimer);
+    const r = bounds(), step = point.clientY < r.top + 12 ? -1 : point.clientY > r.bottom - 12 ? 1 : 0;
+    if (step) edgeTimer = setInterval(() => { term.scrollLines(step); drag(); }, 85);
+  }
+  function release() {
+    clearInterval(edgeTimer); anchor = undefined; tracking = false;
+    skipClick = Date.now() + 450;
+    bar.style.visibility = 'visible'; position();
+  }
+  for (const grip of [from,to]) {
+    let delta = 0;
+    grip.onpointerdown = e => {
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      anchor = grip === from ? range[1] : range[0];
+      delta = e.clientY - parseFloat(grip.style.top) + (grip === from ? -1 : 1) * bounds().height / term.rows / 2;
+      bar.style.visibility = 'hidden';
+    };
+    grip.onpointermove = e => {
+      if (grip.hasPointerCapture(e.pointerId)) extend({clientX:e.clientX,clientY:e.clientY-delta});
+    };
+    grip.onpointerup = grip.onpointercancel = release;
   }
   function copy() {
     const text = term.getSelection();
-    if (!text) return hint('先点「选取」并拖动选择文字');
-    const field = document.createElement('textarea');
-    field.value = text;
-    field.style.cssText = 'position:fixed;top:0;opacity:0';
-    document.body.appendChild(field);
-    field.select();
-    try { hint(document.execCommand('copy') ? '已复制' : '系统未允许复制'); }
-    catch { hint('系统未允许复制'); }
-    finally { field.remove(); }
+    if (!text) return hint('长按文字，或点「选取」拖动');
+    if (text.length > 262144) return hint('内容过长，请分段复制');
+    try {
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => hint('未收到复制结果，请重试'), 3000);
+      window.sshBridge.copySelection(text);
+    } catch { clearTimeout(copyTimer); hint('无法复制，请重试'); }
+  }
+  window.sshCopied = ok => {
+    clearTimeout(copyTimer);
+    if (ok) selecting(false);
+    hint(ok ? '已复制' : '复制失败，请重试');
+  };
+  bar.onpointerdown = e => e.preventDefault();
+  document.querySelector('#copyText').onclick = copy;
+  document.querySelector('#unselect').onclick = () => selecting(false);
+  document.querySelector('#wholeLine').onclick = () => {
+    if (!range) return;
+    let a = Math.floor(range[0]/term.cols), b = Math.floor(range[1]/term.cols);
+    while (a && term.buffer.active.getLine(a)?.isWrapped) a--;
+    while (term.buffer.active.getLine(b+1)?.isWrapped) b++;
+    mark(a*term.cols,(b+1)*term.cols-1);
+  };
+  document.querySelector('#everything').onclick = () => {
+    term.selectAll();
+    range = [0,term.buffer.active.length*term.cols-1]; position();
+  };
+  term.onResize(() => { if (range) selecting(false); });
+  term.onScroll(position);
+  screen.addEventListener('contextmenu', e => e.preventDefault(), true);
+  // Cancel native WebView long-press editing on the terminal only, never on the paste editor.
+  let lastY = 0, leftover = 0, pinching = false, startGap = 0, startSize = 14, dragging = false;
+  const gap = p => Math.hypot(p[0].clientX-p[1].clientX,p[0].clientY-p[1].clientY);
+  function touch(event) {
+    const points = Array.from(event.touches).filter(p => screen.contains(p.target));
+    const start = event.type === 'touchstart', moving = event.type === 'touchmove';
+    event.stopImmediatePropagation();
+    if (event.cancelable) event.preventDefault();
+    if (!points.length || event.type === 'touchcancel') {
+      clearTimeout(hold);
+      if (pinching) save();
+      if (!dragging && !tracking && !pinching && !pressed(select) && event.type === 'touchend') term.focus();
+      dragging = pinching = false; leftover = 0; release(); return;
+    }
+    if (points.length >= 2) {
+      clearTimeout(hold);
+      if (!pinching || start) {
+        selecting(false); startGap = Math.max(1,gap(points)); startSize = term.options.fontSize; pinching = true;
+      } else if (moving) fontSize(startSize * gap(points) / startGap);
+      return;
+    }
+    if (pinching) return;
+    const p = points[0];
+    if (start) {
+      origin = {clientX:p.clientX,clientY:p.clientY}; lastY = p.clientY; leftover = 0;
+      if (pressed(select) && !range) {
+        tracking = true; anchor = index(p); mark(anchor,anchor);
+      } else {
+        clearTimeout(hold);
+        if (range) { selecting(false); tracking = true; }
+        hold = setTimeout(() => { word(index(origin)); tracking = true; }, 380);
+      }
+    } else if (moving) {
+      if (!dragging && Math.hypot(p.clientX-origin.clientX,p.clientY-origin.clientY)<7) return;
+      clearTimeout(hold); dragging = true;
+      if (anchor !== undefined) {
+        bar.style.visibility = 'hidden'; extend(p); return;
+      }
+      const line = bounds().height / term.rows || 18;
+      leftover += lastY - p.clientY; lastY = p.clientY;
+      const lines = Math.trunc(leftover / line);
+      if (lines) { term.scrollLines(lines); leftover -= lines * line; }
+    }
+  }
+  for (const type of ['touchstart','touchmove','touchend','touchcancel']) {
+    screen.addEventListener(type, touch, {capture:true,passive:false});
+  }
+  screen.addEventListener('click', () => { if (!pressed(select) && Date.now() > skipClick) term.focus(); });
+  for (const type of ['pointerdown','pointermove','pointerup','pointercancel']) {
+    screen.addEventListener(type, event => {
+      if (event.pointerType === 'touch' || !pressed(select) || !event.isPrimary) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (type === 'pointerdown') { screen.setPointerCapture(event.pointerId); anchor = index(event); }
+      if (anchor === undefined) return;
+      mark(anchor,index(event));
+      if (type === 'pointerup' || type === 'pointercancel') release();
+    }, true);
   }
   let draft = [], chosen = 0;
   function drawEditor() {

@@ -14,6 +14,12 @@
 </head>
 <body>
   <main id="screen"></main>
+  <div id="selection" hidden>
+    <div id="copybar" role="toolbar" aria-label="终端选区">
+      <button id="copyText">复制</button><button id="wholeLine">整行</button><button id="everything">全选</button><button id="unselect">取消</button>
+    </div>
+    <div id="from" class="grip"></div><div id="to" class="grip"></div>
+  </div>
   <nav aria-label="终端快捷键">
     <div id="keys">
     <button aria-pressed="false" id="ctrl">Ctrl</button><button aria-pressed="false" id="alt">Alt</button>

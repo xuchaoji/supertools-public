@@ -4,6 +4,15 @@ body { display: flex; flex-direction: column; background: #0c121b; }
 main { flex: 1; min-height: 0; overflow: hidden; background: #0c121b; touch-action: none; overscroll-behavior: contain; }
 #screen .xterm { box-sizing: border-box; height: 100%; padding: 6px 4px 3px 8px; }
 #screen .xterm-viewport { background-color: transparent !important; }
+#screen, #screen * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#selection { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+#copybar { position: absolute; display: flex; padding: 4px; background: #21344a; border: 1px solid #415777; border-radius: 14px; box-shadow: 0 4px 12px #0006; pointer-events: auto; }
+#copybar button { padding: 0 10px; background: transparent; border: 0; min-width: 0; white-space: nowrap; }
+#copybar button:active { background: #304968; }
+#copybar #copyText { background: #7dd3fc; color: #07121d; font-weight: 600; }
+.grip { position: absolute; width: 38px; height: 34px; pointer-events: auto; touch-action: none; transform: translate(-50%, -5px); }
+.grip::after { content: ''; position: absolute; top: 5px; left: 10px; width: 16px; height: 16px; border: 1px solid #102f43; background: #7dd3fc; border-radius: 0 50% 50% 50%; }
+#from { transform: translate(-50%, -29px) rotate(180deg); }
 nav, footer { display: flex; gap: 7px; }
 nav { --gap: 5px; --key: 38px; flex: none; padding: 5px 6px; gap: var(--gap); background: #111a26; border-top: 1px solid rgba(148, 180, 214, 0.12); }
 #keys, #fixed { display: grid; gap: var(--gap); grid-template-rows: repeat(2, var(--key)); }

@@ -1,4 +1,5 @@
 import { webview } from '@kit.ArkWeb';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { PreferencesUtil } from '@pura/harmony-utils';
 
@@ -23,12 +24,18 @@ function checkedSettings(raw: string): string {
 }
 
 class TerminalBridge {
+  private copy: (value: string) => void;
   private send: (data: string) => void;
   private size: (cols: number, rows: number) => void;
 
-  constructor(send: (data: string) => void, size: (cols: number, rows: number) => void) {
+  constructor(send: (data: string) => void, size: (cols: number, rows: number) => void, copy: (value: string) => void) {
+    this.copy = copy;
     this.send = send;
     this.size = size;
+  }
+
+  copySelection(value: string): void {
+    if (typeof value === 'string' && value.length > 0 && value.length <= 262144) this.copy(value);
   }
 
   settings(): string {
@@ -81,7 +88,22 @@ export struct SshTerminal {
     if (this.mountedId === this.sessionId) {
       this.onResize(cols, rows);
     }
+  }, (value: string) => {
+    if (this.mountedId === this.sessionId && this.foreground) this.copySelected(value);
   });
+
+  private async copySelected(value: string): Promise<void> {
+    const epoch = this.epoch;
+    let success = false;
+    try {
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value));
+      success = true;
+    } catch (_) { /* Keep selection available for retry. */ }
+    if (epoch !== this.epoch || !this.ready) return;
+    try {
+      await this.controller.runJavaScript(`window.sshCopied(${success})`);
+    } catch (_) { /* Page was detached. */ }
+  }
 
   aboutToAppear(): void {
     this.mountedId = this.sessionId;
@@ -169,7 +191,7 @@ export struct SshTerminal {
         })
         .onControllerAttached(() => {
           try {
-            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize', 'settings', 'saveSettings']);
+            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize', 'settings', 'saveSettings', 'copySelection']);
           } catch {
             this.failed = true;
           }
