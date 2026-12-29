@@ -35,13 +35,14 @@ public:
     void cancel();
     bool finished() const { return done.load(); }
     bool authenticate(std::unique_ptr<Credentials> credentials);
+    bool answer(int id, std::unique_ptr<Buffer> value);
     bool enqueue(std::unique_ptr<Buffer> input);
     void resize(int cols, int rows);
     std::string pollEvent();
 
 private:
     friend class Worker;
-    enum class Phase { Connecting, AwaitApproval, Authenticating, Ready, Closed };
+    enum class Phase { Connecting, AwaitApproval, Authenticating, Challenge, Ready, Closed };
     struct Event {
         std::string type, data;
         bool restartable = true;
@@ -56,6 +57,9 @@ private:
     std::deque<std::unique_ptr<Buffer>> inputs;
     size_t inputBytes = 0;
     std::unique_ptr<Credentials> credentials;
+    int challengeId = 0;
+    bool echo = false;
+    std::unique_ptr<Buffer> response;
     std::pair<int, int> dimensions{80, 24};
     std::thread thread;
 

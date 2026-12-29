@@ -5,6 +5,7 @@ import { PanelStore } from '../store/PanelStore';
 import { PanelApi } from '../net/PanelApi';
 import { ImportIntent, NodeInfo, PairResponse } from '../model/PanelTypes';
 import { Theme } from '../theme/Theme';
+import { GlassBackButton } from '../../components/GlassBackButton';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 
 /**
@@ -163,9 +164,8 @@ struct Nodes {
   build() {
     Column() {
       Row({ space: 8 }) {
-        Text('返回')
-          .fontSize(14)
-          .fontColor(Theme.brand)
+        GlassBackButton({ ink: Theme.brand, wallpaperSurface: false })
+          .accessibilityText('返回')
           .onClick(() => {
             router.back();
           })

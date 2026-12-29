@@ -5,6 +5,7 @@ import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { GlassButton } from '../components/GlassButton';
 import { GlassCard } from '../components/GlassCard';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { CpaAction, CpaSearch } from '../components/CpaControls';
 import { CpaConfig } from '../components/CpaConfig';
 import { CpaRouteBoard } from '../components/CpaRouteBoard';
@@ -684,7 +685,7 @@ struct CpamcPage {
       Column() {
         GlassCard() {
           Row({space: 10}) {
-            Image($r('app.media.cpa_back')).width(38).height(38).padding(8).fillColor($r('sys.color.font_primary'))
+            GlassBackButton({ icon: $r('app.media.cpa_back'), iconSize: 22 })
               .accessibilityText('返回').onClick(() => { this.goBack(); })
             Text(this.online ? (this.tab === 4 ? '路由策略' : this.titles[this.tab]) : 'CPAMC').fontSize(22).fontWeight(FontWeight.Bold)
             Blank()

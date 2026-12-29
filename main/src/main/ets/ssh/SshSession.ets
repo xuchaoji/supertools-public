@@ -5,6 +5,8 @@ import { SshConnect } from './SshStore';
 interface WireEvent {
   type: string;
   data: string;
+  challengeId?: number;
+  echo?: boolean;
 }
 
 let nextId = Date.now();
@@ -24,11 +26,15 @@ export class SshSession {
   @Trace fingerprint: string = '';
   @Trace previous: string = '';
   @Trace output: string = '';
+  @Trace challengeId: number = 0;
+  @Trace prompt: string = '';
+  @Trace echo: boolean = false;
 
   constructor(config: SshConnect, pins: preferences.Preferences) {
     this.pins = pins;
     this.pinKey = `[${config.host.toLowerCase()}]:${config.port}`;
-    this.target = { host: config.host, port: config.port, user: config.user, label: config.label, key: '', password: '' };
+    this.target = { hostId: config.hostId, host: config.host, port: config.port, user: config.user,
+      label: config.label, key: '', password: '' };
     this.pending = config;
     try {
       ssh.start(this.id, config.host, config.port);
@@ -90,6 +96,17 @@ export class SshSession {
             this.state = 'verify';
             this.message = this.previous ? '警告：主机指纹发生变化' : '首次连接，请核实服务器身份';
           }
+        } else if (ev.type === 'challenge' && this.state === 'auth') {
+          if (ev.challengeId !== this.challengeId + 1 || typeof ev.echo !== 'boolean' ||
+            typeof ev.data !== 'string' || this.pin() !== this.fingerprint) {
+            this.close('交互认证请求或主机指纹已失效');
+            return;
+          }
+          this.challengeId = ev.challengeId;
+          this.prompt = ev.data.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ').trim() || '请输入认证信息';
+          this.echo = ev.echo;
+          this.message = '等待交互认证';
+          this.state = 'challenge';
         } else if (ev.type === 'ready' && this.state === 'auth') {
           this.state = 'ready';
           this.message = '已连接';
@@ -120,6 +137,23 @@ export class SshSession {
     }
   }
 
+  answer(challengeId: number, text: string): void {
+    if (this.state !== 'challenge' || challengeId !== this.challengeId) return;
+    this.prompt = '';
+    this.echo = false;
+    this.state = 'auth';
+    this.message = '正在验证…';
+    try {
+      if (this.pin() !== this.fingerprint) {
+        this.close('主机指纹记录已变化，请重新连接');
+        return;
+      }
+      ssh.answer(this.id, challengeId, text);
+    } catch (e) {
+      this.close('交互认证请求已失效或输入无效');
+    }
+  }
+
   send(text: string): void {
     if (this.state !== 'ready') return;
     try { ssh.write(this.id, text); } catch (e) { this.close('终端写入失败'); }
@@ -136,6 +170,8 @@ export class SshSession {
     this.message = message;
     this.pending = null;
     this.output = '';
+    this.prompt = '';
+    this.echo = false;
     this.chunks = [];
     try { ssh.close(this.id); } catch (e) { /* already released */ }
   }

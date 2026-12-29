@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <pthread.h>
 #include <netdb.h>
@@ -136,6 +137,16 @@ bool Connection::authenticate(std::unique_ptr<Credentials> value)
     return true;
 }
 
+bool Connection::answer(int id, std::unique_ptr<Buffer> value)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (stop || phase != Phase::Challenge || id != challengeId || !value || value->size() > 4096) return false;
+    phase = Phase::Authenticating;
+    response = std::move(value);
+    changed.notify_one();
+    return true;
+}
+
 bool Connection::enqueue(std::unique_ptr<Buffer> input)
 {
     std::lock_guard<std::mutex> lock(mutex);
@@ -189,9 +200,22 @@ std::string Connection::pollEvent()
     std::lock_guard<std::mutex> lock(mutex);
     if (events.empty()) return {};
     auto &event = events.front();
-    // Only fixed literals and base64 are emitted. Never interpolate remote
-    // errors, hostnames or credentials into JSON.
-    auto result = "{\"type\":\"" + event.type + "\",\"data\":\"" + event.data + "\"}";
+    // The only arbitrary server text on this path is a bounded prompt. Escape
+    // it as JSON, never interpret it as terminal output or an error message.
+    auto result = "{\"type\":\"" + event.type + "\",\"data\":\"";
+    if (event.type == "challenge") {
+        for (unsigned char ch : event.data) {
+            if (ch == '\n') result += "\\n";
+            else {
+                if (ch == '"' || ch == '\\') result += '\\';
+                result += ch < 32 ? ' ' : static_cast<char>(ch);
+            }
+        }
+        result += "\",\"challengeId\":" + std::to_string(challengeId) + ",\"echo\":" + (echo ? "true}" : "false}");
+        phase = Phase::Challenge;
+    } else {
+        result += event.data + "\"}";
+    }
     if (event.type == "fingerprint" && phase == Phase::Connecting) phase = Phase::AwaitApproval;
     eventBytes -= event.data.size();
     events.pop_front();
@@ -222,7 +246,7 @@ public:
         sigaddset(&mask, SIGPIPE);
         if (pthread_sigmask(SIG_BLOCK, &mask, nullptr)) throw "SSH 线程初始化失败";
         static const int init = libssh2_init(0);
-        if (init || !(session = libssh2_session_init())) throw "SSH 初始化失败";
+        if (init || !(session = libssh2_session_init_ex(nullptr, nullptr, nullptr, this))) throw "SSH 初始化失败";
         libssh2_session_flag(session, LIBSSH2_FLAG_SIGPIPE, 0);
         libssh2_session_set_blocking(session, 0);
         connectTo(host, port);
@@ -243,6 +267,9 @@ private:
     LIBSSH2_SESSION *session = nullptr;
     LIBSSH2_CHANNEL *channel = nullptr;
     std::pair<int, int> current;
+    Deadline interactiveEnd{};
+    const char *interactiveError = nullptr;
+    int rounds = 0;
 
     void check(Deadline end)
     {
@@ -314,6 +341,80 @@ private:
         }
     }
 
+    void ask(std::string text, bool echo, LIBSSH2_USERAUTH_KBDINT_RESPONSE &out)
+    {
+        std::unique_lock<std::mutex> lock(owner.mutex);
+        check(interactiveEnd);
+        if (++owner.challengeId > 16) throw "SSH 交互认证问题过多";
+        owner.echo = echo;
+        owner.events.push_back({"challenge", std::move(text)});
+        owner.eventBytes += owner.events.back().data.size();
+        owner.changed.wait_until(lock, interactiveEnd, [&] { return owner.stop || owner.response; });
+        if (owner.stop) throw Cancelled{};
+        if (!owner.response || Clock::now() >= interactiveEnd) throw "SSH 交互认证超时";
+        auto answer = std::move(owner.response);
+        lock.unlock();
+        // libssh2 takes ownership and frees this with its default allocator.
+        out.text = static_cast<char *>(std::malloc(answer->size() + 1));
+        if (!out.text) throw "SSH 交互认证内存不足";
+        out.length = static_cast<unsigned>(answer->size());
+        std::memcpy(out.text, answer->data(), out.length + 1);
+    }
+
+    static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(onChallenge) noexcept
+    {
+        auto &worker = *static_cast<Worker *>(*abstract);
+        try {
+            worker.check(worker.interactiveEnd);
+            if (++worker.rounds > 16 || num_prompts > 16 || name_len < 0 || name_len > 1024 ||
+                instruction_len < 0 || instruction_len > 4096) throw "SSH 交互认证请求过大";
+            std::string prefix;
+            if (name_len) prefix.append(name, name_len).push_back('\n');
+            if (instruction_len) prefix.append(instruction, instruction_len).push_back('\n');
+            for (int i = 0; i < num_prompts; ++i) {
+                if (prompts[i].length > 4096) throw "SSH 交互认证提示过长";
+                auto text = prefix;
+                if (prompts[i].length) text.append(reinterpret_cast<const char *>(prompts[i].text), prompts[i].length);
+                worker.ask(std::move(text), prompts[i].echo != 0, responses[i]);
+            }
+            return;
+        } catch (const char *error) {
+            worker.interactiveError = error;
+        } catch (...) {
+            worker.interactiveError = "SSH 交互认证中止";
+        }
+        // The C callback cannot return a failure code. Never send a partial
+        // batch (or empty answers) when cancelled, expired or malformed.
+        shutdown(worker.fd, SHUT_RDWR);
+        for (int i = 0; i < num_prompts; ++i) {
+            if (responses[i].text) OPENSSL_cleanse(responses[i].text, responses[i].length);
+            responses[i].length = 0;
+        }
+    }
+
+    void interactive(const Buffer &user, const char *error)
+    {
+        auto length = static_cast<unsigned>(user.size());
+        const char *methods = nullptr;
+        retry([&] {
+            methods = libssh2_userauth_list(session, user.data(), length);
+            return methods ? 0 : libssh2_session_last_errno(session);
+        }, error);
+        if (!methods || ("," + std::string(methods) + ",").find(",keyboard-interactive,") == std::string::npos) {
+            throw error;
+        }
+        interactiveEnd = Clock::now() + 120s;
+        for (;;) {
+            check(interactiveEnd);
+            int rc = libssh2_userauth_keyboard_interactive_ex(session, user.data(), length, onChallenge);
+            if (interactiveError) throw interactiveError;
+            check(interactiveEnd);
+            if (rc == 0) return;
+            if (rc != AGAIN) throw "SSH 交互认证失败";
+            waitSocket();
+        }
+    }
+
     void authenticate()
     {
         std::unique_ptr<Credentials> secrets;
@@ -325,15 +426,31 @@ private:
             if (owner.stop) throw Cancelled{};
             secrets = std::move(owner.credentials);
         }
+        Buffer user;
+        user.bytes.swap(secrets->user.bytes);
+        if (!secrets->key.size() && !secrets->password.size()) {
+            secrets.reset();
+            return interactive(user, "SSH 服务器不支持交互认证");
+        }
         auto &c = *secrets;
+        const char *error = c.key.size() ? "SSH 私钥认证失败，请检查私钥、口令和用户名" : "SSH 密码认证失败";
+        int rc = 0;
         retry([&] {
             if (c.key.size()) {
-                return libssh2_userauth_publickey_frommemory(session, c.user.data(), c.user.size(),
+                rc = libssh2_userauth_publickey_frommemory(session, user.data(), user.size(),
                     nullptr, 0, c.key.data(), c.key.size(), c.password.data());
+            } else {
+                rc = libssh2_userauth_password_ex(session, user.data(), static_cast<unsigned>(user.size()),
+                    c.password.data(), static_cast<unsigned>(c.password.size()), nullptr);
             }
-            return libssh2_userauth_password_ex(session, c.user.data(), static_cast<unsigned>(c.user.size()),
-                c.password.data(), static_cast<unsigned>(c.password.size()), nullptr);
-        }, c.key.size() ? "SSH 私钥认证失败，请检查私钥、口令和用户名" : "SSH 密码认证失败");
+            return rc == AGAIN ? AGAIN : 0;
+        }, error);
+        secrets.reset();
+        if (!rc) return;
+        // libssh2 maps partial success to the same codes as rejection. Query
+        // the remaining methods once; never reuse a password or key phrase.
+        if (rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED && rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED) throw error;
+        interactive(user, error);
     }
 
     std::pair<int, int> size()
@@ -434,8 +551,9 @@ void Connection::run(const std::string &host, int port)
     std::lock_guard<std::mutex> lock(mutex);
     phase = Phase::Closed;
     credentials.reset();
+    response.reset();
     inputs.clear();
-    if (stop) {
+    if (stop || (!events.empty() && events.front().type == "challenge")) {
         events.clear();
         eventBytes = 0;
     }

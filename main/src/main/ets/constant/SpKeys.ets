@@ -14,6 +14,7 @@ export class SpKeys {
   public static readonly TAB_GRIP_ENABLED: string = 'tab_grip_enabled';
   public static readonly HDC_DEBUG_LOG: string = 'hdc_debug_log';
   public static readonly WALLPAPER_PATH: string = 'wallpaper_path';
+  public static readonly WALLPAPER_LAST_CUSTOM: string = 'wallpaper_last_custom';
   /** 壁纸模糊度（0~100，0=不模糊） */
   public static readonly WALLPAPER_BLUR: string = 'wallpaper_blur';
   public static readonly READING_LEVEL: string = 'wallpaper_reading_level';

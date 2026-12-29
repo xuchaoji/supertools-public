@@ -2,6 +2,7 @@ import { HMRouterMgr } from '@hadss/hmrouter';
 import { mediaquery } from '@kit.ArkUI';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { Readability } from '../utils/Readability';
+import { GlassBackButton } from './GlassBackButton';
 
 /**
  * 子页面统一标题栏 —— 全项目**唯一**的页面头部实现。
@@ -53,26 +54,7 @@ export struct PageHeader {
   build() {
     Row() {
       if (this.showBack) {
-        Stack() {
-          Image($r('app.media.back_arrow'))
-            .width(20)
-            .height(20)
-            .objectFit(ImageFit.Contain)
-            .fillColor($r('sys.color.font_primary'))
-        }
-        .width(38)
-        .height(38)
-        .borderRadius(19)
-        .accessibilityText('返回')
-        // 返回按钮玻璃圆底：任意壁纸背景下都清晰可见
-        .backgroundColor(this.isDark && this.reading.hasWallpaper ?
-          Readability.button(this.reading.level, this.reading.hasWallpaper, this.isDark) :
-          (this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)'))
-        .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
-        .shadow({ radius: 8, color: ImmersiveStyles.cardShadow(this.isDark), offsetX: 0, offsetY: 2 })
-        .onClick(() => {
-          this.onBack();
-        })
+        GlassBackButton().accessibilityText('返回').onClick(() => this.onBack())
       }
 
       Column({ space: 2 }) {

@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const byId = id => document.getElementById(id);
   const screen = document.querySelector('main');
   const nav = document.querySelector('nav');
   const dialog = document.querySelector('dialog');
@@ -91,6 +92,7 @@
         term.options.fontSize = pref.fontSize;
       }
     } catch { /* Earlier clients and corrupt preferences use the offline defaults. */ }
+    try { applyLook(JSON.parse(window.sshBridge.appearance())); } catch { /* Legacy bridge. */ }
     placeKeys();
     fitViewport();
   }, { once: true });
@@ -153,9 +155,10 @@
       openPaste(event.data || '');
     }
   });
-  function openPaste(text) {
+  function openPaste(text, snippet = false) {
     if (dialog.open) return;
     resetMods();
+    byId('previewTitle').textContent = snippet ? '发送片段到当前会话？' : '粘贴到当前会话？';
     preview.value = text;
     dialog.showModal();
     preview.focus();
@@ -280,6 +283,9 @@
     if (solid(at)) {
       while (a > base && solid(a-1)) --a;
       while (b < base + term.cols - 1 && solid(b+1)) ++b;
+      // A URL often spans several screen rows. Continue only across soft wraps.
+      while (a > 0 && at - a < 4096 && (a % term.cols || term.buffer.active.getLine(a / term.cols)?.isWrapped) && solid(a - 1)) --a;
+      while (b - at < 4096 && ((b + 1) % term.cols || term.buffer.active.getLine((b + 1) / term.cols)?.isWrapped) && solid(b + 1)) ++b;
     }
     selecting(true); mark(a,b); anchor = a;
   }
@@ -333,6 +339,20 @@
   };
   bar.onpointerdown = e => e.preventDefault();
   document.querySelector('#copyText').onclick = copy;
+  byId('openUrl').onclick = () => {
+    const text = term.getSelection().trim();
+    try {
+      if (text.length <= 2048 && /^https?:\/\/[^/]/i.test(text) &&
+          !/[\s\\\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(text)) {
+        const url = new URL(text);
+        if (url.hostname && !url.username && !url.password && url.href.length <= 2048) {
+          window.sshBridge.openUrl(url.href);
+          return;
+        }
+      }
+    } catch { /* Never navigate in the WebView. */ }
+    hint('请选择完整的 HTTP(S) 链接');
+  };
   document.querySelector('#unselect').onclick = () => selecting(false);
   document.querySelector('#wholeLine').onclick = () => {
     if (!range) return;
@@ -440,10 +460,238 @@
     save();
     editor.close();
   };
+
+  // Keep the auxiliary keypad outside #keys: the native order is exactly 24 entries.
+  const tools = byId('tools');
+  for (const button of document.querySelectorAll('[data-close]')) {
+    button.onclick = () => button.closest('dialog').close();
+  }
+  function action(label, fn) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.onclick = fn;
+    return button;
+  }
+  const extraKeys = new Map([['Ins', '\x1b[2~'], ['退格', '\x7f'], ['空格', ' '], ['⇧Tab', '\x1b[Z']]);
+  ['OP','OQ','OR','OS','[15~','[17~','[18~','[19~','[20~','[21~','[23~','[24~'].forEach((code, i) => {
+    extraKeys.set(`F${i + 1}`, '\x1b' + code);
+  });
+  for (const symbol of "`!@#%^&*()=+[]{}\\:;\"'<>,.?/") extraKeys.set(symbol, symbol);
+  for (const [key, code] of extraKeys) {
+    byId('extras').append(action(key, () => { tools.close(); term.input(code); term.focus(); }));
+  }
+
+  const original = term.options.theme;
+  // Background, text, cursor, selection and the eight ANSI colors.
+  function palette(colors) {
+    const [background, foreground, cursor, selectionBackground, ...ansi] = colors.split(' ').map(s => '#' + s);
+    const theme = { background, foreground, cursor, cursorAccent: background, selectionBackground };
+    ['black','red','green','yellow','blue','magenta','cyan','white'].forEach((name, i) => {
+      theme[name] = ansi[i];
+      theme['bright' + name[0].toUpperCase() + name.slice(1)] = ansi[i + 8] || ansi[i];
+    });
+    return theme;
+  }
+  const themes = new Map([
+    ['midnight', ['午夜蓝', original]],
+    ['solarizedDark', ['Solarized 深', palette('002b36 93a1a1 2aa198 174958 073642 dc322f 859900 b58900 268bd2 d33682 2aa198 eee8d5 586e75 cb4b16 93a1a1 839496 6c71c4 d33682 2aa198 fdf6e3')]],
+    ['solarizedLight', ['Solarized 浅', palette('fdf6e3 586e75 268bd2 d5e4da 073642 dc322f 859900 b58900 268bd2 d33682 2aa198 657b83 586e75 cb4b16 657b83 839496 6c71c4 d33682 2aa198 002b36')]],
+    ['monokai', ['Monokai', palette('272822 f8f8f2 f92672 49483e 151515 f92672 a6e22e e6db74 66d9ef ae81ff a1efe4 f8f8f2 888980')]],
+    ['dracula', ['Dracula', palette('282a36 f8f8f2 bd93f9 44475a 21222c ff5555 50fa7b f1fa8c bd93f9 ff79c6 8be9fd f8f8f2 7982a9')]],
+    ['paper', ['白纸', palette('ffffff 223044 1363ca c6dfff 101820 bb2134 18723b 956109 155ab6 8c3b93 08747e 536174 657789')]],
+    ['green', ['荧光绿', palette('001309 70fa92 aaffb8 145233 123421 ff8369 8bff94 d6ff87 70daba b0e890 65ffd4 c9ffde 548865')]]
+  ]);
+  const baseline = { theme: 'midnight', cursorStyle: 'bar', cursorBlink: true, lineHeight: 1.3 };
+  let look = baseline, chosenTheme;
+  function applyLook(value) {
+    if (!value || !themes.has(value.theme) || !['bar','block','underline'].includes(value.cursorStyle) ||
+        typeof value.cursorBlink !== 'boolean' || ![1,1.15,1.3,1.5].includes(value.lineHeight)) return;
+    look = value;
+    const theme = themes.get(look.theme)[1];
+    term.options.theme = theme;
+    screen.style.backgroundColor = theme.background;
+    term.options.cursorStyle = look.cursorStyle;
+    term.options.cursorBlink = look.cursorBlink;
+    term.options.lineHeight = look.lineHeight;
+    refit();
+  }
+  function chooseTheme(id) {
+    chosenTheme = id;
+    for (const button of byId('themes').children) toggle(button, button.dataset.theme === id);
+  }
+  for (const [id, [label, theme]] of themes) {
+    const button = action(label, () => chooseTheme(id));
+    button.dataset.theme = id;
+    button.style.backgroundColor = theme.background;
+    button.style.color = theme.foreground;
+    byId('themes').append(button);
+  }
+  function showLook(value) {
+    chooseTheme(value.theme);
+    byId('cursorStyle').value = value.cursorStyle;
+    byId('cursorBlink').checked = value.cursorBlink;
+    byId('lineHeight').value = String(value.lineHeight);
+  }
+  byId('style').onclick = () => { tools.close(); showLook(look); byId('appearance').showModal(); };
+  byId('defaultLook').onclick = () => showLook(baseline);
+  byId('saveLook').onclick = () => {
+    byId('appearance').close();
+    applyLook({ theme: chosenTheme, cursorStyle: byId('cursorStyle').value,
+      cursorBlink: byId('cursorBlink').checked, lineHeight: Number(byId('lineHeight').value) });
+    try {
+      if (window.sshBridge.saveAppearance(JSON.stringify(look)) === false) hint('外观仅本次生效');
+    } catch { hint('外观仅本次生效'); }
+  };
+
+  // Join soft-wrapped rows. Index by buffer cells, not JS string length (CJK and combining marks).
+  function* logicalLines(indexCells = true) {
+    const buffer = term.buffer.active, glyph = buffer.getNullCell();
+    let text = '', cells = [];
+    for (let y = 0; y < buffer.length; y++) {
+      const line = buffer.getLine(y), wraps = buffer.getLine(y + 1)?.isWrapped;
+      for (let x = 0; x < term.cols; x++) {
+        line.getCell(x, glyph);
+        if (!glyph.getWidth()) continue;
+        let chars = glyph.isInvisible() ? ' ' : glyph.getChars();
+        if (!chars && wraps && x === term.cols - 1 && buffer.getLine(y + 1).getCell(0)?.getWidth() === 2) continue;
+        chars ||= ' ';
+        text += chars;
+        if (indexCells) for (let i = 0; i < chars.length; i++) cells.push(y * term.cols + x);
+      }
+      if (!wraps) {
+        yield { text: text.trimEnd(), cells };
+        text = ''; cells = [];
+      }
+    }
+  }
+  byId('export').onclick = () => {
+    tools.close();
+    let text = '';
+    for (const line of logicalLines(false)) {
+      text += line.text + '\n';
+      if (text.length > 512 * 1024) return hint('历史超过 512 Ki 字符，请分段复制');
+    }
+    if (!text.trim()) return hint('当前没有可导出的内容');
+    try { window.sshBridge.exportText(text.trimEnd() + '\n'); } catch { hint('无法导出'); }
+  };
+  const search = byId('search'), query = byId('query');
+  let match, timer;
+  function find(backward) {
+    clearTimeout(timer);
+    if (range) selecting(false);
+    const needle = query.value;
+    let first, lastHit, hit, count = 0;
+    if (needle) {
+      for (const {text, cells} of logicalLines()) {
+        for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) {
+          const start = cells[i], end = cells[i + needle.length - 1];
+          lastHit = { start, end, number: ++count };
+          first ||= lastHit;
+          if (backward ? start < match?.start : !hit && start > match?.start) hit = lastHit;
+        }
+      }
+    }
+    match = hit || (backward ? lastHit : first);
+    term.clearSelection();
+    byId('result').textContent = !needle ? '' : match ? `${match.number}/${count}` : '无结果';
+    if (!match) return;
+    const row = Math.floor(match.start / term.cols);
+    term.scrollToLine(Math.max(0, row - Math.floor(term.rows / 2)));
+    term.select(match.start % term.cols, row, trailing(match.end) - match.start + 1);
+  }
+  byId('find').onclick = () => { tools.close(); search.hidden = false; query.focus(); };
+  query.oninput = () => {
+    match = undefined;
+    clearTimeout(timer);
+    timer = setTimeout(() => find(false), 180);
+  };
+  query.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') { event.preventDefault(); find(event.shiftKey); }
+    if (event.key === 'Escape') { event.preventDefault(); closeSearch(); }
+  };
+  function closeSearch() {
+    if (search.hidden) return;
+    clearTimeout(timer);
+    match = undefined;
+    query.value = byId('result').textContent = '';
+    search.hidden = true;
+    if (!range) term.clearSelection();
+  }
+  byId('previous').onclick = () => find(true);
+  byId('next').onclick = () => find(false);
+  byId('done').onclick = closeSearch;
+  for (const button of search.querySelectorAll('button')) button.onpointerdown = e => e.preventDefault();
+
+  const library = byId('library'), snippet = byId('snippet'), title = byId('name'), command = byId('command');
+  let entries = [], editing;
+  function validEntry(entry) {
+    return typeof entry?.name === 'string' && entry.name.trim() && entry.name.length <= 32 &&
+      typeof entry.text === 'string' && entry.text.trim() && entry.text.length <= 2048 &&
+      !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(entry.name + entry.text);
+  }
+  function drawEntries() {
+    byId('create').disabled = entries.length >= 32;
+    byId('entries').replaceChildren(...entries.map((entry, i) => {
+      const row = document.createElement('div');
+      const name = document.createElement('span');
+      name.textContent = entry.name;
+      row.append(name, action('编辑', () => editEntry(i)), action('预览', () => {
+        library.close(); openPaste(entry.text, true);
+      }));
+      return row;
+    }));
+  }
+  byId('snips').onclick = () => {
+    tools.close();
+    try {
+      const data = JSON.parse(window.sshBridge.snippets());
+      if (!Array.isArray(data) || data.length > 32 || !data.every(validEntry)) return hint('片段格式有误');
+      entries = data;
+      drawEntries(); library.showModal();
+    } catch { hint('无法读取片段'); }
+  };
+  function editEntry(index) {
+    editing = index;
+    title.value = entries[index]?.name || '';
+    command.value = entries[index]?.text || '';
+    byId('remove').hidden = !entries[index];
+    byId('remove').textContent = '删除';
+    snippet.showModal();
+  }
+  byId('create').onclick = () => editEntry(entries.length);
+  snippet.onclose = () => { title.value = command.value = ''; };
+  function updateEntries(remove) {
+    const data = entries.slice(), entry = { name: title.value.trim(), text: command.value };
+    let error = '请检查名称与内容，不能留空或含控制字符';
+    if (remove || validEntry(entry)) {
+      if (remove) data.splice(editing, 1);
+      else data[editing] = entry;
+      try {
+        if (data.length <= 32 && window.sshBridge.saveSnippets(JSON.stringify(data)) !== false) {
+          entries = data; drawEntries(); snippet.close(); return;
+        }
+      } catch { /* Show a local failure without clearing the draft. */ }
+      error = '保存失败，请重试';
+    }
+    command.setCustomValidity(error);
+    command.reportValidity();
+    command.setCustomValidity('');
+  }
+  byId('saveSnippet').onclick = () => updateEntries(false);
+  byId('remove').onclick = event => {
+    if (event.target.textContent === '删除') event.target.textContent = '确认删除';
+    else updateEntries(true);
+  };
   nav.addEventListener('pointerdown', event => event.preventDefault());
   nav.addEventListener('click', event => {
     const button = event.target;
     if (button.tagName !== 'BUTTON') return;
+    if (button.textContent === '复制') return copy();
+    closeSearch();
+    if (button.id === 'more') {
+      resetMods(); selecting(false); tools.showModal(); return;
+    }
     const key = button.textContent;
     if (button === fold) {
       collapsed = !collapsed;
@@ -466,7 +714,6 @@
       if (pressed(select)) hint('拖动选取，再点复制');
       return;
     }
-    if (key === '复制') return copy();
     if (key === '粘贴') return openPaste('');
     if (key === '回到底部') return term.scrollToBottom();
     if (key === 'A−' || key === 'A+') {

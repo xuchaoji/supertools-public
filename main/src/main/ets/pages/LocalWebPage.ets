@@ -15,6 +15,7 @@ import { TargetConstants } from 'main/ets/TargetConstants';
 import { AppUtil, PreferencesUtil } from '@pura/harmony-utils';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { PageHeader } from '../components/PageHeader';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { GlassCard } from '../components/GlassCard';
 import { GlassButton } from '../components/GlassButton';
 import { mediaquery } from '@kit.ArkUI';
@@ -654,13 +655,10 @@ export struct LocalWebPage {
   OperationSection() {
     Column() {
       Row() {
-        Image($r('app.media.back_arrow'))
-          .width(20)
-          .height(20)
-          .fillColor($r('sys.color.ohos_id_color_text_primary'))
-          .visibility(this.viewModel.currentPath === "" ? Visibility.None : Visibility.Visible)
-          .onClick(() => this.goBack())
-          .margin({ right: 8 })
+        if (this.viewModel.currentPath !== '') {
+          GlassBackButton({ diameter: 32, iconSize: 18 })
+            .accessibilityText('返回上级目录').onClick(() => this.goBack()).margin({ right: 8 })
+        }
         Text(this.viewModel.currentPath === "" ? "根目录" : `...${this.viewModel.currentPath}`)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)

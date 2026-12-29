@@ -22,6 +22,8 @@ import { NotesTheme } from './NotesTheme';
  */
 @ComponentV2
 export struct NotesFeature {
+  /** 宿主提供材质，笔记仍独立处理编辑、预览、回收站与退出。 */
+  @BuilderParam backSurface: () => void;
   /** 列表页返回宿主（编辑器内部返回列表，不调用它）。 */
   @Event onBack: () => void = () => {};
   /** 宿主底部安全区（px 字符串），由 HAP 的 SafeArea 计算后传入。 */
@@ -450,28 +452,10 @@ export struct NotesFeature {
   @Builder
   private backButton(): void {
     Stack() {
-      Image($r('app.media.back_arrow'))
-        .width(20)
-        .height(20)
-        .objectFit(ImageFit.Contain)
-        .fillColor($r('sys.color.font_primary'))
+      this.backSurface()
     }
     .width(44)
     .height(44)
-    .borderRadius(22)
-    .clip(true)
-    .backgroundColor(NotesTheme.cardBase(this.isDark, this.lightSense))
-    .backgroundBlurStyle(NotesTheme.cardBlurStyle(this.lightSense), { colorMode: ThemeColorMode.SYSTEM })
-    .border({
-      width: 1,
-      color: NotesTheme.cardBorder(this.isDark)
-    })
-    .shadow({
-      radius: 8,
-      color: NotesTheme.cardShadow(this.isDark, this.lightSense),
-      offsetX: 0,
-      offsetY: 2
-    })
     .accessibilityText('返回')
     .onClick(() => {
       this.handleBack();

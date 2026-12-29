@@ -4,11 +4,12 @@ import { window } from '@kit.ArkUI';
 import { AppUtil } from '@pura/harmony-utils';
 import { WallpaperHost } from '../components/WallpaperHost';
 import { PageHeader } from '../components/PageHeader';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { SafeArea } from '../utils/SafeArea';
 import { ToolLayout } from '../utils/ToolLayout';
 import { Toast } from '../utils/Toast';
 import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
-import { SshConnect } from '../ssh/SshStore';
+import { SshConnect, SshStore } from '../ssh/SshStore';
 import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
@@ -18,6 +19,39 @@ const TERM_INK: string = '#E3EDF8';
 const TERM_SUB: string = '#8FA3B9';
 const TERM_ACCENT: string = '#7DD3FC';
 let windowSequence: number = 0;
+
+@ComponentV2
+struct SshChallenge {
+  @Require @Param session: SshSession;
+  @Require @Param question: number;
+  @Local answerText: string = '';
+
+  aboutToDisappear(): void { this.answerText = ''; }
+
+  build() {
+    Column({ space: 14 }) {
+      Text('服务器交互认证').fontSize(17).fontWeight(FontWeight.Bold).fontColor(TERM_INK)
+      Text(`${this.session.target.user}@${this.session.target.host}:${this.session.target.port}`)
+        .fontSize(13).fontColor(TERM_ACCENT).wordBreak(WordBreak.BREAK_ALL)
+      Text('下方为服务器发来的问题。仅提交你确认需要的认证信息。').fontColor(TERM_SUB).fontSize(13)
+      Text(this.session.prompt).fontColor(TERM_INK).fontSize(15).wordBreak(WordBreak.BREAK_ALL)
+      TextInput({ text: this.answerText, placeholder: '输入本次回答，不会保存' })
+        .type(this.session.echo ? InputType.Normal : InputType.Password).enableAutoFill(false)
+        .maxLength(1024).backgroundColor(TERM_BG).fontColor(TERM_INK).placeholderColor(TERM_SUB)
+        .onChange((text: string) => { this.answerText = text; })
+      Row({ space: 12 }) {
+        Button('取消').layoutWeight(1).backgroundColor('#25374B').onClick(() => {
+          this.answerText = '';
+          this.session.close('已取消交互认证');
+        })
+        Button('提交').layoutWeight(1).backgroundColor(TERM_ACCENT).fontColor(TERM_BG).onClick(() => {
+          this.session.answer(this.question, this.answerText);
+          this.answerText = '';
+        })
+      }
+    }.alignItems(HorizontalAlign.Start).width('100%').padding(18).borderRadius(18).backgroundColor('#111D2B')
+  }
+}
 
 @Entry
 @ComponentV2
@@ -30,6 +64,14 @@ struct SshPage {
   private owner: number = ++windowSequence;
   private transferring: boolean = false;
 
+  private drain(s: SshSession): void {
+    const before = s.state;
+    s.read();
+    if (before !== 'ready' && s.state === 'ready' && s.target.hostId) {
+      SshStore.markConnected(this.getUIContext().getHostContext() as common.UIAbilityContext, s.target);
+    }
+  }
+
   onPageHide(): void {
     this.foreground = false;
     this.stopPolling();
@@ -40,7 +82,7 @@ struct SshPage {
   onPageShow(): void {
     this.foreground = true;
     this.stopPolling();
-    this.sessions.forEach((s: SshSession) => s.read());
+    this.sessions.forEach((s: SshSession) => this.drain(s));
     this.updateTransfer();
     this.restartTimer();
     if (this.active !== -1) this.applyTermBars(true);
@@ -87,7 +129,7 @@ struct SshPage {
   private restartTimer(): void {
     if (this.timer !== -1 || this.sessions.length === 0) return;
     this.timer = setInterval(() => {
-      this.sessions.forEach((s: SshSession) => s.read());
+      this.sessions.forEach((s: SshSession) => this.drain(s));
       this.updateTransfer();
       if (this.sessions.every((s: SshSession) => s.state === 'closed')) {
         clearInterval(this.timer);
@@ -233,6 +275,7 @@ struct SshPage {
   private stateText(s: SshSession): string {
     if (s.state === 'ready') return '已连接';
     if (s.state === 'verify') return '待核对指纹';
+    if (s.state === 'challenge') return '待验证';
     if (s.state === 'closed') return '已断开';
     if (s.state === 'auth' || s.state === 'saving') return '认证中';
     return '连接中';
@@ -318,6 +361,14 @@ struct SshPage {
     Scroll() {
       if (s.state === 'verify') {
         this.verifyCard(s)
+      } else if (s.state === 'challenge') {
+        Column() {
+          if (this.foreground) {
+            ForEach([s.challengeId], (id: number) => {
+              SshChallenge({ session: s, question: id })
+            }, (id: number) => `${s.id}:${id}`)
+          }
+        }.width('100%')
       } else {
         Column({ space: 14 }) {
           Row({ space: 10 }) {
@@ -341,10 +392,8 @@ struct SshPage {
   session(s: SshSession) {
     Column() {
       Row({ space: 8 }) {
-        Button('‹')
-          .width(40).height(40).padding(0)
-          .fontSize(30).fontWeight(FontWeight.Normal).fontColor(TERM_INK)
-          .backgroundColor('#152131').borderRadius(13)
+        GlassBackButton({ diameter: 40, ink: TERM_INK, wallpaperSurface: false })
+          .accessibilityText('返回主机列表')
           .onClick(() => { this.showHosts(); })
         Column({ space: 2 }) {
           Row({ space: 6 }) {

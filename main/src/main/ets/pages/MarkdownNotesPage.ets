@@ -3,6 +3,7 @@ import { HMRouter, HMRouterMgr, HMLifecycleState, IHMLifecycleOwner } from '@had
 import { NotesFeature } from 'notes_hsp';
 import { PageNames } from '../constant/PageNames';
 import { WallpaperHost } from '../components/WallpaperHost';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { SafeArea } from '../utils/SafeArea';
 import { LightSense } from '../utils/LightSense';
 
@@ -47,9 +48,15 @@ export struct MarkdownNotesPage {
     this.lightSense = LightSense.getLevel();
   }
 
+  @Builder
+  private notesBackSurface() {
+    GlassBackButton({ diameter: 44 })
+  }
+
   build() {
     WallpaperHost() {
       NotesFeature({
+        backSurface: this.notesBackSurface,
         safeBottom: this.safeBottom,
         bindNavigation: (back: () => boolean, hide: () => void): void => {
           this.editorBack = back;

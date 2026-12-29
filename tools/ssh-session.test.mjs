@@ -29,6 +29,19 @@ c.close(); await c.trust();assert.equal(calls.length,2);
 const d = create('C'); const e = create('D');await d.trust();await e.trust();
 assert.equal(e.state,'closed');assert.deepEqual(calls,[a.id,b.id,d.id]);
 a.close();assert.equal(a.output,'');
+const answers=[];
+ssh.answer=(...args)=>answers.push(args);
+const challenge=(id)=>{
+  events.push(JSON.stringify({type:'challenge',challengeId:id,echo:false,data:'OTP\u202e?'}));
+  d.read();
+};
+challenge(1);
+assert.equal(d.state,'challenge');assert.equal(d.prompt,'OTP ?');
+d.answer(0,'stale');d.answer(1,'demo');d.answer(1,'duplicate');
+assert.equal(d.state,'auth');assert.equal(d.prompt,'');
+challenge(2);db.clear();d.answer(2,'discard');
+assert.equal(d.state,'closed');assert.equal(d.prompt,'');
+assert.deepEqual(answers,[[d.id,1,'demo']]);
 console.log('SSH session checks passed');
 
 // The terminal bridge must never persist arbitrary web content or commands.

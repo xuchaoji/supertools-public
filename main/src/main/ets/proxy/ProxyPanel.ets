@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { GlassCard } from '../components/GlassCard';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { CpaAction, CpaSearch } from '../components/CpaControls';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { WebServerUtil } from '../utils/WebServerUtil';
@@ -266,7 +267,7 @@ export struct ProxyPanel {
   private header() {
     GlassCard() {
       Row({ space: 6 }) {
-        Image($r('app.media.cpa_back')).width(40).height(40).padding(9).fillColor(INK).accessibilityText('返回')
+        GlassBackButton({ diameter: 40, icon: $r('app.media.cpa_back'), iconSize: 22 }).accessibilityText('返回')
           .onClick(() => { if (!this.back()) this.onExit(); })
         Text(this.tab === 0 ? '网络抓包' : TABS[this.tab]).layoutWeight(1).fontWeight(FontWeight.Bold)
           .maxLines(1).minFontSize(15).maxFontSize(21)
@@ -466,7 +467,9 @@ export struct ProxyPanel {
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           if (this.filterDomain) {
-            Text(`‹ ${this.filterDomain}`).fontSize(15).fontWeight(FontWeight.Bold).fontColor(BLUE).layoutWeight(1)
+            GlassBackButton({ diameter: 34, ink: BLUE }).accessibilityText('返回域名列表')
+              .onClick(() => this.domain(''))
+            Text(this.filterDomain).fontSize(15).fontWeight(FontWeight.Bold).fontColor(BLUE).layoutWeight(1)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).height(38).onClick(() => this.domain(''))
           } else {
             CpaAction({ label: '会话', selected: !this.grouped, onAction: () => { this.grouped = false; this.limit = PAGE; } })

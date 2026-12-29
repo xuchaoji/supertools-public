@@ -2,6 +2,9 @@ import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { PreferencesUtil } from '@pura/harmony-utils';
+import { common } from '@kit.AbilityKit';
+import { allowedUrl, appearanceText, snippetsAt, saveTranscript } from './SshExtras';
+import { Toast } from '../utils/Toast';
 
 interface TerminalSettings {
   fontSize: number;
@@ -24,6 +27,33 @@ function checkedSettings(raw: string): string {
 }
 
 class TerminalBridge {
+  dir: string = '';
+  request: (value: string, link: boolean) => void = () => {};
+
+  appearance(): string {
+    try { return appearanceText(PreferencesUtil.getStringSync('ssh.theme.v1', '{}')) || '{}'; }
+    catch (_) { return '{}'; }
+  }
+
+  saveAppearance(raw: string): boolean {
+    try {
+      const clean = appearanceText(raw);
+      if (!clean || !this.dir) return false;
+      PreferencesUtil.putSync('ssh.theme.v1', clean);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  snippets(): string {
+    try { return snippetsAt(this.dir) || '[]'; } catch (_) { return '[]'; }
+  }
+
+  saveSnippets(raw: string): boolean {
+    try { return snippetsAt(this.dir, raw) !== ''; } catch (_) { return false; }
+  }
+
+  openUrl(value: string): void { this.request(value, true); }
+  exportText(value: string): void { this.request(value, false); }
   private copy: (value: string) => void;
   private send: (data: string) => void;
   private size: (cols: number, rows: number) => void;
@@ -107,9 +137,33 @@ export struct SshTerminal {
 
   aboutToAppear(): void {
     this.mountedId = this.sessionId;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.bridge.dir = ctx.filesDir;
+    this.bridge.request = (value: string, link: boolean) => {
+      if (!this.foreground || this.mountedId !== this.sessionId || typeof value !== 'string') return;
+      if (link ? !allowedUrl(value) : (!value || value.length > 524288)) {
+        Toast.show(link ? '仅支持安全格式的 HTTP / HTTPS 链接' : '内容为空或超出导出上限');
+        return;
+      }
+      this.getUIContext().showAlertDialog({
+        title: link ? '在外部应用中打开？' : '导出当前终端文本？',
+        message: link ? value : '当前缓冲区可能包含敏感信息。确认后选择保存位置，文件为明文。',
+        primaryButton: { value: '取消', action: () => {} },
+        secondaryButton: { value: link ? '打开' : '选择位置', action: () => {
+          if (!this.foreground || this.mountedId !== this.sessionId) return;
+          if (link) {
+            ctx.startAbility({ action: 'ohos.want.action.viewData', uri: value }).catch(() => Toast.show('无法打开链接'));
+          } else {
+            saveTranscript(ctx, value);
+          }
+        } }
+      });
+    };
   }
 
   aboutToDisappear(): void {
+    this.bridge.dir = '';
+    this.bridge.request = () => {};
     this.mountedId = -1;
     this.ready = false;
     this.epoch++;
@@ -191,7 +245,8 @@ export struct SshTerminal {
         })
         .onControllerAttached(() => {
           try {
-            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize', 'settings', 'saveSettings', 'copySelection']);
+            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize', 'settings', 'saveSettings',
+              'copySelection', 'appearance', 'saveAppearance', 'snippets', 'saveSnippets', 'openUrl', 'exportText']);
           } catch {
             this.failed = true;
           }

@@ -2,6 +2,7 @@ import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { GlassCard } from '../components/GlassCard';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { GlassButton } from '../components/GlassButton';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { FramePreview, ProxySession } from './Models';
@@ -439,7 +440,7 @@ export struct ProxyDetail {
   build() {
     Column() {
       Row() {
-        Text('‹ 返回').fontSize(16).fontColor(BLUE).height(44).onClick(() => {
+        GlassBackButton({ diameter: 44, ink: BLUE }).accessibilityText('返回').onClick(() => {
           if (this.editing && !this.sending && this.current.url) {
             this.editing = false;
             this.payload = '';

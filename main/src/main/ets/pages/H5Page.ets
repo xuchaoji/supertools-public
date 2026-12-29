@@ -1,6 +1,7 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { SafeArea } from '../utils/SafeArea';
 import { PageHeader } from '../components/PageHeader';
+import { GlassBackButton } from '../components/GlassBackButton';
 import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
 import promptAction from '@ohos.promptAction';
@@ -741,20 +742,8 @@ export struct H5Page {
       // ---------- 顶栏：返回 + 居中标题 + 「…」菜单（对应 hdc 抓取的 H5 容器页布局） ----------
       Row() {
         Row() {
-          Stack() {
-            Image($r('app.media.back_arrow'))
-              .width(18)
-              .height(18)
-              .objectFit(ImageFit.Contain)
-              .fillColor($r('sys.color.font_primary'))
-          }
-          .width(36)
-          .height(36)
-          .borderRadius(18)
-          .backgroundColor(this.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)')
-          .border({ width: 1, color: ImmersiveStyles.cardOuterRim(this.isDark) })
-          .shadow({ radius: 6, color: ImmersiveStyles.cardShadow(this.isDark), offsetX: 0, offsetY: 2 })
-          .onClick(() => this.exitViewer())
+          GlassBackButton({ diameter: 36, iconSize: 18 })
+            .accessibilityText('返回').onClick(() => this.exitViewer())
         }
         .width(64)
         .justifyContent(FlexAlign.Start)

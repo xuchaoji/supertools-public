@@ -118,7 +118,7 @@ struct Index {
     } catch (e) {
       // 使用默认尺寸
     }
-    WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
+    WallpaperUtil.loadPixelMap(path, w, h, this.getUIContext().getHostContext()).then((pm: image.PixelMap | undefined) => {
       hilog.info(0x0000, 'IndexWallpaper', 'loadPixelMap done pm=%{public}s', pm ? 'set' : 'undefined');
       if (path !== WallpaperUtil.getPath()) return;
       Readability.setWallpaper(pm !== undefined);

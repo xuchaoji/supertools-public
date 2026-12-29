@@ -6,13 +6,14 @@ import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 export struct PanelTabs {
   @Param @Require level: number;
   @Param @Require panelHeight: number;
+  @Param panelRadius: number = ImmersiveStyles.cardRadius();
 
   @Builder
   surface() {
     Row()
       .width('100%')
       .height(this.panelHeight)
-      .borderRadius(ImmersiveStyles.cardRadius())
+      .borderRadius(this.panelRadius)
       .systemMaterial(LightSense.tabSystemMaterial(this.level))
   }
 

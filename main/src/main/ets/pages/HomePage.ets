@@ -13,7 +13,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
-import { WallpaperUtil } from '../utils/WallpaperUtil';
+import { WallpaperUtil, WALLPAPER_OPTIONS, WallpaperOption } from '../utils/WallpaperUtil';
 import { LightSense } from '../utils/LightSense';
 import { Readability } from '../utils/Readability';
 import { PhotoHelper } from '@pura/picker_utils';
@@ -111,6 +111,7 @@ export struct HomePage {
   private themeMq: mediaquery.MediaQueryListener | null = null;
   // 主页壁纸（沉浸光感背景），空字符串表示未设置
   @Local wallpaperPath: string = '';
+  @Local customWallpaperPath: string = '';
   /** 壁纸模糊度（0~100，0=不模糊），通过 AppStorage 与 Index 根级壁纸层同步 */
   @Local wallpaperBlur: number = 0;
   @Local readingLevel: number = 1;
@@ -517,6 +518,7 @@ export struct HomePage {
     this.initGripListener();
     // 恢复已设置的壁纸
     this.wallpaperPath = WallpaperUtil.getPath();
+    this.customWallpaperPath = WallpaperUtil.getCustomPath();
     this.wallpaperBlur = WallpaperUtil.getBlur();
     this.readingLevel = Readability.level();
     this.lightSense = LightSense.getLevel();
@@ -729,8 +731,10 @@ export struct HomePage {
     // 使本层渲染的画面与根级逐像素一致，状态栏与内容区不再出现两张错位的壁纸
     this.wallpaperLayerH = h;
     this.wallpaperLayerY = AppUtil.getStatusBarHeight();
-    WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
-      if (this.wallpaperPath === path) this.wallpaperPm = pm;
+    WallpaperUtil.loadPixelMap(path, w, h, this.getUIContext().getHostContext()).then((pm: image.PixelMap | undefined) => {
+      if (this.wallpaperPath !== path) return;
+      this.wallpaperPm = pm;
+      if (!pm) Toast.show('壁纸加载失败，请重新选择');
     });
   }
 
@@ -978,26 +982,33 @@ export struct HomePage {
       const path = await WallpaperUtil.cropAndSave(context, this.cropUri, region,
         { width: this.cropW, height: this.cropH });
       this.closeCrop();
-      this.wallpaperPath = path;
-      // 同步给 Index 根级壁纸层（覆盖状态栏区域）
-      AppStorage.setOrCreate<string>('WallpaperPath', path);
-      this.loadWallpaperPm();
-      promptAction.showToast({ message: '壁纸已设置，沉浸光感效果已开启', duration: 1500 });
+      this.syncWallpaper(path);
+      Toast.show('已设置自定义壁纸');
     } catch (e) {
       hilog.info(0x0000, TAG, 'confirmCrop failed: ' + JSON.stringify(e));
       this.cropBusy = false;
-      promptAction.showToast({ message: '裁切壁纸失败', duration: 1500 });
+      Toast.show('裁切壁纸失败');
     }
   }
 
-  /** 恢复默认背景 */
-  private removeWallpaper(): void {
-    WallpaperUtil.remove();
-    this.wallpaperPath = '';
-    // 同步给 Index 根级壁纸层
-    AppStorage.setOrCreate<string>('WallpaperPath', '');
-    this.wallpaperPm = undefined;
-    promptAction.showToast({ message: '已恢复默认背景', duration: 1500 });
+  private syncWallpaper(path: string): void {
+    this.wallpaperPath = path;
+    this.customWallpaperPath = WallpaperUtil.getCustomPath();
+    AppStorage.setOrCreate<string>('WallpaperPath', path);
+    this.loadWallpaperPm();
+  }
+
+  private selectWallpaper(path: string, forgetCustom: boolean = false): void {
+    if (path === this.wallpaperPath && (!path || this.wallpaperPm)) return;
+    const previous = this.customWallpaperPath;
+    try {
+      WallpaperUtil.select(path, forgetCustom);
+      this.syncWallpaper(path);
+      const context = this.getUIContext().getHostContext();
+      if (forgetCustom && context) WallpaperUtil.discardCustom(context, previous);
+    } catch {
+      Toast.show('壁纸切换失败');
+    }
   }
 
   /** 调整壁纸模糊度：本地状态 + 持久化 + 同步 Index 根级壁纸层 */
@@ -1753,7 +1764,7 @@ export struct HomePage {
           })
         }
 
-        Text('主页背景:')
+        Text('全局壁纸:')
           .margin({ left: '8vp', top: '16vp' })
           .fontSize($r('sys.float.Body_L'))
           .fontWeight(FontWeight.Bold)
@@ -1763,57 +1774,71 @@ export struct HomePage {
 
         SettingGroup({ panelLevel: this.panelLevel }) {
           ListItem() {
-            Row({ space: 12 }) {
+            Row() {
+              ForEach(WALLPAPER_OPTIONS, (option: WallpaperOption) => {
+                Column({ space: 6 }) {
+                  Stack({ alignContent: Alignment.TopEnd }) {
+                    if (option.thumbnail) {
+                      Image(option.thumbnail).width('100%').height('100%').objectFit(ImageFit.Cover)
+                    } else {
+                      Text('∅').fontSize(24).fontColor($r('sys.color.font_secondary'))
+                        .width('100%').height('100%').textAlign(TextAlign.Center)
+                    }
+                    if (this.wallpaperPath === option.path) {
+                      Text('✓').fontSize(12).fontWeight(FontWeight.Bold).textAlign(TextAlign.Center)
+                        .fontColor(Color.White).backgroundColor('#0A59F7')
+                        .width(18).height(18).borderRadius(9).margin(4)
+                    }
+                  }
+                  .width('100%').height(74).borderRadius(12).clip(true)
+                  .backgroundColor($r('sys.color.background_secondary'))
+                  .border({ width: 2, color: this.wallpaperPath === option.path ?
+                    $r('sys.color.font_emphasize') : Color.Transparent })
+                  Text(option.label).fontSize(12).maxLines(1).minFontSize(10).maxFontSize(12)
+                    .fontWeight(this.wallpaperPath === option.path ? FontWeight.Bold : FontWeight.Normal)
+                    .fontColor($r('sys.color.font_primary'))
+                    .textShadow(ImmersiveStyles.textShadow(this.isDark))
+                }
+                .width('18%')
+                .accessibilityGroup(true)
+                .accessibilityText(option.label + (this.wallpaperPath === option.path ? '，已选中' : ''))
+                .onClick(() => { this.selectWallpaper(option.path); })
+              }, (option: WallpaperOption) => option.label)
+            }
+            .width('100%').justifyContent(FlexAlign.SpaceBetween).padding(16)
+          }
+          ListItem() {
+            Row({ space: 8 }) {
+              if (this.customWallpaperPath && this.wallpaperPath === this.customWallpaperPath && this.wallpaperPm) {
+                Image(this.wallpaperPm).width(36).height(44).borderRadius(8).objectFit(ImageFit.Cover)
+              }
               Column({ space: 2 }) {
-                Text('设置壁纸')
-                  .fontColor($r('sys.color.font_primary'))
-                  .fontSize('16vp')
-                  .fontWeight(FontWeight.Medium)
-                  // 深色/浅色模式可读性：阴影颜色与文字相反
+                Text('自定义壁纸')
+                  .fontColor($r('sys.color.font_primary')).fontSize(16).fontWeight(FontWeight.Medium)
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
-
-                Text('选择图片作为主页背景，毛玻璃卡片与悬浮导航将实时呈现光感效果')
-                  .fontSize('12vp')
+                Text(!this.customWallpaperPath ? '从相册选择并裁切' :
+                  (this.wallpaperPath === this.customWallpaperPath ? '已选中' : '已保留上次的图片'))
+                  .fontSize(12)
                   .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
-
-              if (this.wallpaperPath !== '') {
-                // 直接用 PixelMap 做缩略图：Image 直接加载沙箱路径（含 file:// 前缀）在本环境不可靠，
-                // 与壁纸背景共用已解码的 wallpaperPm，避免空白缩略图；模糊效果与主壁纸一致
-                Image(this.wallpaperPm)
-                  .width('44vp')
-                  .height('44vp')
-                  .borderRadius('8vp')
-                  .objectFit(ImageFit.Cover)
-                  .blur(WallpaperUtil.blurRadius(this.wallpaperBlur))
-                  .margin({ right: '8vp' })
-
-                GlassButton({
-                  label: '恢复默认',
-                  btnHeight: 32,
-                  fontSize: 12,
-                  padX: 16,
-                  onAction: () => { this.removeWallpaper(); }
-                })
-              } else {
-                GlassButton({
-                  label: '选择图片',
-                  btnHeight: 32,
-                  fontSize: 12,
-                  padX: 16,
-                  onAction: () => { this.pickWallpaper(); }
-                })
+              if (this.customWallpaperPath !== '') {
+                if (this.wallpaperPath === this.customWallpaperPath) {
+                  GlassButton({ label: '移除', btnHeight: 34, fontSize: 13, padX: 12,
+                    onAction: () => { this.selectWallpaper('', true); } })
+                } else {
+                  GlassButton({ label: '恢复', btnHeight: 34, fontSize: 13, padX: 12,
+                    onAction: () => { this.selectWallpaper(this.customWallpaperPath); } })
+                }
               }
+              GlassButton({ label: this.customWallpaperPath ? '更换' : '选择图片', btnHeight: 34, fontSize: 13, padX: 12,
+                onAction: () => { this.pickWallpaper(); } })
             }
             .width('100%')
-            .height('64vp')
-            .justifyContent(FlexAlign.SpaceBetween)
-            .padding({ left: '16vp', right: '16vp' })
+            .constraintSize({ minHeight: 64 })
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           }
           ListItem() {
             Row({ space: 12 }) {

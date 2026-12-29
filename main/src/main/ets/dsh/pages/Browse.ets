@@ -8,6 +8,7 @@ import { PanelWebBridge } from '../web/PanelWebBridge';
 import { mobileChatScript } from '../web/MobileChat';
 import { NodeInfo } from '../model/PanelTypes';
 import { Theme } from '../theme/Theme';
+import { GlassBackButton } from '../../components/GlassBackButton';
 
 /**
  * ArkWeb container (Mod-WebBridge, docs/design.md §7.4).
@@ -306,18 +307,7 @@ export struct BrowseView {
       .height('100%')
 
       // Tap follows web history; long press escapes redirect loops.
-      Row() {
-        Text('‹')
-          .fontSize(22)
-          .fontColor(Theme.textPrimary)
-          .fontWeight(FontWeight.Medium)
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(20)
-      .justifyContent(FlexAlign.Center)
-      .backgroundColor(Theme.card)
-      .border({ width: 1, color: Theme.border })
+      GlassBackButton({ diameter: 40, ink: Theme.textPrimary, wallpaperSurface: false })
       .margin({ top: 64, right: 6 })
       .visibility(this.ready ? Visibility.Visible : Visibility.None)
       .accessibilityText('返回，长按回到 DSH 首页')

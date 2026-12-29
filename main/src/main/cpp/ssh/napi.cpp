@@ -122,7 +122,7 @@ void start(Sessions &registry, int64_t id, std::string host, int port)
     registry.takeClosed(id);
 }
 
-enum class Op { Start, Auth, Write, Resize, Close, Poll };
+enum class Op { Start, Auth, Answer, Write, Resize, Close, Poll };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -165,6 +165,11 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
             read(env, args[3], credentials->key, 256 * 1024);
             if (!credentials->user.size()) throw "SSH 用户名不能为空";
             if (!conn->authenticate(std::move(credentials))) throw "SSH 会话未等待指纹确认";
+        } else if constexpr (op == Op::Answer) {
+            auto value = std::make_unique<Buffer>();
+            read(env, args[2], *value, 4096);
+            auto ticket = static_cast<int>(number(env, args[1], 1, 2147483647));
+            if (!conn->answer(ticket, std::move(value))) throw "SSH 交互认证请求已失效";
         } else if constexpr (op == Op::Write) {
             auto input = std::make_unique<Buffer>();
             read(env, args[1], *input, MAX_WRITE, true);
@@ -201,6 +206,7 @@ napi_value init(napi_env env, napi_value exports)
     napi_property_descriptor properties[] = {
         {"start", nullptr, invoke<Op::Start, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"auth", nullptr, invoke<Op::Auth, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"answer", nullptr, invoke<Op::Answer, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"write", nullptr, invoke<Op::Write, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"resize", nullptr, invoke<Op::Resize, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"close", nullptr, invoke<Op::Close, 1>, nullptr, nullptr, nullptr, napi_default, sessions},

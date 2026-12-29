@@ -4,6 +4,20 @@ import { common } from '@kit.AbilityKit';
 import { PreferencesUtil } from '@pura/harmony-utils';
 import { SpKeys } from '../constant/SpKeys';
 
+export interface WallpaperOption {
+  path: string;
+  label: string;
+  thumbnail?: Resource;
+}
+
+export const WALLPAPER_OPTIONS: WallpaperOption[] = [
+  { path: '', label: '无壁纸' },
+  { path: 'builtin://tide', label: '潮汐', thumbnail: $rawfile('wallpapers/tide_thumb.jpg') },
+  { path: 'builtin://dawn', label: '晨曦', thumbnail: $rawfile('wallpapers/dawn_thumb.jpg') },
+  { path: 'builtin://jade', label: '青岚', thumbnail: $rawfile('wallpapers/jade_thumb.jpg') },
+  { path: 'builtin://dusk', label: '暮色', thumbnail: $rawfile('wallpapers/dusk_thumb.jpg') }
+];
+
 /**
  * 主页壁纸管理。
  *
@@ -17,9 +31,36 @@ export class WallpaperUtil {
   /** 当前壁纸路径（空字符串表示未设置） */
   static getPath(): string {
     try {
-      return PreferencesUtil.getStringSync(SpKeys.WALLPAPER_PATH, '');
+      const path = PreferencesUtil.getStringSync(SpKeys.WALLPAPER_PATH, '');
+      if (path.startsWith('builtin://') && !WALLPAPER_OPTIONS.some(option => option.path === path)) return '';
+      return path;
     } catch (e) {
       return '';
+    }
+  }
+
+  // 旧版本只保存了当前路径。离开自定义时才备份，切换内置或无壁纸不会删除照片。
+  static getCustomPath(): string {
+    const current = WallpaperUtil.getPath();
+    if (current && !current.startsWith('builtin://')) return current;
+    try {
+      return PreferencesUtil.getStringSync(SpKeys.WALLPAPER_LAST_CUSTOM, '');
+    } catch {
+      return '';
+    }
+  }
+
+  static select(path: string, forgetCustom: boolean = false): void {
+    const current = WallpaperUtil.getPath();
+    if (forgetCustom) {
+      PreferencesUtil.putSync(SpKeys.WALLPAPER_LAST_CUSTOM, '');
+    } else if (current && !current.startsWith('builtin://')) {
+      PreferencesUtil.putSync(SpKeys.WALLPAPER_LAST_CUSTOM, current);
+    }
+    PreferencesUtil.putSync(SpKeys.WALLPAPER_PATH, path);
+    if (!path) {
+      WallpaperUtil.cachedKey = '';
+      WallpaperUtil.pending = undefined;
     }
   }
 
@@ -89,22 +130,14 @@ export class WallpaperUtil {
     }
   }
 
-  /** 移除壁纸并删除沙箱中的图片文件 */
-  static remove(): void {
-    WallpaperUtil.cachedKey = '';
-    WallpaperUtil.pending = undefined;
-    const path = WallpaperUtil.getPath();
-    if (path !== '' && !path.includes('://')) {
-      try {
-        fileIo.unlinkSync(path);
-      } catch (e) {
-        console.error(`[WallpaperUtil] unlink failed: ${JSON.stringify(e)}`);
-      }
-    }
+  /** 仅删除本应用生成的副本，不处理相册 URI 或其他文件。 */
+  static discardCustom(context: common.Context, path: string): void {
+    const prefix = `${context.filesDir}/`;
+    if (!path.startsWith(prefix) || !/^wallpaper_\d+\.jpg$/.test(path.substring(prefix.length))) return;
     try {
-      PreferencesUtil.putSync(SpKeys.WALLPAPER_PATH, '');
+      fileIo.unlinkSync(path);
     } catch (e) {
-      console.error(`[WallpaperUtil] clear pref failed: ${JSON.stringify(e)}`);
+      console.error(`[WallpaperUtil] unlink failed: ${JSON.stringify(e)}`);
     }
   }
 
@@ -115,16 +148,17 @@ export class WallpaperUtil {
    * 注意：Image 组件直接加载沙箱路径（原始路径或 file:// 前缀）在本环境不可靠，
    * 统一先通过文件描述符解码为 PixelMap 再交给 Image 渲染。
    *
-   * @param path 沙箱路径或相册媒体 uri
+   * @param path 内置标识、沙箱路径或相册媒体 uri
    * @param width 目标宽度（px）
    * @param height 目标高度（px）
    * @returns 解码后的 PixelMap；失败返回 undefined
    */
-  static loadPixelMap(path: string, width: number, height: number): Promise<image.PixelMap | undefined> {
+  static loadPixelMap(path: string, width: number, height: number,
+    context: common.Context | undefined): Promise<image.PixelMap | undefined> {
     const key = `${width}:${height}:${path}`;
     if (WallpaperUtil.cachedKey === key && WallpaperUtil.pending) return WallpaperUtil.pending;
     WallpaperUtil.cachedKey = key;
-    const task = WallpaperUtil.decode(path, width, height);
+    const task = WallpaperUtil.decode(path, width, height, context);
     WallpaperUtil.pending = task;
     task.then((pm: image.PixelMap | undefined) => {
       if (!pm && WallpaperUtil.pending === task) WallpaperUtil.pending = undefined;
@@ -132,17 +166,27 @@ export class WallpaperUtil {
     return task;
   }
 
-  private static async decode(path: string, width: number, height: number): Promise<image.PixelMap | undefined> {
+  private static async decode(path: string, width: number, height: number,
+    context: common.Context | undefined): Promise<image.PixelMap | undefined> {
     let srcFile: fileIo.File | null = null;
     let source: image.ImageSource | undefined = undefined;
     try {
-      srcFile = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-      source = image.createImageSource(srcFile.fd);
+      if (path.startsWith('builtin://')) {
+        if (!context || !WALLPAPER_OPTIONS.some(option => option.path === path)) return undefined;
+        const name = path.substring('builtin://'.length);
+        const data = await context.resourceManager.getRawFileContent(`wallpapers/${name}.jpg`);
+        source = image.createImageSource(data.buffer);
+      } else {
+        srcFile = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+        source = image.createImageSource(srcFile.fd);
+      }
       // 等比缩放：保持原图宽高比，避免 desiredSize 直接拉伸
       const info: image.ImageInfo = await source.getImageInfo();
       const sw = info.size.width;
       const sh = info.size.height;
-      const scale = Math.max(width / sw, height / sh);
+      // 横屏平板显示竖版内置图时避免按屏宽放大解码，交给 ImageFit.Cover 缩放。
+      const cover = Math.max(width / sw, height / sh);
+      const scale = path.startsWith('builtin://') ? Math.min(1, cover) : cover;
       const desiredW = Math.round(sw * scale);
       const desiredH = Math.round(sh * scale);
       const pixelMap: image.PixelMap = await source.createPixelMap({
@@ -211,7 +255,7 @@ export class WallpaperUtil {
    * @param uri 原图 uri（相册选择器返回的媒体 uri，临时授权）
    * @param region 裁切区域（原图坐标系）
    * @param size 输出尺寸（与 region 同比例，不拉伸）
-   * @returns 沙箱路径；失败返回原 uri 兜底
+   * @returns 沙箱路径；失败保留原有选择，不把临时授权当成可恢复的壁纸
    */
   static async cropAndSave(context: common.UIAbilityContext, uri: string,
     region: image.Region, size: image.Size): Promise<string> {
@@ -230,22 +274,30 @@ export class WallpaperUtil {
         editable: false
       });
       const packer = image.createImagePacker();
-      const data: ArrayBuffer = await packer.packing(pixelMap, { format: 'image/jpeg', quality: 92 });
-      packer.release();
+      let data: ArrayBuffer;
+      try {
+        data = await packer.packing(pixelMap, { format: 'image/jpeg', quality: 92 });
+      } finally {
+        await packer.release();
+      }
       const fileName = `wallpaper_${Date.now()}.jpg`;
       const destPath = `${context.filesDir}/${fileName}`;
-      const file = fileIo.openSync(destPath,
-        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, data);
-      fileIo.closeSync(file);
-      // 持久化路径：与 apply() 一致，否则确认后壁纸无法生效、重启后丢失
-      PreferencesUtil.putSync(SpKeys.WALLPAPER_PATH, destPath);
+      const previous = WallpaperUtil.getCustomPath();
+      try {
+        const file = fileIo.openSync(destPath,
+          fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+        try {
+          if (fileIo.writeSync(file.fd, data) !== data.byteLength) throw new Error('Incomplete wallpaper');
+        } finally {
+          fileIo.closeSync(file);
+        }
+        PreferencesUtil.putSync(SpKeys.WALLPAPER_PATH, destPath);
+      } catch (e) {
+        if (previous !== destPath) WallpaperUtil.discardCustom(context, destPath);
+        throw e as Error;
+      }
+      if (previous !== destPath) WallpaperUtil.discardCustom(context, previous);
       return destPath;
-    } catch (e) {
-      console.error(`[WallpaperUtil] cropAndSave failed, fallback to uri: ${JSON.stringify(e)}`);
-      // 兜底：裁切失败时直接引用原 uri（进程存活期间可用），同样需要持久化
-      PreferencesUtil.putSync(SpKeys.WALLPAPER_PATH, uri);
-      return uri;
     } finally {
       if (pixelMap) {
         try {

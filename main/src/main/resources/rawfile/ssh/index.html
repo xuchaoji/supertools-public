@@ -17,10 +17,15 @@
   <div id="selection" hidden>
     <div id="loupe" hidden aria-hidden="true"></div>
     <div id="copybar" role="toolbar" aria-label="终端选区">
-      <button id="copyText">复制</button><button id="wholeLine">整行</button><button id="everything">全选</button><button id="unselect">取消</button>
+      <button id="copyText">复制</button><button id="wholeLine">整行</button><button id="everything">全选</button><button id="openUrl">链接</button><button id="unselect">取消</button>
     </div>
     <div id="from" class="grip"></div><div id="to" class="grip"></div>
   </div>
+  <section id="search" role="search" hidden>
+    <input type="search" id="query" aria-label="搜索终端历史" placeholder="搜索历史（区分大小写）" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <small id="result" role="status"></small>
+    <button id="previous" aria-label="上一处">↑</button><button id="next" aria-label="下一处">↓</button><button id="done" aria-label="关闭搜索">×</button>
+  </section>
   <nav aria-label="终端快捷键">
     <div id="keys">
     <button aria-pressed="false" id="ctrl">Ctrl</button><button aria-pressed="false" id="alt">Alt</button>
@@ -30,6 +35,7 @@
     <button id="select" aria-pressed="false">选取</button><button>复制</button><button>粘贴</button>
     <button>回到底部</button>
     </div>
+    <button id="more" aria-haspopup="dialog">工具</button>
     <div id="fixed">
       <button id="smaller" aria-label="减小字号">A−</button><button id="larger" aria-label="增大字号">A+</button>
       <button id="arrange">排序</button><button id="fold" aria-expanded="true">收起</button>
@@ -37,10 +43,40 @@
   </nav>
   <aside hidden role="status"></aside>
   <dialog>
-    <strong>粘贴到当前会话？</strong>
+    <strong id="previewTitle">粘贴到当前会话？</strong>
     <p>换行可能立即执行命令。请核对内容后再发送。</p>
     <textarea rows="4" placeholder="在此长按粘贴，或输入文字" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
     <footer><button id="cancel">取消</button><button id="send">确认发送</button></footer>
+  </dialog>
+  <dialog id="tools" aria-label="终端工具">
+    <header><strong>终端工具</strong><button data-close>关闭</button></header>
+    <div class="actions">
+      <button id="find">搜索历史</button><button id="snips">指令片段</button>
+      <button id="style">终端外观</button><button id="export">导出文本</button>
+    </div>
+    <p>功能键与符号 · 点击直接输入</p>
+    <div id="extras"></div>
+  </dialog>
+  <dialog id="appearance" aria-label="终端外观">
+    <header><strong>终端外观</strong><button data-close>取消</button></header>
+    <div id="themes"></div>
+    <label>光标形状<select id="cursorStyle"><option value="bar">竖线</option><option value="block">方块</option><option value="underline">下划线</option></select></label>
+    <label>光标闪烁<input id="cursorBlink" type="checkbox"></label>
+    <label>行高<select id="lineHeight"><option>1</option><option>1.15</option><option>1.3</option><option>1.5</option></select></label>
+    <footer><button id="defaultLook">恢复默认</button><button id="saveLook" class="primary">应用</button></footer>
+  </dialog>
+  <dialog id="library" aria-label="指令片段">
+    <header><strong>指令片段</strong><button data-close>关闭</button></header>
+    <p>仅本机明文保存，最多 32 条。不要保存密码、密钥或其他秘密。发送前请预览确认。</p>
+    <div id="entries"></div>
+    <button id="create" class="primary">＋ 新建片段</button>
+  </dialog>
+  <dialog id="snippet" aria-label="编辑指令片段">
+    <header><strong>编辑指令片段</strong><button data-close>取消</button></header>
+    <p>仅本机明文保存，不要保存密码、密钥或其他秘密。</p>
+    <input id="name" aria-label="片段名称" placeholder="名称（最多 32 字）" maxlength="32" autocomplete="off" required>
+    <textarea id="command" aria-label="片段内容" rows="5" placeholder="指令内容（最多 2048 字）" maxlength="2048" autocapitalize="off" autocomplete="off" spellcheck="false" required></textarea>
+    <footer><button id="remove">删除</button><button id="saveSnippet" class="primary">保存</button></footer>
   </dialog>
   <dialog id="editor" aria-labelledby="edit-title">
     <strong id="edit-title">排列快捷键</strong>

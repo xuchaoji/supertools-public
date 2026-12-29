@@ -65,7 +65,7 @@ export struct WallpaperHost {
     }
     this.layerH = h;
     this.layerY = this.fullScreen ? 0 : AppUtil.getStatusBarHeight();
-    WallpaperUtil.loadPixelMap(path, w, h).then((pm: image.PixelMap | undefined) => {
+    WallpaperUtil.loadPixelMap(path, w, h, this.getUIContext().getHostContext()).then((pm: image.PixelMap | undefined) => {
       // 路径可能已变化，丢弃过期解码结果
       if (this.wallpaperPath === path) {
         this.wallpaperPm = pm;
