@@ -101,7 +101,6 @@ export struct HomePage {
   /** 模拟游戏入口：默认隐藏，底部 Tab 组合点击解锁后持久显示，可在设置页重新隐藏 */
   @Local isGameVisible: boolean = false;
   @Local isCpamcVisible: boolean = false;
-  @Local showSshEntry: boolean = false;
   private adsKitPushInProgress: boolean = false;
   /** 模拟游戏页跳转中：防止快速连点把同一个页面压入多次 */
   private gamePushInProgress: boolean = false;
@@ -474,7 +473,6 @@ export struct HomePage {
     // 模拟游戏入口：所有 target 默认隐藏，靠底部 Tab 组合点击解锁
     this.isGameVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_GAME_DEMO_VISIBLE, false);
     this.isCpamcVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_CPAMC_VISIBLE, false);
-    this.showSshEntry = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_SSH_VISIBLE, false);
     // 设备信息：default / dev 两个 target 均默认可见
     this.listData.push({
       name: '设备信息',
@@ -1065,7 +1063,7 @@ export struct HomePage {
       this.isCpamcVisible || (TargetConstants.IS_AG_TARGET && this.isHdcVisible);
   }
 
-  /** 切换开发者分组，不覆盖 SSH 的独立偏好，也不让它反向解锁分组。 */
+  /** 统一切换开发者入口，SSH 与 DSH 共用分组显隐。 */
   private setDevEntriesVisible(visible: boolean): void {
     PreferencesUtil.put(SpKeys.ENABLE_SCAN_PARSE, visible);
     PreferencesUtil.put(SpKeys.ENABLE_HDC_VISIBLE, visible);
@@ -1088,8 +1086,7 @@ export struct HomePage {
   private visibleTools(): ToolCardItem[] {
     const showDevEntries = this.isDevEntriesVisible();
     return this.listData.filter((item: ToolCardItem) =>
-      (item.name !== 'SSH 终端' || (showDevEntries && this.showSshEntry)) &&
-      (showDevEntries || (item.name !== 'App Linking 解析' && item.name !== 'DSH 面板')) &&
+      (showDevEntries || (item.name !== 'App Linking 解析' && item.name !== 'DSH 面板' && item.name !== 'SSH 终端')) &&
       !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
       !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
       !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
@@ -1105,7 +1102,7 @@ export struct HomePage {
   }
 
   private async openTool(name: string, independent?: boolean): Promise<void> {
-    if (name === 'SSH 终端' && !(this.isDevEntriesVisible() && this.showSshEntry)) { return; }
+    if (name === 'SSH 终端' && !this.isDevEntriesVisible()) { return; }
     try {
       await ToolLaunch.open(this.getUIContext(), name, independent);
     } catch (err) {
@@ -1613,16 +1610,6 @@ export struct HomePage {
                 message: isOn ? '隐藏的开发者入口已显示' : '隐藏的开发者入口已隐藏',
                 duration: 1500
               });
-            }
-          })
-          SettingSwitchItem({
-            title: '显示 SSH 终端',
-            isOn: this.showSshEntry,
-            vis: this.isDevEntriesVisible(),
-            onChange: (isOn: boolean) => {
-              if (!this.isDevEntriesVisible() || isOn === this.showSshEntry) { return; }
-              PreferencesUtil.putSync(SpKeys.ENABLE_SSH_VISIBLE, isOn);
-              this.showSshEntry = isOn;
             }
           })
         }

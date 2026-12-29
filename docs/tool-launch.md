@@ -64,7 +64,7 @@
 
 以 [HomePage](../main/src/main/ets/pages/HomePage.ets) 的 `aboutToAppear`、`handleHiddenEntryCombo`、`visibleTools` 和 [SpKeys](../main/src/main/ets/constant/SpKeys.ets) 为准。
 
-**SSH 终端**：DEV 和正式版新装或从没有 SSH 开关的版本升级均默认隐藏，即使开发者分组已解锁。按「设置 ×3 → 工具箱 ×2 → 设置 ×3」解锁分组（已解锁则跳过），再到「设置 → 开发者入口 → 显示 SSH 终端」单独开启。分组关闭时首页和「工具打开方式」同时隐藏 SSH；重新解锁恢复个人选择。`enable_ssh_visible` 不参与分组解锁判断，不改其他工具、显隐策略版本或 `independent.SshAbility`。仅控制入口，不关闭正在运行的窗口。默认独立任务；应用内使用 `RouterMode.Single` 打开同一无参数页面，不加入桌面快捷项。
+**SSH 终端**：与 DSH 面板共用开发者分组，默认隐藏。已解锁用户升级后直接可见，不再读取旧 SSH 显隐偏好。关闭分组时首页和「工具打开方式」同步隐藏，不断开会话、不删除主机或重置打开方式。默认独立任务；应用内使用 `RouterMode.Single` 打开同一无参数页面，不加入桌面快捷项。
 
 CPAMC 的 [客户端](../main/src/main/ets/utils/CpamcClient.ets) 共用实例级会话，退出即关闭。记住登录默认开启，验证成功后写入 `cpamc.endpoints.v1`（最多八个地址，不含密钥，请勿在路径嵌入秘密）；密钥由[系统资产存储](../main/src/main/ets/utils/CpaVault.ets)按地址隔离，限解锁后读取，不同步。恢复最近地址，点连接才发起请求；关闭记住仅本次不写入，移除实例才清除对应密钥。总览和凭据支持本地示例，示例不调用 API。联网后按需读取[额度](../main/src/main/ets/components/CpaQuotas.ets)、[渠道](../main/src/main/ets/components/CpaProviders.ets)、[日志](../main/src/main/ets/components/CpaLogs.ets)和[设置](../main/src/main/ets/components/CpaConfig.ets)。额度每页最多十条，串行查询，停止不撤回在途请求。验证时检查实例切换、密钥更新和删除、空窗口、限流、未授权与断开重连。
 
