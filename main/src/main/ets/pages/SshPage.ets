@@ -59,6 +59,7 @@ struct SshPage {
   @Local sessions: SshSession[] = [];
   @Local active: number = -1;
   @Local reconnect: SshConnect | null = null;
+  private hostsBack: (() => boolean) | null = null;
   private timer: number = -1;
   @Local foreground: boolean = true;
   private owner: number = ++windowSequence;
@@ -210,6 +211,9 @@ struct SshPage {
   private back(): void {
     if (this.active !== -1) {
       this.showHosts();
+    } else if (this.hostsBack && this.hostsBack()) {
+      this.reconnect = null;
+      return;
     } else if (this.sessions.some((s: SshSession) => s.state !== 'closed')) {
       this.getUIContext().showAlertDialog({ title: '退出 SSH 终端？', message: '退出将断开本窗口的所有连接。',
         primaryButton: { value: '取消', action: () => {} },
@@ -443,7 +447,8 @@ struct SshPage {
             if (this.sessions.length > 0) {
               this.hostChips()
             }
-            SshHosts({ reconnect: this.reconnect, onConnect: (config: SshConnect) => this.connect(config) })
+            SshHosts({ reconnect: this.reconnect, onConnect: (config: SshConnect) => this.connect(config),
+              bindBack: (handler: (() => boolean) | null) => { this.hostsBack = handler; } })
               .width('100%').layoutWeight(1)
           }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })
           .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })

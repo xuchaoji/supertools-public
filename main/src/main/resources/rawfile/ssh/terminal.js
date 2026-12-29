@@ -56,9 +56,13 @@
       }
     });
   }
+  let previousHeight = 0;
   function fitViewport() {
     const height = Math.floor(Math.min(window.visualViewport?.height || innerHeight, innerHeight));
     if (height > 0) {
+      // Closing the IME can leave xterm's hidden input focused in ArkWeb.
+      if (previousHeight && height > previousHeight + 80 && document.activeElement === term.textarea) term.blur();
+      previousHeight = height;
       document.body.style.height = `${height}px`;
       document.documentElement.style.setProperty('--dialog-height', `${Math.max(80, height - 16)}px`);
     }
@@ -371,6 +375,9 @@
   // Cancel native WebView long-press editing on the terminal only, never on the paste editor.
   let lastY = 0, leftover = 0, pinching = false, startGap = 0, startSize = 14, dragging = false;
   const gap = p => Math.hypot(p[0].clientX-p[1].clientX,p[0].clientY-p[1].clientY);
+  let tapId = null, downAt = 0;
+  const nearStart = p => p && p.identifier === tapId &&
+    Math.hypot(p.clientX-origin.clientX,p.clientY-origin.clientY) < 7;
   function touch(event) {
     const points = Array.from(event.touches).filter(p => screen.contains(p.target));
     const start = event.type === 'touchstart', moving = event.type === 'touchmove';
@@ -379,10 +386,14 @@
     if (!points.length || event.type === 'touchcancel') {
       clearTimeout(hold);
       if (pinching) save();
-      if (!dragging && !tracking && !pinching && !pressed(select) && event.type === 'touchend') term.focus();
+      const tap = event.type === 'touchend' && tapId !== null && !dragging && !tracking &&
+        !pinching && !pressed(select) && event.timeStamp - downAt < 380 && nearStart(event.changedTouches[0]);
+      tapId = null;
+      if (tap) term.focus();
       dragging = pinching = false; leftover = 0; release(); return;
     }
     if (points.length >= 2) {
+      tapId = null;
       clearTimeout(hold);
       if (!pinching || start) {
         selecting(false); startGap = Math.max(1,gap(points)); startSize = term.options.fontSize; pinching = true;
@@ -392,6 +403,7 @@
     if (pinching) return;
     const p = points[0];
     if (start) {
+      tapId = p.identifier; downAt = event.timeStamp;
       origin = {clientX:p.clientX,clientY:p.clientY}; lastY = p.clientY; leftover = 0;
       if (pressed(select) && !range) {
         tracking = true; anchor = index(p); mark(anchor,anchor); magnify(p,anchor,false);
@@ -404,7 +416,7 @@
         }, 380);
       }
     } else if (moving) {
-      if (!dragging && Math.hypot(p.clientX-origin.clientX,p.clientY-origin.clientY)<7) return;
+      if (!dragging && nearStart(p)) return;
       clearTimeout(hold); dragging = true;
       if (anchor !== undefined) {
         bar.style.visibility = 'hidden'; extend(p); return;
@@ -418,10 +430,22 @@
   for (const type of ['touchstart','touchmove','touchend','touchcancel']) {
     screen.addEventListener(type, touch, {capture:true,passive:false});
   }
-  screen.addEventListener('click', () => { if (!pressed(select) && Date.now() > skipClick) term.focus(); });
+  // Block compatibility mouse events before xterm's own mousedown can focus the textarea.
+  for (const type of ['mousedown', 'click']) {
+    screen.addEventListener(type, event => {
+      if (tapId !== null || pinching || Date.now() <= skipClick || event.sourceCapabilities?.firesTouchEvents ||
+          event.pointerType === 'touch') {
+        event.preventDefault(); event.stopImmediatePropagation();
+      } else if (type === 'click' && !pressed(select)) term.focus();
+    }, true);
+  }
   for (const type of ['pointerdown','pointermove','pointerup','pointercancel']) {
     screen.addEventListener(type, event => {
-      if (event.pointerType === 'touch' || !pressed(select) || !event.isPrimary) return;
+      if (event.pointerType === 'touch') {
+        if (type === 'pointerdown') event.preventDefault();
+        return;
+      }
+      if (!pressed(select) || !event.isPrimary) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (type === 'pointerdown') { screen.setPointerCapture(event.pointerId); anchor = index(event); }
       if (anchor === undefined) return;

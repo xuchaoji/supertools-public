@@ -9,6 +9,7 @@ import { pickPrivateKey, privateKeyText, SshConnect, SshHost, SshIdentity, SshSt
 @ComponentV2
 export struct SshHosts {
   @Param reconnect: SshConnect | null = null;
+  @Event bindBack: (handler: (() => boolean) | null) => void = () => {};
   @Event onConnect: (config: SshConnect) => void = () => {};
   @Local rows: SshHost[] = [];
   @Local identities: SshIdentity[] = [];
@@ -37,7 +38,16 @@ export struct SshHosts {
 
   aboutToAppear(): void {
     this.active = true;
+    this.bindBack(() => this.backToHosts());
     this.openInitial();
+  }
+
+  private backToHosts(): boolean {
+    if (!this.editing && !this.identityMode) return false;
+    if (this.busy) return true;
+    this.closeEditor();
+    this.identityMode = false;
+    return true;
   }
 
   private async openInitial(): Promise<void> {
@@ -61,6 +71,7 @@ export struct SshHosts {
 
   aboutToDisappear(): void {
     this.active = false;
+    this.bindBack(null);
     this.clearCredentials();
   }
 
