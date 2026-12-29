@@ -188,8 +188,37 @@ export struct HomePage {
       onClick: (event) => {
         HMRouterMgr.push({ pageUrl: PageNames.STR_CONVERT })
       }
-    }
-    ,
+    },
+    {
+      name: 'JSON 工作台',
+      desc: '格式化、压缩、校验与树形浏览',
+      icon: $r('app.media.lab_json'),
+      onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.JSON_LAB_PAGE }); }
+    },
+    {
+      name: '文本对比',
+      desc: '逐行比较两段文本，查看增删差异',
+      icon: $r('app.media.lab_diff'),
+      onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.TEXT_DIFF_PAGE }); }
+    },
+    {
+      name: '文件哈希',
+      desc: '计算文件摘要并比对校验值',
+      icon: $r('app.media.lab_hash'),
+      onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.FILE_HASH_PAGE }); }
+    },
+    {
+      name: '时间戳与日期',
+      desc: '时间戳转换、日期间隔与加减',
+      icon: $r('app.media.lab_date'),
+      onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.DATE_LAB_PAGE }); }
+    },
+    {
+      name: '正则实验室',
+      desc: '正则表达式匹配、捕获组与替换预览',
+      icon: $r('app.media.lab_regex'),
+      onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.REGEX_LAB_PAGE }); }
+    },
     {
       name: 'Markdown',
       desc: 'Markdown 编辑、预览与本地保存',

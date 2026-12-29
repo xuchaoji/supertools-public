@@ -9,6 +9,7 @@
 | 定位模块、取色器、DSH 面板、广告和隐私入口 | [架构与源码地图](architecture.md) |
 | 加卡片、修壁纸、调整底栏或排查没有折射 | [原生背板与降级](immersive-material.md) |
 | 修改工具显隐、独立任务、打开方式或握姿 | [工具启动](tool-launch.md) |
+| JSON、文本对比、文件哈希、时间戳和正则 | [离线工具](local-labs.md) |
 | 修改桌面快捷卡片、监控卡片、编辑和直达 | [桌面卡片](desktop-widgets.md) |
 | 修改传输、服务恢复、访问记录或统计 | [本地 Web 服务](web-service.md) |
 | Wi-Fi 显式代理、过滤、会话和 HAR | [网络抓包](proxy.md) |

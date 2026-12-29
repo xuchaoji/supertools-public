@@ -4,7 +4,8 @@
     "sourceOption": {
       "workers": [
         "./src/main/ets/workers/CalcWorker.ets",
-        "./src/main/ets/workers/StressWorker.ets"
+        "./src/main/ets/workers/StressWorker.ets",
+        "./src/main/ets/workers/RegexLabWorker.ets"
       ]
     },
     "externalNativeOptions": {

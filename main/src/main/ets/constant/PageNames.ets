@@ -8,6 +8,11 @@ export class PageNames {
   public static readonly SCREEN_RECORD: string = 'ScreenRecordPage';
   public static readonly CALC_PAGE = 'calcPage';
   public static readonly STR_CONVERT = 'stringConvertPage';
+  public static readonly JSON_LAB_PAGE = 'jsonLabPage';
+  public static readonly TEXT_DIFF_PAGE = 'textDiffPage';
+  public static readonly FILE_HASH_PAGE = 'fileHashPage';
+  public static readonly DATE_LAB_PAGE = 'dateLabPage';
+  public static readonly REGEX_LAB_PAGE = 'regexLabPage';
   public static readonly COLOR_PICKER = 'colorPickerPage';
   /** Markdown 笔记（功能 UI 与存储都在 notes_hsp 中） */
   public static readonly MARKDOWN_NOTES_PAGE = 'markdownNotesPage';
