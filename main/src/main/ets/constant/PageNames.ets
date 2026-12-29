@@ -33,6 +33,7 @@ export class PageNames {
   // `resources/base/profile/main_pages.json` 里的页面路径（带 pages/ 前缀），
   // 供 router.pushUrl / router.back 按路径跳转使用。
   public static readonly CPAMC_PAGE: string = 'pages/CpamcPage';
+  public static readonly SSH_PAGE: string = 'pages/SshPage';
   public static readonly PROXY_PAGE: string = 'pages/ProxyPage';
   public static readonly ROUTER_DEMO_PAGE: string = 'pages/RouterDemoPage';
   public static readonly ROUTER_DEMO_DETAIL_PAGE: string = 'pages/RouterDemoDetailPage';

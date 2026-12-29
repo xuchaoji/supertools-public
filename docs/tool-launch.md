@@ -36,19 +36,20 @@
 |---|---|---|---|
 | 网络抓包 | `ProxyAbility` | `singleton` | 系统 Router 的 `pages/ProxyPage` |
 | CPAMC | `CpamcAbility` | `singleton` | 系统 Router 的 `pages/CpamcPage` |
+| SSH 终端 | `SshAbility` | `singleton` | 系统 Router 的 `pages/SshPage` |
 | DSH 面板 | `DSHPanelAbility` | 未显式指定 | 系统 Router 的 `dsh/pages/Index` |
 | HDC 调试 | `HdcAbility` | `singleton` | `PageNames.HDC_DEBUG_PAGE` |
 | Markdown | `MarkdownAbility` | `singleton` | `PageNames.MARKDOWN_NOTES_PAGE` |
 | 本地web服务 | `LocalWebAbility` | `singleton` | `PageNames.LOCAL_WEB_PAGE` |
 | H5 页面打开 | `BrowserAbility` | `multiton` | `PageNames.H5_PAGE` |
 
-- 普通点按读取 `independent.<Ability名>`，未设置默认为 `true`。独立模式使用**当前窗口**的 `UIAbilityContext`，按实际包名 `startAbility`。应用内模式除 DSH、CPAMC、网络抓包使用 `pushUrl` 外，其余四项走 `HMRouterMgr.push` 的 `MainNavigation`。首页启动失败提示用户，不会静默改变偏好。
+- 普通点按读取 `independent.<Ability名>`，未设置默认为 `true`。独立模式使用**当前窗口**的 `UIAbilityContext`，按实际包名 `startAbility`。应用内模式除 DSH、CPAMC、SSH 终端、网络抓包使用 `pushUrl` 外，其余四项走 `HMRouterMgr.push` 的 `MainNavigation`。首页启动失败提示用户，不会静默改变偏好。
 - [首页](../main/src/main/ets/pages/HomePage.ets) 的 `launchMenu` 由卡片右上角「⋯」触发，仅本次传入显式 `true` / `false`，不写配置。菜单和启动区域是兄弟节点，长按留给网格拖拽。其他工具没有这个菜单。
 - 持久切换在「设置 → 工具打开方式」。`launchableTools()` 从 `visibleTools()` 中筛选 `ToolLaunch.supports`；[SettingsLink](../main/src/main/ets/components/SettingsLink.ets) 复制名称数组传参，[二级设置页](../main/src/main/ets/pages/ToolLaunchSettingsPage.ets) 再过滤一次，参数缺失不回退到全部工具。入口隐藏不会删除已存的打开方式。
 
 ## 独立窗口的返回与生命周期
 
-[DSHPanelAbility](../main/src/main/ets/dsh/dshpanelability/DSHPanelAbility.ets) 自行加载面板。CPAMC 由 ToolAbility 直接加载全屏入口，标题返回只退出当前独立任务；应用内则返回原页面。其余四个 Ability 共用 [ToolAbility](../main/src/main/ets/mainability/ToolAbility.ets) 和 [ToolTask](../main/src/main/ets/pages/ToolTask.ets)，通过 `host.abilityInfo.name` 选择内容。不要拿主窗口的全局上下文终止独立窗口，也不要从独立任务直接弹出 `MainNavigation`。
+[DSHPanelAbility](../main/src/main/ets/dsh/dshpanelability/DSHPanelAbility.ets) 自行加载面板。CPAMC、SSH 终端、网络抓包由 [ToolAbility](../main/src/main/ets/mainability/ToolAbility.ets) 直接加载全屏入口，退出页面时只终止当前独立任务；应用内则返回原页面。其余四个 Ability 共用 ToolAbility 和 [ToolTask](../main/src/main/ets/pages/ToolTask.ets)，通过 `host.abilityInfo.name` 选择内容。不要拿主窗口的全局上下文终止独立窗口，也不要从独立任务直接弹出 `MainNavigation`。
 
 | 工具 | 独立窗口的处理 |
 |---|---|
@@ -63,6 +64,8 @@
 
 以 [HomePage](../main/src/main/ets/pages/HomePage.ets) 的 `aboutToAppear`、`handleHiddenEntryCombo`、`visibleTools` 和 [SpKeys](../main/src/main/ets/constant/SpKeys.ets) 为准。
 
+**SSH 终端**：DEV 和正式版新装或从没有 SSH 开关的版本升级均默认隐藏，即使开发者分组已解锁。按「设置 ×3 → 工具箱 ×2 → 设置 ×3」解锁分组（已解锁则跳过），再到「设置 → 开发者入口 → 显示 SSH 终端」单独开启。分组关闭时首页和「工具打开方式」同时隐藏 SSH；重新解锁恢复个人选择。`enable_ssh_visible` 不参与分组解锁判断，不改其他工具、显隐策略版本或 `independent.SshAbility`。仅控制入口，不关闭正在运行的窗口。默认独立任务；应用内使用 `RouterMode.Single` 打开同一无参数页面，不加入桌面快捷项。
+
 CPAMC 的 [客户端](../main/src/main/ets/utils/CpamcClient.ets) 共用实例级会话，退出即关闭。记住登录默认开启，验证成功后写入 `cpamc.endpoints.v1`（最多八个地址，不含密钥，请勿在路径嵌入秘密）；密钥由[系统资产存储](../main/src/main/ets/utils/CpaVault.ets)按地址隔离，限解锁后读取，不同步。恢复最近地址，点连接才发起请求；关闭记住仅本次不写入，移除实例才清除对应密钥。总览和凭据支持本地示例，示例不调用 API。联网后按需读取[额度](../main/src/main/ets/components/CpaQuotas.ets)、[渠道](../main/src/main/ets/components/CpaProviders.ets)、[日志](../main/src/main/ets/components/CpaLogs.ets)和[设置](../main/src/main/ets/components/CpaConfig.ets)。额度每页最多十条，串行查询，停止不撤回在途请求。验证时检查实例切换、密钥更新和删除、空窗口、限流、未授权与断开重连。
 
 - CPAMC 从首页进入 [CpamcPage](../main/src/main/ets/pages/CpamcPage.ets)（系统 Router，`pages/CpamcPage`，无参数），默认独立任务，不加入搜索或桌面快捷项。两种入口复用同一页面布局，WallpaperHost 的 fullScreen 模式不抵消状态栏；回归时核对壁纸底边、深浅色、关闭光感、导航、表单及弹窗。所有 target 单独读取 `enable_cpamc_visible`，缺省关闭；升级不继承其他入口的解锁状态，也不重置已有版本 3 的偏好。若旧版已显示开发者入口，先在设置中关闭，再使用下述组合重新解锁。关闭分组时同步隐藏 CPAMC；显隐不替代服务鉴权。
@@ -74,7 +77,7 @@ CPAMC 的 [客户端](../main/src/main/ets/utils/CpamcClient.ets) 共用实例�
 
 ## 改动与回归清单
 
-1. 增加或改名时同步名称表、首页卡片、[路由常量](../main/src/main/ets/constant/PageNames.ets)、模块清单及 [入口页清单](../main/src/main/resources/base/profile/main_pages.json)。声明启动图标、背景、标签和必要权限范围。改 Ability 名需迁移旧偏好键；新增独立工具要给 `ToolTask` 显式分支，不能误入 Web 默认分支。
+1. 增加或改名时同步名称表、首页卡片、[路由常量](../main/src/main/ets/constant/PageNames.ets)、模块清单及 [入口页清单](../main/src/main/resources/base/profile/main_pages.json)。声明启动图标、背景、标签和必要权限范围。改 Ability 名需迁移旧偏好键；新增独立工具要给 `ToolAbility` 或 `ToolTask` 显式分支，不能误入 Web 默认分支。
 2. 对照新装与已有偏好，检查默认入口、显示后和重新隐藏后的设置列表；通过「⋯」临时反选后，下一次普通点按仍应使用原偏好。重启检查持久配置。
 3. 分别验证重复打开单例与 H5 多实例、笔记编辑返回、Web 记录返回、快捷卡片冷/热启动。切回工具箱应保留原导航状态。
 4. 测试握姿开关、左右手切换、关闭回中；滚动至末尾确认最后一行可滚到悬浮栏上方，点胶囊边缘不触发下方工具，胶囊外仍能滚动。

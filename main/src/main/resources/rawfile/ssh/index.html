@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src resource:; style-src resource: 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>SSH 终端</title>
+  <!-- npm @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0; see LICENSE-xterm, LICENSE-addon-fit. -->
+  <link rel="stylesheet" href="xterm.css">
+  <link rel="stylesheet" href="terminal.css">
+  <script defer src="xterm.js"></script>
+  <script defer src="addon-fit.js"></script>
+  <script defer src="terminal.js"></script>
+</head>
+<body>
+  <main id="screen"></main>
+  <nav aria-label="终端快捷键">
+    <button aria-pressed="false" id="ctrl">Ctrl</button><button aria-pressed="false" id="alt">Alt</button>
+    <button>Esc</button><button>Tab</button><button>←</button><button>↑</button><button>↓</button><button>→</button>
+    <button>Home</button><button>End</button><button>PgUp</button><button>PgDn</button><button>Del</button><button>Enter</button>
+    <button id="select" aria-pressed="false">选取</button><button>复制</button><button>粘贴</button>
+    <button>A−</button><button>A+</button><button>回到底部</button>
+  </nav>
+  <aside hidden role="status"></aside>
+  <dialog>
+    <strong>粘贴到当前会话？</strong>
+    <p>换行可能立即执行命令。请核对内容后再发送。</p>
+    <textarea rows="4" placeholder="在此长按粘贴，或输入文字" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+    <footer><button id="cancel">取消</button><button id="send">确认发送</button></footer>
+  </dialog>
+</body>
+</html>

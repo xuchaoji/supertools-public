@@ -66,6 +66,15 @@
         "exported": false
       },
       {
+        "name": "SshAbility",
+        "label": "$string:task_ssh",
+        "srcEntry": "./ets/mainability/ToolAbility.ets",
+        "startWindowIcon": "$media:chaoji_bust_style",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "singleton",
+        "exported": false
+      },
+      {
         "name": "HdcAbility",
         "label": "$string:task_terminal",
         "srcEntry": "./ets/mainability/ToolAbility.ets",

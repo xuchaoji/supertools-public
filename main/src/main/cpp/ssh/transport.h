@@ -1,0 +1,61 @@
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace sshterm {
+// Allocate directly into final buffers (including a terminating NUL). Do not
+// copy or move short strings containing passwords through the command queue.
+struct Buffer {
+    std::vector<char> bytes;
+    Buffer() = default;
+    Buffer(const Buffer &) = delete;
+    Buffer &operator=(const Buffer &) = delete;
+    ~Buffer();
+    size_t size() const { return bytes.empty() ? 0 : bytes.size() - 1; }
+    const char *data() const { return bytes.empty() ? "" : bytes.data(); }
+};
+struct Credentials {
+    Buffer user, password, key;
+};
+
+// Only the worker touches libssh2 and its socket. The caller owns the thread
+// until completion (or environment teardown); cancel never joins on the UI.
+class Connection {
+public:
+    void start(std::string host, int port);
+    ~Connection();
+    void cancel();
+    bool finished() const { return done.load(); }
+    bool authenticate(std::unique_ptr<Credentials> credentials);
+    bool enqueue(std::unique_ptr<Buffer> input);
+    void resize(int cols, int rows);
+    std::string pollEvent();
+
+private:
+    friend class Worker;
+    enum class Phase { Connecting, AwaitApproval, Authenticating, Ready, Closed };
+    struct Event { std::string type, data; };
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::atomic<bool> stop{false}, done{false};
+    Phase phase = Phase::Connecting;
+    std::deque<Event> events;
+    size_t eventBytes = 0;
+    std::deque<std::unique_ptr<Buffer>> inputs;
+    size_t inputBytes = 0;
+    std::unique_ptr<Credentials> credentials;
+    std::pair<int, int> dimensions{80, 24};
+    std::thread thread;
+
+    void emit(const char *type, std::string data = {});
+    void run(const std::string &host, int port);
+};
+} // namespace sshterm

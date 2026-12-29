@@ -38,3 +38,5 @@ include_directories(
 
 add_subdirectory(hdctools)
 add_subdirectory(game)
+add_subdirectory(ssh_vendor)
+add_subdirectory(ssh)

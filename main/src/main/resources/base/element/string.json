@@ -3,6 +3,7 @@
     { "name": "task_panel", "value": "DSH 面板" },
     { "name": "task_proxy", "value": "网络抓包" },
     { "name": "task_cpamc", "value": "CPAMC" },
+    { "name": "task_ssh", "value": "SSH 终端" },
     { "name": "task_terminal", "value": "HDC 调试" },
     { "name": "task_notes", "value": "Markdown 笔记" },
     { "name": "task_web", "value": "本地 Web 服务" },

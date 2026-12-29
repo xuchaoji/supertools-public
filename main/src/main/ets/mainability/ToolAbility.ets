@@ -24,6 +24,7 @@ export default class ToolAbility extends UIAbility {
     }
     const name = this.context.abilityInfo.name;
     const entry = name === 'ProxyAbility' ? PageNames.PROXY_PAGE :
+      name === 'SshAbility' ? PageNames.SSH_PAGE :
       name === 'CpamcAbility' ? PageNames.CPAMC_PAGE : 'pages/ToolTask';
     const win = stage.getMainWindowSync();
     this.toolWindow = win;
