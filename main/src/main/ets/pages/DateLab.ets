@@ -53,7 +53,6 @@ export struct DateLab {
   }
 
   private convert(ms: number, errorMessage: string): void {
-    this.instant = '';
     if (!Number.isFinite(ms)) {
       Toast.show(errorMessage);
     } else if (!DateLabMath.format(ms, true) || !DateLabMath.format(ms, false)) {
@@ -82,8 +81,8 @@ export struct DateLab {
   }
 
   @Builder
-  field(value: string, hint: string, change: (text: string) => void) {
-    TextInput({ text: value, placeholder: hint })
+  field(value: () => string, hint: string, change: (text: string) => void) {
+    TextInput({ text: value(), placeholder: hint })
       .width('100%')
       .fontSize(14)
       .fontColor($r('sys.color.font_primary'))
@@ -113,14 +112,14 @@ export struct DateLab {
   }
 
   @Builder
-  result(label: string, value: string) {
+  result(label: string, value: () => string) {
     Row({ space: ToolLayout.controlGap }) {
       Column({ space: 3 }) {
         Text(label)
           .fontSize(12)
           .fontColor($r('sys.color.font_secondary'))
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
-        Text(value)
+        Text(value())
           .fontFamily('monospace')
           .fontSize(14)
           .fontColor($r('sys.color.font_primary'))
@@ -128,7 +127,7 @@ export struct DateLab {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      GlassButton({ label: '复制', onAction: () => { this.copy(value); } })
+      GlassButton({ label: '复制', onAction: () => { this.copy(value()); } })
     }.width('100%')
   }
 
@@ -142,24 +141,29 @@ export struct DateLab {
           GlassCard() {
             Column({ space: ToolLayout.controlGap }) {
               this.heading('时间戳或日期时间')
-              Text('输入整数时间戳或 YYYY-MM-DD HH:mm:ss.SSS，可省略时间、秒或毫秒。按输入格式选择下方按钮。')
+              Text('输入整数时间戳，或输入 YYYY-MM-DD HH:mm:ss.SSS（可省略时间、秒或毫秒）。')
                 .fontSize(13)
                 .fontColor($r('sys.color.font_secondary'))
                 .textShadow(ImmersiveStyles.textShadow(this.isDark))
-              this.field(this.input, '时间戳或日期时间', (text: string) => {
-                this.input = text;
-                this.instant = '';
+              this.field(() => this.input, '时间戳或日期时间', (text: string) => {
+                if (text !== this.input) {
+                  this.input = text;
+                  this.instant = '';
+                }
               })
-              this.actions('按秒转换', '按毫秒转换', () => {
-                this.convert(DateLabMath.timestamp(this.input, false), '请输入整数秒时间戳');
-              }, () => {
-                this.convert(DateLabMath.timestamp(this.input, true), '请输入整数毫秒时间戳');
-              })
-              this.actions('按本地时间', '按 UTC 时间', () => {
-                this.convert(DateLabMath.parse(this.input, false), '请输入有效的本地日期时间');
-              }, () => {
-                this.convert(DateLabMath.parse(this.input, true), '请输入有效的 UTC 日期时间');
-              })
+              if (/^[+-]?\d+$/.test(this.input.trim())) {
+                this.actions('按秒转换', '按毫秒转换', () => {
+                  this.convert(DateLabMath.timestamp(this.input, false), '请输入整数秒时间戳');
+                }, () => {
+                  this.convert(DateLabMath.timestamp(this.input, true), '请输入整数毫秒时间戳');
+                })
+              } else if (this.input.trim().length > 0) {
+                this.actions('按本地时间', '按 UTC 时间', () => {
+                  this.convert(DateLabMath.parse(this.input, false), '请输入有效的本地日期时间');
+                }, () => {
+                  this.convert(DateLabMath.parse(this.input, true), '请输入有效的 UTC 日期时间');
+                })
+              }
               GlassButton({ label: '当前时间', fillWidth: true, onAction: () => { this.now(); } }).width('100%')
             }.width('100%').padding(ToolLayout.card)
           }
@@ -168,10 +172,10 @@ export struct DateLab {
             GlassCard() {
               Column({ space: ToolLayout.controlGap }) {
                 this.heading('转换结果')
-                this.result('秒（向下取整）', Math.floor(Number(this.instant) / 1000).toString())
-                this.result('毫秒', this.instant)
-                this.result('本地时间', DateLabMath.format(Number(this.instant), false))
-                this.result('UTC 时间', DateLabMath.format(Number(this.instant), true))
+                this.result('秒（向下取整）', () => Math.floor(Number(this.instant) / 1000).toString())
+                this.result('毫秒', () => this.instant)
+                this.result('本地时间', () => DateLabMath.format(Number(this.instant), false))
+                this.result('UTC 时间', () => DateLabMath.format(Number(this.instant), true))
               }.width('100%').padding(ToolLayout.card)
             }
           }
@@ -179,13 +183,13 @@ export struct DateLab {
           GlassCard() {
             Column({ space: ToolLayout.controlGap }) {
               this.heading('起始日期 · YYYY-MM-DD')
-              this.field(this.start, '起始日期', (text: string) => {
+              this.field(() => this.start, '起始日期', (text: string) => {
                 this.start = text;
                 this.difference = '';
                 this.shifted = '';
               })
               this.heading('结束日期 · YYYY-MM-DD')
-              this.field(this.end, '结束日期', (text: string) => {
+              this.field(() => this.end, '结束日期', (text: string) => {
                 this.end = text;
                 this.difference = '';
               })
@@ -204,10 +208,10 @@ export struct DateLab {
                 }
               }).width('100%')
               if (this.difference !== '') {
-                this.result('结束日期 − 起始日期（天）', this.difference)
+                this.result('结束日期 − 起始日期（天）', () => this.difference)
               }
               this.heading('从起始日期加减天数')
-              this.field(this.days, '整数天数，负数表示往前', (text: string) => {
+              this.field(() => this.days, '整数天数，负数表示往前', (text: string) => {
                 this.days = text;
                 this.shifted = '';
               })
@@ -224,7 +228,7 @@ export struct DateLab {
                 }
               }).width('100%')
               if (this.shifted !== '') {
-                this.result('目标日期', this.shifted)
+                this.result('目标日期', () => this.shifted)
               }
             }.width('100%').padding(ToolLayout.card)
           }
