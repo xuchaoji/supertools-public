@@ -6,6 +6,13 @@ main { flex: 1; min-height: 0; overflow: hidden; background: #0c121b; touch-acti
 #screen .xterm-viewport { background-color: transparent !important; }
 #screen, #screen * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #selection { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+#loupe { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; box-sizing: border-box;
+  border: 1px solid #70c8f6; border-radius: 14px; background: #101c2b; color: #e3edf8;
+  box-shadow: 0 5px 16px #000a; font-family: monospace; white-space: pre; user-select: none; }
+#loupe span { position: absolute; top: 0; height: 100%; display: grid; place-items: center; }
+#loupe .marked { background: #265578; }
+#loupe .target { color: #081624; background: #97e0ff; font-weight: bold; }
+#loupe::after { content: ''; position: absolute; top: 4px; bottom: 4px; left: var(--edge); width: 2px; background: #fff; }
 #copybar { position: absolute; display: flex; padding: 4px; background: #21344a; border: 1px solid #415777; border-radius: 14px; box-shadow: 0 4px 12px #0006; pointer-events: auto; }
 #copybar button { padding: 0 10px; background: transparent; border: 0; min-width: 0; white-space: nowrap; }
 #copybar button:active { background: #304968; }

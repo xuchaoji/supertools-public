@@ -196,6 +196,50 @@
   const cell = n => term.buffer.active.getLine(Math.floor(n / term.cols))?.getCell(n % term.cols);
   const leading = n => cell(n)?.getWidth() === 0 && n % term.cols ? n - 1 : n;
   const trailing = n => n + (cell(n)?.getWidth() === 2 ? 1 : 0);
+  const loupe = document.querySelector('#loupe');
+  function hideLoupe() {
+    loupe.hidden = true;
+    loupe.replaceChildren();
+    bar.style.visibility = 'visible';
+  }
+  function magnify(point, n, leftEdge, fingerY = point.clientY) {
+    if (!range) return;
+    bar.style.visibility = 'hidden';
+    const font = Math.max(19, Math.min(34, Math.round(term.options.fontSize * 1.65)));
+    const pitch = Math.ceil(font * .64), height = font + 20;
+    const width = Math.min(224, innerWidth - 12);
+    const above = Math.min(point.clientY, fingerY) - height - 48;
+    const below = Math.max(point.clientY, fingerY) + 48;
+    const limit = screen.clientHeight - height - 4;
+    let x = point.clientX - width / 2, y = above >= 4 ? above : below;
+    if (above < 4 && below > limit) {
+      // In a short landscape window, use the opposite side rather than cover the finger.
+      x = point.clientX < innerWidth / 2 ? innerWidth - width - 6 : 6;
+      y = fingerY > screen.clientHeight / 2 ? 4 : limit;
+    }
+    loupe.style.left = `${Math.max(6, Math.min(x, innerWidth - width - 6))}px`;
+    loupe.style.top = `${Math.max(0, Math.min(y, limit))}px`;
+    loupe.style.width = `${width}px`;
+    loupe.style.height = `${height}px`;
+    loupe.style.fontSize = `${font}px`;
+    const at = leading(n), col = at % term.cols, base = at - col;
+    const size = cell(at)?.getWidth() === 2 ? 2 : 1;
+    const offset = (width - 2 - size * pitch) / 2;
+    loupe.style.setProperty('--edge', `${offset + (leftEdge ? 0 : size * pitch) - 1}px`);
+    const spans = [], radius = Math.ceil(width / (2 * pitch)) + 1;
+    for (let i = Math.max(0, col - radius); i <= Math.min(term.cols - 1, col + radius); i++) {
+      const pos = base + i, glyph = cell(pos);
+      if (!glyph || !glyph.getWidth()) continue;
+      const span = document.createElement('span');
+      span.style.left = `${offset + (i - col) * pitch}px`;
+      span.style.width = `${glyph.getWidth() * pitch}px`;
+      span.className = pos === at ? 'target' : pos >= range[0] && pos <= range[1] ? 'marked' : '';
+      span.textContent = glyph.isInvisible?.() ? ' ' : glyph.getChars() || ' ';
+      spans.push(span);
+    }
+    loupe.replaceChildren(...spans);
+    loupe.hidden = false;
+  }
   function position() {
     if (!range) return;
     const r = bounds(), h = r.height / term.rows, w = r.width / term.cols;
@@ -213,6 +257,7 @@
     bar.style.top = `${above >= 0 ? above : below + bar.offsetHeight < screen.clientHeight ? below : Math.max(0, screen.clientHeight - bar.offsetHeight)}px`;
   }
   function selecting(value) {
+    hideLoupe();
     clearTimeout(hold); clearInterval(edgeTimer);
     toggle(select, value);
     screen.classList.toggle('selecting', value);
@@ -238,30 +283,38 @@
     }
     selecting(true); mark(a,b); anchor = a;
   }
-  function extend(point) {
+  function extend(point, fingerY = point.clientY, startGrip = false) {
     if (anchor === undefined) return;
-    const drag = () => mark(anchor, index(point));
+    const drag = () => {
+      const end = index(point);
+      mark(anchor, end);
+      magnify(point, end, end < anchor || (end === anchor && startGrip), fingerY);
+    };
     drag(); clearInterval(edgeTimer);
     const r = bounds(), step = point.clientY < r.top + 12 ? -1 : point.clientY > r.bottom - 12 ? 1 : 0;
     if (step) edgeTimer = setInterval(() => { term.scrollLines(step); drag(); }, 85);
   }
   function release() {
+    hideLoupe();
     clearInterval(edgeTimer); anchor = undefined; tracking = false;
     skipClick = Date.now() + 450;
     bar.style.visibility = 'visible'; position();
   }
   for (const grip of [from,to]) {
-    let delta = 0;
+    let delta = 0, dx = 0;
     grip.onpointerdown = e => {
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
       anchor = grip === from ? range[1] : range[0];
       delta = e.clientY - parseFloat(grip.style.top) + (grip === from ? -1 : 1) * bounds().height / term.rows / 2;
-      bar.style.visibility = 'hidden';
+      const n = grip === from ? range[0] : range[1];
+      const rect = bounds();
+      dx = e.clientX - rect.left - (n % term.cols + .5) * rect.width / term.cols;
+      magnify({clientX:e.clientX, clientY:e.clientY-delta}, n, grip === from, e.clientY);
     };
     grip.onpointermove = e => {
-      if (grip.hasPointerCapture(e.pointerId)) extend({clientX:e.clientX,clientY:e.clientY-delta});
+      if (grip.hasPointerCapture(e.pointerId)) extend({clientX:e.clientX-dx,clientY:e.clientY-delta}, e.clientY, grip === from);
     };
-    grip.onpointerup = grip.onpointercancel = release;
+    grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = release;
   }
   function copy() {
     const text = term.getSelection();
@@ -321,11 +374,14 @@
     if (start) {
       origin = {clientX:p.clientX,clientY:p.clientY}; lastY = p.clientY; leftover = 0;
       if (pressed(select) && !range) {
-        tracking = true; anchor = index(p); mark(anchor,anchor);
+        tracking = true; anchor = index(p); mark(anchor,anchor); magnify(p,anchor,false);
       } else {
         clearTimeout(hold);
         if (range) { selecting(false); tracking = true; }
-        hold = setTimeout(() => { word(index(origin)); tracking = true; }, 380);
+        hold = setTimeout(() => {
+          const n = index(origin);
+          word(n); tracking = true; magnify(origin,n,false);
+        }, 380);
       }
     } else if (moving) {
       if (!dragging && Math.hypot(p.clientX-origin.clientX,p.clientY-origin.clientY)<7) return;
