@@ -93,6 +93,11 @@ export class SshSession {
         } else if (ev.type === 'ready' && this.state === 'auth') {
           this.state = 'ready';
           this.message = '已连接';
+        } else if (ev.type === 'truncated' && this.state === 'ready') {
+          this.chunks = [];
+          this.bytes = 0;
+          this.serial++;
+          changed = true;
         } else if (ev.type === 'data' && this.state === 'ready') {
           const chunk = `${this.serial++}:${ev.data}`;
           this.chunks.push(chunk);

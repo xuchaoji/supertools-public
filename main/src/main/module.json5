@@ -68,6 +68,7 @@
       {
         "name": "SshAbility",
         "label": "$string:task_ssh",
+        "backgroundModes": ["dataTransfer"],
         "srcEntry": "./ets/mainability/ToolAbility.ets",
         "startWindowIcon": "$media:chaoji_bust_style",
         "startWindowBackground": "$color:start_window_background",

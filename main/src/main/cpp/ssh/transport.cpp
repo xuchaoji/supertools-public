@@ -23,8 +23,64 @@ using Clock = std::chrono::steady_clock;
 using Deadline = Clock::time_point;
 constexpr size_t INPUT_LIMIT = 256 * 1024;
 constexpr size_t MAX_OUTPUT = 1024 * 1024;
+constexpr size_t MAX_EVENTS = 512;
+constexpr int KEEPALIVE_SECONDS = 20;
 constexpr int AGAIN = LIBSSH2_ERROR_EAGAIN;
 struct Cancelled {};
+
+// Only count scheduled time for live-channel operations. A mobile app may be
+// frozen in poll() and resume long after its original deadline. Do not extend
+// the connect, fingerprint or authentication windows in this way.
+struct LiveBudget {
+    Deadline last = Clock::now();
+    Deadline end = last + 20s;
+    Deadline deadline(bool live)
+    {
+        auto now = Clock::now();
+        if (live && now - last > 2s) end += now - last - 2s;
+        last = now;
+        return end;
+    }
+};
+
+// Track boundaries, not terminal contents. Never resume at a continuation
+// byte, CSI parameter or inside OSC/DCS/APC/PM/SOS payload. The consumer
+// must also reset its parser on the truncated event before accepting data.
+struct Boundary {
+    enum State { Ground, Escape, Intermediate, CSI, OSC, String, StringEscape } state = Ground;
+    unsigned remaining = 0;
+    bool c1 = false;
+    bool safe() const { return remaining == 0 && state == Ground; }
+
+    void accept(unsigned char ch)
+    {
+        if (remaining && (ch & 0xc0) == 0x80) {
+            --remaining;
+            if (!c1 || ch >= 0xa0) return;
+        } else {
+            c1 = ch == 0xc2;
+            remaining = ch >= 0xc2 && ch <= 0xdf ? 1 : ch >= 0xe0 && ch <= 0xef ? 2 :
+                ch >= 0xf0 && ch <= 0xf4 ? 3 : 0;
+            if (ch >= 0x80) return;
+        }
+        if (ch == 0x18 || ch == 0x1a || ch == 0x9c) state = Ground;
+        else if (state == OSC || state == String) {
+            if (ch == 0x1b) state = StringEscape;
+            else if (ch == 7 && state == OSC) state = Ground;
+        } else if (ch == 0x1b) state = Escape;
+        else if (ch == 0x9b) state = CSI;
+        else if (ch == 0x9d) state = OSC;
+        else if (ch == 0x90 || ch == 0x98 || ch == 0x9e || ch == 0x9f) state = String;
+        else if (state == Escape || state == StringEscape) {
+            if (ch == '[') state = CSI;
+            else if (ch == ']') state = OSC;
+            else if (ch == 'P' || ch == 'X' || ch == '^' || ch == '_') state = String;
+            else if (ch >= 0x20 && ch <= 0x2f) state = Intermediate;
+            else if (ch >= 0x30 && ch <= 0x7e) state = Ground;
+        } else if (state == Intermediate && ch >= 0x30 && ch <= 0x7e) state = Ground;
+        else if (state == CSI && ch >= 0x40 && ch <= 0x7e) state = Ground;
+    }
+};
 
 std::string encode(const char *bytes, int length)
 {
@@ -99,16 +155,32 @@ void Connection::resize(int cols, int rows)
     dimensions = {cols, rows};
 }
 
-void Connection::emit(const char *type, std::string data)
+void Connection::emit(const char *type, std::string data, bool restartable)
 {
-    std::unique_lock<std::mutex> lock(mutex);
-    // Backpressure rather than dropping partial UTF-8 or terminal sequences.
-    if (!changed.wait_for(lock, 30s, [&] {
-        return stop || (events.size() < 512 && eventBytes + data.size() <= MAX_OUTPUT);
-    })) throw "SSH 输出积压超时";
+    std::lock_guard<std::mutex> lock(mutex);
     if (stop) throw Cancelled{};
     if (!std::strcmp(type, "ready")) phase = Phase::Ready;
-    events.push_back({type, std::move(data)});
+    if (!std::strcmp(type, "data")) {
+        // Keep reading the socket even if the UI is suspended. Control events
+        // precede the data run; error and closed are appended after it ends.
+        if (events.size() >= MAX_EVENTS || eventBytes + data.size() > MAX_OUTPUT) {
+            size_t first = 0;
+            while (first < events.size() && events[first].type != "data") ++first;
+            size_t keep = first;
+            while (keep < events.size() && (events.size() - keep > MAX_EVENTS / 2 ||
+                eventBytes > MAX_OUTPUT / 2 || !events[keep].restartable)) {
+                eventBytes -= events[keep++].data.size();
+            }
+            events.erase(events.begin() + first, events.begin() + keep);
+            if (!first || events[first - 1].type != "truncated") {
+                events.insert(events.begin() + first, Event{"truncated", ""});
+            }
+            if (events.back().type == "truncated") discardContinuation = true;
+        }
+        if (discardContinuation && !restartable) return;
+        discardContinuation = false;
+    }
+    events.push_back({type, std::move(data), restartable});
     eventBytes += events.back().data.size();
 }
 
@@ -196,7 +268,7 @@ private:
             setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &yes, sizeof(yes));
             setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
 #if defined(TCP_KEEPIDLE) && defined(TCP_KEEPINTVL) && defined(TCP_KEEPCNT)
-            int idle = 15, interval = 5, count = 3;
+            int idle = 45, interval = 15, count = 5;
             setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
             setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
             setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
@@ -230,11 +302,11 @@ private:
         }
     }
 
-    template<class Fn> void retry(Fn operation, const char *error)
+    template<class Fn> void retry(Fn operation, const char *error, bool live = false)
     {
-        auto end = Clock::now() + 20s;
+        LiveBudget budget;
         for (;;) {
-            check(end);
+            check(budget.deadline(live));
             auto rc = operation();
             if (rc == 0) return;
             if (rc != AGAIN) throw error;
@@ -283,7 +355,7 @@ private:
         retry([&] { return libssh2_channel_request_pty_ex(channel, "xterm-256color", 14, nullptr, 0,
             current.first, current.second, 0, 0); }, "SSH 服务器拒绝 PTY");
         retry([&] { return libssh2_channel_shell(channel); }, "SSH 服务器拒绝 Shell");
-        libssh2_keepalive_config(session, 1, 30);
+        libssh2_keepalive_config(session, 1, KEEPALIVE_SECONDS);
         owner.emit("ready");
     }
 
@@ -298,9 +370,9 @@ private:
             owner.inputBytes -= input->size();
         }
         size_t offset = 0;
-        auto end = Clock::now() + 20s;
+        LiveBudget budget;
         while (offset < input->size()) {
-            check(end);
+            check(budget.deadline(true));
             // On EAGAIN libssh2 requires exactly the same pointer and length.
             auto n = libssh2_channel_write(channel, input->data() + offset, input->size() - offset);
             if (n > 0) offset += static_cast<size_t>(n);
@@ -312,24 +384,33 @@ private:
 
     void pump()
     {
-        auto nextPing = Clock::now() + 30s;
+        auto nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
+        Boundary boundary;
         char buffer[16384];
         while (!owner.stop) {
             auto target = size();
             if (target != current) {
                 retry([&] { return libssh2_channel_request_pty_size(channel, target.first, target.second); },
-                    "SSH 终端尺寸调整失败");
+                    "SSH 终端尺寸调整失败", true);
                 current = target;
             }
             if (Clock::now() >= nextPing) {
                 int seconds = 0;
-                retry([&] { return libssh2_keepalive_send(session, &seconds); }, "SSH 保活失败");
-                nextPing = Clock::now() + std::chrono::seconds(std::max(1, seconds));
+                retry([&] { return libssh2_keepalive_send(session, &seconds); }, "SSH 保活失败", true);
+                nextPing = Clock::now() + std::chrono::seconds(std::clamp(seconds, 1, KEEPALIVE_SECONDS));
             }
             bool sent = writeInput();
             auto n = libssh2_channel_read(channel, buffer, sizeof(buffer));
             if (n > 0) {
-                owner.emit("data", encode(buffer, static_cast<int>(n)));
+                // Split a leading continuation from the first safe suffix,
+                // keeping normal foreground playback byte-for-byte intact.
+                int pos = 0;
+                while (pos < n && !boundary.safe()) boundary.accept(buffer[pos++]);
+                if (pos) owner.emit("data", encode(buffer, pos), false);
+                if (pos < n) {
+                    owner.emit("data", encode(buffer + pos, static_cast<int>(n) - pos));
+                    for (; pos < n; ++pos) boundary.accept(buffer[pos]);
+                }
                 continue;
             }
             if (libssh2_channel_eof(channel)) return;

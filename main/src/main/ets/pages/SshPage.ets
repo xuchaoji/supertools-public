@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { SafeArea } from '../utils/SafeArea';
 import { ToolLayout } from '../utils/ToolLayout';
 import { Toast } from '../utils/Toast';
+import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
 import { SshConnect } from '../ssh/SshStore';
 import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
@@ -16,6 +17,7 @@ const TERM_BG: string = '#0C121B';
 const TERM_INK: string = '#E3EDF8';
 const TERM_SUB: string = '#8FA3B9';
 const TERM_ACCENT: string = '#7DD3FC';
+let windowSequence: number = 0;
 
 @Entry
 @ComponentV2
@@ -24,6 +26,42 @@ struct SshPage {
   @Local active: number = -1;
   @Local reconnect: SshConnect | null = null;
   private timer: number = -1;
+  @Local foreground: boolean = true;
+  private owner: number = ++windowSequence;
+  private transferring: boolean = false;
+
+  onPageHide(): void {
+    this.foreground = false;
+    this.stopPolling();
+    this.restartTimer();
+    this.updateTransfer();
+  }
+
+  onPageShow(): void {
+    this.foreground = true;
+    this.stopPolling();
+    this.sessions.forEach((s: SshSession) => s.read());
+    this.updateTransfer();
+    this.restartTimer();
+    if (this.active !== -1) this.applyTermBars(true);
+  }
+
+  private stopPolling(): void {
+    clearInterval(this.timer);
+    this.timer = -1;
+  }
+
+  private updateTransfer(): void {
+    const connected = this.sessions.some((s: SshSession) => s.state !== 'closed');
+    if (connected === this.transferring) return;
+    this.transferring = connected;
+    const ctx = connected ? this.getUIContext().getHostContext() as common.UIAbilityContext : null;
+    BackgroundServiceManager.setSshActive(this.owner, ctx).then((ok: boolean) => {
+      if (connected && !ok && this.transferring && this.foreground) {
+        Toast.show('后台传输不可用，切到后台后连接可能中断');
+      }
+    });
+  }
   private termWin: window.Window | null = null;
   private barsReady: boolean = false;
   private barsWantDark: boolean = false;
@@ -40,21 +78,22 @@ struct SshPage {
   }
 
   private shutdown(): void {
-    clearInterval(this.timer);
-    this.timer = -1;
+    this.stopPolling();
     this.sessions.forEach((s: SshSession) => s.close());
     this.sessions = [];
+    this.updateTransfer();
   }
 
   private restartTimer(): void {
     if (this.timer !== -1 || this.sessions.length === 0) return;
     this.timer = setInterval(() => {
       this.sessions.forEach((s: SshSession) => s.read());
+      this.updateTransfer();
       if (this.sessions.every((s: SshSession) => s.state === 'closed')) {
         clearInterval(this.timer);
         this.timer = -1;
       }
-    }, 50);
+    }, this.foreground ? 50 : 250);
   }
 
   private restoreBars(): void {
@@ -169,6 +208,7 @@ struct SshPage {
   private remove(s: SshSession, retry: boolean = false): void {
     s.close();
     this.sessions = this.sessions.filter((other: SshSession) => other.id !== s.id);
+    this.updateTransfer();
     this.reconnect = retry ? s.target : null;
     this.showHosts();
   }
@@ -334,7 +374,7 @@ struct SshPage {
         this.sessionChips()
       }
       if (s.state === 'ready') {
-        SshTerminal({ sessionId: s.id, output: s.output,
+        SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground,
           onInput: (text: string) => s.send(text),
           onResize: (cols: number, rows: number) => s.resize(cols, rows) })
           .width('100%').layoutWeight(1)

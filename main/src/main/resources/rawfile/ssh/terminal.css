@@ -1,23 +1,44 @@
 :root { color-scheme: dark; font: 14px system-ui, sans-serif; color: #d8e3f0; background: #0c121b; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; background: #0c121b; }
-main { flex: 1; min-height: 0; overflow: hidden; background: #0c121b; }
-main.selecting { touch-action: none; }
-#screen .xterm { height: 100%; padding: 10px 6px 6px 12px; }
+main { flex: 1; min-height: 0; overflow: hidden; background: #0c121b; touch-action: none; overscroll-behavior: contain; }
+#screen .xterm { box-sizing: border-box; height: 100%; padding: 6px 4px 3px 8px; }
 #screen .xterm-viewport { background-color: transparent !important; }
 nav, footer { display: flex; gap: 7px; }
-nav { flex: none; padding: 8px 10px 9px; overflow-x: auto; scrollbar-width: none; background: #111a26; border-top: 1px solid rgba(148, 180, 214, 0.12); }
-nav::-webkit-scrollbar { display: none; }
+nav { --gap: 5px; --key: 38px; flex: none; padding: 5px 6px; gap: var(--gap); background: #111a26; border-top: 1px solid rgba(148, 180, 214, 0.12); }
+#keys, #fixed { display: grid; gap: var(--gap); grid-template-rows: repeat(2, var(--key)); }
+#keys { flex: 1; min-width: 0; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+#keys::-webkit-scrollbar { display: none; }
+#fixed { grid-template-columns: repeat(2, var(--key)); padding-left: var(--gap); border-left: 1px solid #304359; }
+nav.compact #keys, nav.compact #fixed { grid-template-rows: var(--key); grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); }
+nav.compact #fixed { grid-template-columns: repeat(4, var(--key)); }
+nav button { min-width: var(--key); padding: 0 7px; height: var(--key); white-space: nowrap; touch-action: pan-x; }
+#fixed button { min-width: 0; padding: 0; font-size: 12px; background: #20364a; color: #b6e4fb; }
+#fixed button:active { background: #326182; }
+#smaller, #larger { font-size: 15px !important; }
+@media (max-height: 250px), (max-width: 300px) {
+  nav { --key: 32px; --gap: 3px; padding: 3px; }
+}
 button { font: 500 13px/1 system-ui, sans-serif; color: #d2dfef; background: #1a2738; border: 1px solid rgba(148, 180, 214, 0.12); padding: 0 11px; border-radius: 10px; min-width: 40px; height: 38px; flex: none; touch-action: manipulation; }
 button:active { background: #2a3d53; }
 button[aria-pressed=true] { color: #08131f; background: #7dd3fc; border-color: #7dd3fc; font-weight: 600; }
 #ctrl, #alt { font-weight: 600; }
 aside { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 12px; white-space: nowrap; background: #1c2c40; color: #e5eef8; border: 1px solid rgba(148, 180, 214, 0.18); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32); font-size: 12px; z-index: 20; pointer-events: none; }
-dialog { color: #dce7f3; background: #142131; border: 1px solid rgba(148, 180, 214, 0.18); border-radius: 18px; width: min(84vw, 420px); max-height: 85vh; overflow: auto; padding: 18px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5); }
+dialog { color: #dce7f3; background: #142131; border: 1px solid rgba(148, 180, 214, 0.18); border-radius: 18px; box-sizing: border-box; width: min(94vw, 460px); max-height: var(--dialog-height, 90vh); overflow: auto; padding: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5); }
 dialog::backdrop { background: rgba(4, 8, 14, 0.68); backdrop-filter: blur(4px); }
 p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: #91a4ba; }
 dialog textarea { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px; border-radius: 10px; border: 1px solid #263b52; background: #0c121b; color: #dce7f3; font: 13px/1.5 monospace; resize: none; }
 footer { justify-content: flex-end; gap: 8px; padding: 12px 0 0; }
 footer button { min-width: 72px; }
 #cancel { background: #1a2738; }
-#send { color: #07121d; background: #38bdf8; border-color: #38bdf8; font-weight: 600; }
+#send, #apply { color: #07121d; background: #38bdf8; border-color: #38bdf8; font-weight: 600; }
+#editor[open] { display: flex; flex-direction: column; }
+#choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); overflow-y: auto; min-height: 48px; gap: 5px; margin: 10px 0; }
+#editor button { padding: 0 4px; font-size: 12px; min-width: 0; }
+#moves, #editor footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+#editor button:disabled { opacity: .42; }
+@media (max-height: 275px) {
+  #editor[open] { display: block; }
+  #editor p { display: none; }
+  #choices { max-height: 34vh; }
+}

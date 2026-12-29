@@ -5,10 +5,18 @@
   const dialog = document.querySelector('dialog');
   const preview = dialog.querySelector('textarea');
   const status = document.querySelector('aside');
+  const keys = document.querySelector('#keys');
+  const fold = document.querySelector('#fold');
+  const editor = document.querySelector('#editor');
+  const choices = document.querySelector('#choices');
+  const buttons = new Map(Array.from(keys.children, b => [b.textContent, b]));
+  const defaults = [...buttons.keys()];
+  let order = [...defaults], collapsed = false;
   let notice;
   function hint(message) {
     status.textContent = message;
     status.hidden = false;
+    status.style.bottom = `${nav.offsetHeight + 8}px`;
     clearTimeout(notice);
     notice = setTimeout(() => { status.hidden = true; }, 1800);
   }
@@ -47,8 +55,53 @@
       }
     });
   }
+  function fitViewport() {
+    const height = Math.floor(Math.min(window.visualViewport?.height || innerHeight, innerHeight));
+    if (height > 0) {
+      document.body.style.height = `${height}px`;
+      document.documentElement.style.setProperty('--dialog-height', `${Math.max(80, height - 16)}px`);
+    }
+    refit();
+  }
   new ResizeObserver(refit).observe(screen);
-  window.addEventListener('load', refit);
+  window.addEventListener('resize', fitViewport);
+  window.visualViewport?.addEventListener('resize', fitViewport);
+  function placeKeys() {
+    keys.append(...order.map(key => buttons.get(key)));
+    keys.scrollLeft = 0;
+    nav.classList.toggle('compact', collapsed);
+    fold.textContent = collapsed ? '展开' : '收起';
+    fold.setAttribute('aria-expanded', String(!collapsed));
+    refit();
+  }
+  function save() {
+    try {
+      window.sshBridge.saveSettings(JSON.stringify({ fontSize: term.options.fontSize, collapsed, order }));
+    } catch { hint('设置仅在本次会话生效'); }
+  }
+  window.addEventListener('load', () => {
+    try {
+      const pref = JSON.parse(window.sshBridge.settings() || '{}');
+      if (Array.isArray(pref.order) && pref.order.length === defaults.length &&
+          new Set(pref.order).size === defaults.length && pref.order.every(key => buttons.has(key))) {
+        order = pref.order;
+      }
+      if (typeof pref.collapsed === 'boolean') collapsed = pref.collapsed;
+      if (Number.isInteger(pref.fontSize) && pref.fontSize >= 9 && pref.fontSize <= 26) {
+        term.options.fontSize = pref.fontSize;
+      }
+    } catch { /* Earlier clients and corrupt preferences use the offline defaults. */ }
+    placeKeys();
+    fitViewport();
+  }, { once: true });
+  function fontSize(value) {
+    const size = Math.max(9, Math.min(26, Math.round(value)));
+    if (term.options.fontSize !== size) {
+      term.options.fontSize = size;
+      refit();
+    }
+    hint(`字号 ${size}`);
+  }
   // Bytes, not independently decoded strings: xterm keeps UTF-8 and ANSI state across writes.
   let last = -1;
   window.sshWrite = blocks => {
@@ -59,8 +112,9 @@
       const raw = atob(item.slice(at + 1));
       const data = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
-      if (last >= 0 && seq !== last + 1) {
-        term.write('\x18\x1b[0m\r\n[部分输出已截断]\r\n');
+      if (seq !== last + 1) {
+        // Feed CAN + RIS through the same byte decoder, even when the first retained block is not #0.
+        term.write(new TextEncoder().encode('\x18\x1bc\r\n[部分输出已截断]\r\n'));
       }
       term.write(data);
       last = seq;
@@ -134,6 +188,63 @@
     screen.classList.toggle('selecting', value);
     anchor = undefined;
   }
+  // Own touch scrolling, not wheel emulation: the gesture must never type into the remote shell.
+  let lastY = 0, leftover = 0, pinching = false, startGap = 0, startSize = 14, dragging = false;
+  function gap(points) {
+    return Math.hypot(points[0].clientX - points[1].clientX, points[0].clientY - points[1].clientY);
+  }
+  function touch(event) {
+    // Different xterm rows/glyphs have different targets. targetTouches alone loses the second finger.
+    const points = event.touches ? Array.from(event.touches).filter(p => screen.contains(p.target)) : event.targetTouches;
+    const start = event.type === 'touchstart';
+    const moving = event.type === 'touchmove';
+    if (pressed(select)) {
+      event.stopImmediatePropagation();
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+    // Prevent xterm's own touch handler from applying a second scroll or focus after a drag.
+    event.stopImmediatePropagation();
+    if (points.length >= 2 || pinching || dragging || moving) {
+      if (event.cancelable) event.preventDefault();
+    }
+    if (event.type === 'touchcancel' || points.length === 0) {
+      if (pinching) save();
+      dragging = pinching = false;
+      leftover = 0;
+      return;
+    }
+    if (points.length >= 2) {
+      if (!pinching || start) {
+        startGap = Math.max(1, gap(points));
+        startSize = term.options.fontSize;
+        pinching = true;
+      } else if (moving) {
+        fontSize(startSize * gap(points) / startGap);
+      }
+      return;
+    }
+    if (pinching) return; // Wait for both fingers to lift before another pan.
+    if (start) {
+      lastY = points[0].clientY;
+      leftover = 0;
+    } else if (moving) {
+      dragging = true;
+      const y = points[0].clientY;
+      const line = screen.querySelector('.xterm-screen').getBoundingClientRect().height / term.rows || 18;
+      leftover += lastY - y;
+      lastY = y;
+      const lines = Math.trunc(leftover / line);
+      if (lines) {
+        term.scrollLines(lines);
+        leftover -= lines * line;
+      }
+    }
+  }
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    screen.addEventListener(type, touch, { capture: true, passive: false });
+  }
+  screen.addEventListener('click', () => { if (!pressed(select)) term.focus(); });
   function index(event) {
     const rect = screen.querySelector('.xterm-screen').getBoundingClientRect();
     const col = Math.max(0, Math.min(term.cols - 1, Math.floor((event.clientX - rect.left) * term.cols / rect.width)));
@@ -167,11 +278,57 @@
     catch { hint('系统未允许复制'); }
     finally { field.remove(); }
   }
+  let draft = [], chosen = 0;
+  function drawEditor() {
+    const cells = draft.map((key, index) => {
+      const cell = document.createElement('button');
+      cell.textContent = key;
+      toggle(cell, chosen === index);
+      cell.onclick = () => { chosen = index; drawEditor(); };
+      return cell;
+    });
+    choices.replaceChildren(...cells);
+    cells[chosen].scrollIntoView({ block: 'nearest' });
+    document.querySelector('#first').disabled = document.querySelector('#earlier').disabled = chosen === 0;
+    document.querySelector('#later').disabled = chosen === draft.length - 1;
+  }
+  function move(to) {
+    if (to < 0 || to >= draft.length) return;
+    draft.splice(to, 0, draft.splice(chosen, 1)[0]);
+    chosen = to;
+    drawEditor();
+  }
+  document.querySelector('#first').onclick = () => move(0);
+  document.querySelector('#earlier').onclick = () => move(chosen - 1);
+  document.querySelector('#later').onclick = () => move(chosen + 1);
+  document.querySelector('#reset').onclick = () => { draft = [...defaults]; chosen = 0; drawEditor(); };
+  document.querySelector('#discard').onclick = () => editor.close();
+  document.querySelector('#apply').onclick = () => {
+    order = draft;
+    placeKeys();
+    save();
+    editor.close();
+  };
   nav.addEventListener('pointerdown', event => event.preventDefault());
   nav.addEventListener('click', event => {
     const button = event.target;
     if (button.tagName !== 'BUTTON') return;
     const key = button.textContent;
+    if (button === fold) {
+      collapsed = !collapsed;
+      placeKeys();
+      save();
+      return;
+    }
+    if (button.id === 'arrange') {
+      resetMods();
+      selecting(false);
+      draft = [...order];
+      chosen = 0;
+      editor.showModal();
+      drawEditor();
+      return;
+    }
     if (button === ctrl || button === alt) { toggle(button); term.focus(); return; }
     if (button === select) {
       selecting(!pressed(select));
@@ -182,9 +339,9 @@
     if (key === '粘贴') return openPaste('');
     if (key === '回到底部') return term.scrollToBottom();
     if (key === 'A−' || key === 'A+') {
-      term.options.fontSize = Math.max(9, Math.min(26, term.options.fontSize + (key === 'A+' ? 1 : -1)));
-      refit();
-      return hint(`字号 ${term.options.fontSize}`);
+      fontSize(term.options.fontSize + (key === 'A+' ? 1 : -1));
+      save();
+      return;
     }
     const cursor = { '↑': 'A', '↓': 'B', '→': 'C', '←': 'D', Home: 'H', End: 'F' }[key];
     const mod = 1 + (pressed(ctrl) ? 4 : 0) + (pressed(alt) ? 2 : 0);

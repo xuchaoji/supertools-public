@@ -42,20 +42,24 @@ public:
 private:
     friend class Worker;
     enum class Phase { Connecting, AwaitApproval, Authenticating, Ready, Closed };
-    struct Event { std::string type, data; };
+    struct Event {
+        std::string type, data;
+        bool restartable = true;
+    };
     std::mutex mutex;
     std::condition_variable changed;
     std::atomic<bool> stop{false}, done{false};
     Phase phase = Phase::Connecting;
     std::deque<Event> events;
     size_t eventBytes = 0;
+    bool discardContinuation = false;
     std::deque<std::unique_ptr<Buffer>> inputs;
     size_t inputBytes = 0;
     std::unique_ptr<Credentials> credentials;
     std::pair<int, int> dimensions{80, 24};
     std::thread thread;
 
-    void emit(const char *type, std::string data = {});
+    void emit(const char *type, std::string data = {}, bool restartable = true);
     void run(const std::string &host, int port);
 };
 } // namespace sshterm

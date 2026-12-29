@@ -15,12 +15,18 @@
 <body>
   <main id="screen"></main>
   <nav aria-label="终端快捷键">
+    <div id="keys">
     <button aria-pressed="false" id="ctrl">Ctrl</button><button aria-pressed="false" id="alt">Alt</button>
     <button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button>
     <button>/</button><button>-</button><button>_</button><button>|</button><button>~</button><button>$</button>
     <button>Home</button><button>End</button><button>PgUp</button><button>PgDn</button><button>Del</button><button>Enter</button>
     <button id="select" aria-pressed="false">选取</button><button>复制</button><button>粘贴</button>
-    <button>A−</button><button>A+</button><button>回到底部</button>
+    <button>回到底部</button>
+    </div>
+    <div id="fixed">
+      <button id="smaller" aria-label="减小字号">A−</button><button id="larger" aria-label="增大字号">A+</button>
+      <button id="arrange">排序</button><button id="fold" aria-expanded="true">收起</button>
+    </div>
   </nav>
   <aside hidden role="status"></aside>
   <dialog>
@@ -28,6 +34,15 @@
     <p>换行可能立即执行命令。请核对内容后再发送。</p>
     <textarea rows="4" placeholder="在此长按粘贴，或输入文字" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
     <footer><button id="cancel">取消</button><button id="send">确认发送</button></footer>
+  </dialog>
+  <dialog id="editor" aria-labelledby="edit-title">
+    <strong id="edit-title">排列快捷键</strong>
+    <p>选中后移动，展开时每列从上到下排列。字号、排序和收起始终固定。</p>
+    <div id="choices"></div>
+    <div id="moves">
+      <button id="first">置顶</button><button id="earlier">前移</button><button id="later">后移</button>
+    </div>
+    <footer><button id="reset">恢复默认</button><button id="discard">取消</button><button id="apply">完成</button></footer>
   </dialog>
 </body>
 </html>

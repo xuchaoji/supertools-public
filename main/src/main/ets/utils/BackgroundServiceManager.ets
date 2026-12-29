@@ -4,7 +4,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 /**
- * Web 服务、调试代理与录屏共用的连续后台任务协调器。
+ * Web 服务、SSH、调试代理与录屏共用的连续后台任务协调器。
  * 这是项目中唯一允许直接调用 start/stopBackgroundRunning 的 owner。
  */
 export class BackgroundServiceManager {
@@ -20,6 +20,20 @@ export class BackgroundServiceManager {
   private static taskActive: boolean = false;
   private static currentMode: number = -1;
   private static context: common.UIAbilityContext | null = null;
+  private static runningContext: common.UIAbilityContext | null = null;
+  private static sshOwners: Map<number, common.UIAbilityContext> = new Map();
+
+  // 只在 SSH PTY 已建立时申请；独立窗口不能覆盖 MainAbility 的 context。
+  static async setSshActive(owner: number, ctx: common.UIAbilityContext | null): Promise<boolean> {
+    if (ctx) {
+      BackgroundServiceManager.sshOwners.set(owner, ctx);
+    } else if (!BackgroundServiceManager.sshOwners.delete(owner)) {
+      return true;
+    }
+    await BackgroundServiceManager.enqueueRefresh(ctx !== null);
+    return BackgroundServiceManager.taskActive && BackgroundServiceManager.currentMode ===
+      backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
+  }
 
   /** 串行化 start/stop，避免 Web 与录屏同时切换造成竞态。 */
   private static transitionQueue: Promise<void> = Promise.resolve();
@@ -71,34 +85,34 @@ export class BackgroundServiceManager {
     if (BackgroundServiceManager.isRecording) {
       return backgroundTaskManager.BackgroundMode.AUDIO_RECORDING;
     }
-    if (BackgroundServiceManager.isServerRunning || BackgroundServiceManager.proxyActive) {
+    if (BackgroundServiceManager.isServerRunning || BackgroundServiceManager.proxyActive ||
+      BackgroundServiceManager.sshOwners.size > 0) {
       return backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
     }
     return -1;
   }
 
   private static async refreshBackgroundState(userInitiated: boolean): Promise<void> {
-    const context: common.UIAbilityContext | null = BackgroundServiceManager.context;
-    if (!context) {
-      throw new Error('BackgroundServiceManager 未初始化 Context');
-    }
-
     const targetMode: number = BackgroundServiceManager.getTargetMode();
+    const running = BackgroundServiceManager.runningContext;
     if (targetMode < 0) {
-      await BackgroundServiceManager.stopTaskIfActive(context);
+      if (running) await BackgroundServiceManager.stopTaskIfActive(running);
       await BackgroundServiceManager.cancelNotification();
       return;
     }
+
+    const sshOnly = !BackgroundServiceManager.isRecording && !BackgroundServiceManager.isServerRunning &&
+      !BackgroundServiceManager.proxyActive;
+    const context = sshOnly ? Array.from(BackgroundServiceManager.sshOwners.values())[0] : BackgroundServiceManager.context;
+    if (!context) throw new Error('BackgroundServiceManager 未初始化 Context');
 
     if (userInitiated) {
       await BackgroundServiceManager.ensureNotificationPermission(context);
     }
 
     // 已有任务且模式发生变化：先停止旧模式，再申请新模式。
-    if (BackgroundServiceManager.taskActive && BackgroundServiceManager.currentMode !== targetMode) {
-      await backgroundTaskManager.stopBackgroundRunning(context);
-      BackgroundServiceManager.taskActive = false;
-      BackgroundServiceManager.currentMode = -1;
+    if (running && (running !== context || BackgroundServiceManager.currentMode !== targetMode)) {
+      await BackgroundServiceManager.stopTaskIfActive(running);
       console.info('[BackgroundService] 已停止旧后台模式，准备切换');
     }
 
@@ -107,6 +121,7 @@ export class BackgroundServiceManager {
       await backgroundTaskManager.startBackgroundRunning(context,
         targetMode as backgroundTaskManager.BackgroundMode, wantAgentObj);
       BackgroundServiceManager.taskActive = true;
+      BackgroundServiceManager.runningContext = context;
       BackgroundServiceManager.currentMode = targetMode;
       console.info(`[BackgroundService] 后台任务启动成功，mode=${targetMode}`);
     }
@@ -123,6 +138,7 @@ export class BackgroundServiceManager {
     }
 
     await backgroundTaskManager.stopBackgroundRunning(context);
+    BackgroundServiceManager.runningContext = null;
     BackgroundServiceManager.taskActive = false;
     BackgroundServiceManager.currentMode = -1;
     console.info('[BackgroundService] 所有后台服务已停止');
@@ -151,7 +167,7 @@ export class BackgroundServiceManager {
   }
 
   private static async publishNotification(): Promise<void> {
-    const context: common.UIAbilityContext | null = BackgroundServiceManager.context;
+    const context: common.UIAbilityContext | null = BackgroundServiceManager.runningContext;
     if (!context) {
       return;
     }
@@ -162,6 +178,7 @@ export class BackgroundServiceManager {
     if (BackgroundServiceManager.isRecording) services.push('录屏中');
     if (BackgroundServiceManager.isServerRunning) services.push(`本地服务: ${BackgroundServiceManager.currentServiceInfo}`);
     if (BackgroundServiceManager.proxyActive) services.push('网络抓包代理已开启');
+    if (BackgroundServiceManager.sshOwners.size > 0) services.push('SSH 终端已连接');
     const text: string = services.join(' · ');
 
     try {

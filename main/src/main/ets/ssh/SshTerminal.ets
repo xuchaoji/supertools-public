@@ -1,5 +1,26 @@
 import { webview } from '@kit.ArkWeb';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { PreferencesUtil } from '@pura/harmony-utils';
+
+interface TerminalSettings {
+  fontSize: number;
+  collapsed: boolean;
+  order: string[];
+}
+
+const SETTINGS_KEY = 'ssh.terminal.layout.v1';
+const KEYS: string[] = ['Ctrl', 'Alt', 'Esc', 'Tab', '↑', '↓', '←', '→', '/', '-', '_', '|', '~', '$',
+  'Home', 'End', 'PgUp', 'PgDn', 'Del', 'Enter', '选取', '复制', '粘贴', '回到底部'];
+
+function checkedSettings(raw: string): string {
+  if (typeof raw !== 'string' || raw.length > 1024) return '';
+  const value = JSON.parse(raw) as TerminalSettings;
+  if (!Number.isInteger(value.fontSize) || value.fontSize < 9 || value.fontSize > 26 ||
+    typeof value.collapsed !== 'boolean' || !Array.isArray(value.order) || value.order.length !== KEYS.length ||
+    !KEYS.every((key: string) => value.order.includes(key))) return '';
+  const clean: TerminalSettings = { fontSize: value.fontSize, collapsed: value.collapsed, order: value.order };
+  return JSON.stringify(clean);
+}
 
 class TerminalBridge {
   private send: (data: string) => void;
@@ -8,6 +29,20 @@ class TerminalBridge {
   constructor(send: (data: string) => void, size: (cols: number, rows: number) => void) {
     this.send = send;
     this.size = size;
+  }
+
+  settings(): string {
+    try { return checkedSettings(PreferencesUtil.getStringSync(SETTINGS_KEY, '{}')) || '{}'; }
+    catch (_) { return '{}'; }
+  }
+
+  saveSettings(raw: string): boolean {
+    try {
+      const clean = checkedSettings(raw);
+      if (!clean) return false;
+      PreferencesUtil.putSync(SETTINGS_KEY, clean);
+      return true;
+    } catch (_) { return false; }
   }
 
   input(data: string): void {
@@ -28,6 +63,7 @@ class TerminalBridge {
 export struct SshTerminal {
   @Param sessionId: number = 0;
   @Param output: string = '';
+  @Param foreground: boolean = true;
   @Event onInput: (data: string) => void = () => {};
   @Event onResize: (cols: number, rows: number) => void = () => {};
   @Local private failed: boolean = false;
@@ -62,13 +98,13 @@ export struct SshTerminal {
     }
   }
 
-  @Monitor('output')
+  @Monitor('output', 'foreground')
   outputChanged(): void {
     this.flush();
   }
 
   private flush(): void {
-    if (!this.ready || this.busy || this.failed || this.mountedId !== this.sessionId || !this.output) {
+    if (!this.foreground || !this.ready || this.busy || this.failed || this.mountedId !== this.sessionId || !this.output) {
       return;
     }
     // Only send unseen blocks. At most one script in flight; the next pass sees the latest window.
@@ -133,7 +169,7 @@ export struct SshTerminal {
         })
         .onControllerAttached(() => {
           try {
-            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize']);
+            this.controller.registerJavaScriptProxy(this.bridge, 'sshBridge', ['input', 'resize', 'settings', 'saveSettings']);
           } catch {
             this.failed = true;
           }
