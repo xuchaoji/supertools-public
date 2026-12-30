@@ -54,3 +54,33 @@ export function packTools(items: ToolCardItem[], sizes: Record<string, number>, 
   }
   return slots;
 }
+
+// 命中使用稳定的原始行；间隙和边缘死区保留上一次预览，只有进入源卡核心才撤销。
+export function dragTarget(slots: ToolSlot[], source: number, previous: string,
+  width: number, x: number, y: number): string {
+  if (source < 0 || source >= slots.length || x < 0 || x >= width || y < 0) return previous;
+  let last = -1;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (s.y > y) break;
+    if (y < s.y + 10 || y >= s.y + s.height - 10) continue;
+    last = i;
+    const inset = Math.min(10, s.width * 0.12);
+    if (x >= s.x + inset && x < s.x + s.width - inset) {
+      return i === source ? '' : String(s.item.name);
+    }
+  }
+  if (last < 0) return previous;
+  const free = slots[last].x + slots[last].width + 8;
+  if (x < free + 8 || free + slots[source].width > width + 0.01) return previous;
+  const index = source <= last ? last : last + 1;
+  return index === source ? '' : String(slots[index].item.name);
+}
+
+export function edgeStep(y: number, bottom: number): number {
+  const band = Math.min(56, bottom / 4);
+  if (band <= 0) return 0;
+  if (y < band) return -Math.min(8, Math.ceil(8 * (band - y) / band));
+  if (y > bottom - band) return Math.min(8, Math.ceil(8 * (y - bottom + band) / band));
+  return 0;
+}
