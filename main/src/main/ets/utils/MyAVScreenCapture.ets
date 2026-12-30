@@ -90,7 +90,7 @@ export class MyAVScreenCapture {
       if (this.screenCapture === recorder) await recorder.startRecording();
     } catch (err) {
       if (vm.capturePending || this.screenCapture || this.cleanup) await this.finish(false);
-      throw err;
+      throw new Error((err as Error).message);
     }
   }
 

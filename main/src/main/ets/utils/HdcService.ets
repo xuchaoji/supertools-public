@@ -1,3 +1,4 @@
+import { toolActivity } from '../model/ToolActivity';
 import hilog from '@ohos.hilog';
 import nativeHdc from 'libhdc_z.so';
 import fs from '@ohos.file.fs';
@@ -257,4 +258,3 @@ export class HdcService {
     } catch (e) { /* ignore */ }
   }
 }
-import { toolActivity } from '../model/ToolActivity';

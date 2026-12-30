@@ -1,3 +1,4 @@
+import { toolActivity } from '../model/ToolActivity';
 import { connection, socket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -218,7 +219,7 @@ export class WebServerUtil {
           return;
         }
         this._isRunning = true;
-        toolActivity.webPort = localAddress.port;
+        toolActivity.webPort = localAddress.port ?? this.port;
         console.info(`[WebServer] Server Started on port ${this.port}`);
         this.tcpServer.on('connect', (clientSocket: socket.TCPSocketConnection) => {
           const state = new ConnState();
@@ -737,4 +738,3 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
     return 'application/octet-stream';
   }
 }
-import { toolActivity } from '../model/ToolActivity';

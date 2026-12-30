@@ -1,3 +1,4 @@
+import { toolActivity } from '../model/ToolActivity';
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
@@ -346,4 +347,3 @@ class ProxyController {
 }
 
 export const controller: ProxyController = new ProxyController();
-import { toolActivity } from '../model/ToolActivity';

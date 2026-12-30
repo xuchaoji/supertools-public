@@ -1,3 +1,4 @@
+import { toolActivity } from '../model/ToolActivity';
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { window } from '@kit.ArkUI';
@@ -472,4 +473,3 @@ struct SshPage {
     }.width('100%').height('100%').backgroundColor(this.active === -1 ? Color.Transparent : TERM_BG)
   }
 }
-import { toolActivity } from '../model/ToolActivity';

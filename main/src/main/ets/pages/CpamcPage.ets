@@ -1,3 +1,4 @@
+import { toolActivity } from '../model/ToolActivity';
 import { common } from '@kit.AbilityKit';
 import { AppUtil, PreferencesUtil } from '@pura/harmony-utils';
 import { mediaquery } from '@kit.ArkUI';
@@ -769,4 +770,3 @@ struct CpamcPage {
       .padding({top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom()})
   }
 }
-import { toolActivity } from '../model/ToolActivity';
