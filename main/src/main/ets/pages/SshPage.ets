@@ -14,6 +14,7 @@ import { SshConnect, SshStore } from '../ssh/SshStore';
 import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
+import { SftpPanel } from '../ssh/SftpPanel';
 
 const TERM_BG: string = '#0C121B';
 const TERM_INK: string = '#E3EDF8';
@@ -59,6 +60,8 @@ struct SshChallenge {
 struct SshPage {
   @Local sessions: SshSession[] = [];
   @Local active: number = -1;
+  @Local private filesId: number = -1;
+  private filesBusy: boolean = false;
   @Local reconnect: SshConnect | null = null;
   private hostsBack: (() => boolean) | null = null;
   private timer: number = -1;
@@ -138,6 +141,10 @@ struct SshPage {
     if (this.timer !== -1 || this.sessions.length === 0) return;
     this.timer = setInterval(() => {
       this.sessions.forEach((s: SshSession) => this.drain(s));
+      if (this.filesId !== -1 && !this.sessions.some((s: SshSession) => s.id === this.filesId && s.state === 'ready')) {
+        this.filesId = -1;
+        this.filesBusy = false;
+      }
       this.updateTransfer();
       if (this.sessions.every((s: SshSession) => s.state === 'closed')) {
         clearInterval(this.timer);
@@ -216,7 +223,13 @@ struct SshPage {
   }
 
   private back(): void {
-    if (this.active !== -1) {
+    if (this.filesId !== -1) {
+      if (this.filesBusy) {
+        Toast.show('请等待 SFTP 操作完成');
+        return;
+      }
+      this.filesId = -1;
+    } else if (this.active !== -1) {
       this.showHosts();
     } else if (this.hostsBack && this.hostsBack()) {
       this.reconnect = null;
@@ -231,6 +244,8 @@ struct SshPage {
   }
 
   private showHosts(): void {
+    this.filesBusy = false;
+    this.filesId = -1;
     this.active = -1;
     this.applyTermBars(false);
   }
@@ -404,8 +419,8 @@ struct SshPage {
     Column() {
       Row({ space: 8 }) {
         GlassBackButton({ diameter: 40, ink: TERM_INK, wallpaperSurface: false })
-          .accessibilityText('返回主机列表')
-          .onClick(() => { this.showHosts(); })
+          .accessibilityText(this.filesId === s.id ? '返回终端' : '返回主机列表')
+          .onClick(() => { this.back(); })
         Column({ space: 2 }) {
           Row({ space: 6 }) {
             Circle().width(7).height(7).fill(this.stateColor(s)).strokeWidth(0)
@@ -416,6 +431,13 @@ struct SshPage {
           Text(`${s.target.user}@${s.target.host}:${s.target.port}`).fontSize(11).fontColor(TERM_SUB)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        if (s.state === 'ready' && this.filesId !== s.id) {
+          Button('SFTP').width(54).height(34).padding(0).fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor(TERM_ACCENT).backgroundColor('#173A52').borderRadius(11)
+            .onClick(() => {
+              if (s.state === 'ready' && this.active === s.id) this.filesId = s.id;
+            })
+        }
         Button(s.state === 'ready' ? '断开' : '关闭')
           .width(58).height(34).padding(0).fontSize(13).fontWeight(FontWeight.Medium)
           .fontColor(TERM_INK).backgroundColor('#1A293B')
@@ -424,20 +446,29 @@ struct SshPage {
             if (s.state !== 'ready') {
               this.remove(s);
             } else {
-              this.getUIContext().showAlertDialog({ title: '断开当前会话？', message: '远端前台任务可能中止。',
+              this.getUIContext().showAlertDialog({ title: '断开当前会话？',
+                message: this.filesBusy ? '文件传输将中断，可能留下不完整的文件。' : '远端前台任务可能中止。',
                 primaryButton: { value: '取消', action: () => {} },
                 secondaryButton: { value: '断开', action: () => this.remove(s) } });
             }
           })
       }.width('100%').height(52).padding({ left: 8, right: 10 })
-      if (this.sessions.length > 1) {
+      if (this.sessions.length > 1 && this.filesId === -1) {
         this.sessionChips()
       }
       if (s.state === 'ready') {
-        SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground,
-          onInput: (text: string) => s.send(text),
-          onResize: (cols: number, rows: number) => s.resize(cols, rows) })
-          .width('100%').layoutWeight(1)
+        Stack() {
+          SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground && this.filesId !== s.id,
+            onInput: (text: string) => { if (this.filesId !== s.id) s.send(text); },
+            onResize: (cols: number, rows: number) => s.resize(cols, rows) })
+            .width('100%').height('100%').visibility(this.filesId === s.id ? Visibility.Hidden : Visibility.Visible)
+          if (this.filesId === s.id) {
+            SftpPanel({ sessionId: s.id,
+              onBusy: (busy: boolean) => { if (this.filesId === s.id) this.filesBusy = busy; },
+              onExit: () => { if (this.filesId === s.id) this.back(); } })
+              .width('100%').height('100%')
+          }
+        }.width('100%').layoutWeight(1)
       } else {
         this.sessionStatus(s)
       }

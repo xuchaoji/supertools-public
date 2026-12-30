@@ -122,7 +122,7 @@ void start(Sessions &registry, int64_t id, std::string host, int port)
     registry.takeClosed(id);
 }
 
-enum class Op { Start, Auth, Answer, Write, Resize, Close, Poll };
+enum class Op { Start, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpPoll };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -155,6 +155,18 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
                 if (event.empty()) sessions.erase(it);
             }
             if (napi_create_string_utf8(env, event.data(), event.size(), &result) != napi_ok) throw "SSH 事件读取失败";
+            return result;
+        } else if constexpr (op == Op::Sftp) {
+            Buffer action, path;
+            read(env, args[1], action, 16);
+            read(env, args[2], path, 4096);
+            int fd = static_cast<int>(number(env, args[3], -1, 2147483647));
+            bool accepted = conn && conn->sftp(action.data(), path.data(), fd);
+            if (napi_get_boolean(env, accepted, &result) != napi_ok) throw "SFTP 请求失败";
+            return result;
+        } else if constexpr (op == Op::SftpPoll) {
+            auto reply = conn ? conn->sftpPoll() : std::string("{\"error\":\"SSH 连接已关闭\",\"path\":\"\",\"entries\":[]}");
+            if (napi_create_string_utf8(env, reply.data(), reply.size(), &result) != napi_ok) throw "SFTP 结果读取失败";
             return result;
         } else if (!conn) {
             throw "SSH 会话不存在";
@@ -211,6 +223,8 @@ napi_value init(napi_env env, napi_value exports)
         {"resize", nullptr, invoke<Op::Resize, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"close", nullptr, invoke<Op::Close, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"poll", nullptr, invoke<Op::Poll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"sftp", nullptr, invoke<Op::Sftp, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"sftpPoll", nullptr, invoke<Op::SftpPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
     };
     if (napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) != napi_ok) {
         napi_throw_error(env, nullptr, "SSH 模块注册失败");

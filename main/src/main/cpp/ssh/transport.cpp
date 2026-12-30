@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <pthread.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -12,8 +13,10 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <libssh2.h>
+#include <libssh2_sftp.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 
@@ -28,6 +31,57 @@ constexpr size_t MAX_EVENTS = 512;
 constexpr int KEEPALIVE_SECONDS = 20;
 constexpr int AGAIN = LIBSSH2_ERROR_EAGAIN;
 struct Cancelled {};
+struct FileError { const char *message; };
+constexpr off_t FILE_LIMIT = 128 * 1024 * 1024;
+
+// Reject invalid UTF-8 rather than letting replacement characters point to
+// another file when the JSON goes through ArkTS and back.
+bool validName(const std::string &name)
+{
+    if (name.empty() || name.size() > 255 || name == "." || name == "..") return false;
+    for (size_t i = 0; i < name.size();) {
+        unsigned char c = name[i++];
+        if (c < 32 || c == 127 || c == '/' || c == '\\') return false;
+        if (c < 128) continue;
+        if (c < 0xc2 || c > 0xf4 || i == name.size()) return false;
+        unsigned char next = name[i];
+        if ((c == 0xe0 && next < 0xa0) || (c == 0xed && next >= 0xa0) ||
+            (c == 0xf0 && next < 0x90) || (c == 0xf4 && next >= 0x90) ||
+            (c == 0xc2 && next < 0xa0)) return false;
+        for (int n = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3; n; --n) {
+            if (i == name.size() || (name[i++] & 0xc0) != 0x80) return false;
+        }
+    }
+    return true;
+}
+
+bool validPath(const std::string &path)
+{
+    if (path.empty() || path.size() > 4096 || path.front() != '/') return false;
+    if (path == "/") return true;
+    for (size_t i = 1;;) {
+        auto end = path.find('/', i);
+        if (!validName(path.substr(i, end - i))) return false;
+        if (end == std::string::npos) return true;
+        i = end + 1;
+    }
+}
+
+// Only for validated paths/names and fixed error strings.
+std::string quotedText(const std::string &text)
+{
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '"' || c == '\\') out += '\\';
+        out += c;
+    }
+    return out + '"';
+}
+
+std::string fileReply(const char *error, const std::string &path = {}, const std::string &entries = {})
+{
+    return "{\"error\":" + quotedText(error) + ",\"path\":" + quotedText(path) + ",\"entries\":[" + entries + "]}";
+}
 
 // Only count scheduled time for live-channel operations. A mobile app may be
 // frozen in poll() and resume long after its original deadline. Do not extend
@@ -105,6 +159,36 @@ bool writable(int fd, int timeout)
 Buffer::~Buffer()
 {
     if (!bytes.empty()) OPENSSL_cleanse(bytes.data(), bytes.size());
+}
+
+Connection::Request::~Request()
+{
+    if (fd >= 0) ::close(fd);
+}
+
+bool Connection::sftp(std::string op, std::string path, int fd)
+{
+    bool transfer = op == "upload" || op == "download";
+    if (!transfer && op != "list" && op != "mkdir") return false;
+    if (!(op == "list" && path == ".") && !validPath(path)) return false;
+    if (op != "list" && path == "/") return false;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (stop || phase != Phase::Ready || transferring || !result.empty()) return false;
+    auto request = std::make_unique<Request>();
+    request->op = std::move(op);
+    request->path = std::move(path);
+    if (transfer && (request->fd = fcntl(fd, F_DUPFD_CLOEXEC, 0)) < 0) return false;
+    pending = std::move(request);
+    transferring = true;
+    return true;
+}
+
+std::string Connection::sftpPoll()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!result.empty()) return std::exchange(result, {});
+    if (stop || phase == Phase::Closed) return fileReply("SSH 连接已关闭");
+    return {};
 }
 
 void Connection::start(std::string host, int port)
@@ -234,6 +318,8 @@ public:
         if (session) {
             libssh2_session_set_blocking(session, 1);
             libssh2_session_set_timeout(session, 500);
+            if (handle) libssh2_sftp_close_handle(handle);
+            if (files) libssh2_sftp_shutdown(files);
             libssh2_session_free(session); // also owns channel
         }
         if (fd >= 0) ::close(fd);
@@ -266,6 +352,9 @@ private:
     int fd = -1;
     LIBSSH2_SESSION *session = nullptr;
     LIBSSH2_CHANNEL *channel = nullptr;
+    LIBSSH2_SFTP *files = nullptr;
+    LIBSSH2_SFTP_HANDLE *handle = nullptr;
+    Deadline transferEnd{};
     std::pair<int, int> current;
     Deadline interactiveEnd{};
     const char *interactiveError = nullptr;
@@ -499,12 +588,165 @@ private:
         return true;
     }
 
+    // Never interleave another libssh2 operation with an unfinished write.
+    // Protocol errors are local to the request; abandoning EAGAIN mid-packet
+    // on timeout/cancellation instead tears down the whole SSH transport.
+    template<class Fn> ssize_t fileCall(Fn fn, const char *error)
+    {
+        auto end = std::min(transferEnd, Clock::now() + 20s);
+        for (;;) {
+            if (owner.stop) throw Cancelled{};
+            if (Clock::now() >= end) throw "SFTP 操作超时，SSH 连接已关闭";
+            ssize_t n = fn();
+            if (n >= 0) return n;
+            if (n != AGAIN) throw FileError{error};
+            waitSocket();
+        }
+    }
+
+    void openRemote(const std::string &path, int type, unsigned long flags)
+    {
+        const char *error = flags & LIBSSH2_FXF_WRITE ? "上传失败，文件可能已存在或无写入权限" : "无法打开远程文件或目录";
+        fileCall([&] {
+            handle = libssh2_sftp_open_ex(files, path.data(), static_cast<unsigned>(path.size()), flags, 0600, type);
+            return handle ? 0 : libssh2_session_last_errno(session);
+        }, error);
+        if (!handle) throw FileError{error};
+    }
+
+    std::string listFiles(std::string &path)
+    {
+        char text[4097];
+        auto len = fileCall([&] { return libssh2_sftp_realpath(files, path.c_str(), text, sizeof(text)); },
+            "无法解析远程目录");
+        std::string resolved(text, len);
+        if (!validPath(resolved)) throw FileError{"远程目录路径无效"};
+        path = std::move(resolved);
+        openRemote(path, LIBSSH2_SFTP_OPENDIR, 0);
+        std::string entries;
+        size_t visible = 0;
+        for (size_t count = 0;; ++count) {
+            LIBSSH2_SFTP_ATTRIBUTES attr{};
+            auto n = fileCall([&] { return libssh2_sftp_readdir(handle, text, sizeof(text), &attr); },
+                "读取远程目录失败");
+            if (!n) break;
+            if (count >= 2050) throw FileError{"目录项目过多，请选择较小的目录"};
+            std::string name(text, n);
+            if (!validName(name) || !(attr.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)) continue;
+            bool dir = LIBSSH2_SFTP_S_ISDIR(attr.permissions);
+            if (!dir && !LIBSSH2_SFTP_S_ISREG(attr.permissions)) continue;
+            if (++visible > 2048) throw FileError{"目录项目过多，请选择较小的目录"};
+            auto bytes = attr.flags & LIBSSH2_SFTP_ATTR_SIZE ? attr.filesize : 0;
+            if (!entries.empty()) entries += ',';
+            entries += "{\"name\":" + quotedText(name) + ",\"dir\":" + (dir ? "true" : "false") +
+                ",\"size\":" + std::to_string(bytes) + "}";
+        }
+        return entries;
+    }
+
+    void transfer(const Connection::Request &request)
+    {
+        int local = request.fd;
+        bool upload = request.op == "upload";
+        struct stat info{};
+        int mode = fcntl(local, F_GETFL);
+        if (mode < 0 || fstat(local, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 ||
+            (mode & O_ACCMODE) == (upload ? O_WRONLY : O_RDONLY)) throw FileError{"无法访问本地文件"};
+        if (!upload && info.st_size) throw FileError{"本地文件非空，已取消以避免覆盖"};
+        if (info.st_size > FILE_LIMIT) throw FileError{"单文件不能超过 128 MiB"};
+        const auto &path = request.path;
+        off_t expected = info.st_size;
+        if (upload) {
+            openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL);
+        } else {
+            LIBSSH2_SFTP_ATTRIBUTES attr{};
+            fileCall([&] { return libssh2_sftp_lstat(files, path.c_str(), &attr); }, "无法读取远程文件属性");
+            if (!(attr.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) || !LIBSSH2_SFTP_S_ISREG(attr.permissions) ||
+                !(attr.flags & LIBSSH2_SFTP_ATTR_SIZE)) throw FileError{"仅支持下载普通文件"};
+            if (attr.filesize > FILE_LIMIT) throw FileError{"单文件不能超过 128 MiB"};
+            expected = static_cast<off_t>(attr.filesize);
+            openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+        }
+        std::vector<char> block(32768);
+        for (off_t pos = 0; pos < expected;) {
+            check(transferEnd);
+            size_t length = static_cast<size_t>(std::min<off_t>(expected - pos, block.size()));
+            ssize_t n = upload ? pread(local, block.data(), length, pos) :
+                fileCall([&] { return libssh2_sftp_read(handle, block.data(), length); }, "远程文件读取失败");
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) throw FileError{"文件读取失败或大小已改变"};
+            for (ssize_t i = 0; i < n;) {
+                check(transferEnd);
+                auto written = upload ? fileCall([&] {
+                    auto rc = libssh2_sftp_write(handle, block.data() + i, n - i);
+                    // A queued packet may have no ACK yet even without EAGAIN.
+                    return rc == 0 ? AGAIN : rc;
+                }, "远程文件写入失败") : pwrite(local, block.data() + i, n - i, pos + i);
+                if (written < 0 && errno == EINTR) continue;
+                if (written <= 0) throw FileError{"文件写入失败"};
+                i += written;
+            }
+            pos += n;
+        }
+        if (!upload && fsync(local)) throw FileError{"保存本地文件失败"};
+    }
+
+    void processFiles()
+    {
+        std::unique_ptr<Connection::Request> request;
+        {
+            std::lock_guard<std::mutex> lock(owner.mutex);
+            if (!owner.pending) return;
+            request = std::move(owner.pending);
+        }
+        transferEnd = Clock::now() + 5min;
+        const char *error = "";
+        std::string entries;
+        auto &path = request->path;
+        try {
+            const char *unavailable = "服务器未启用 SFTP 或拒绝访问";
+            fileCall([&] {
+                files = libssh2_sftp_init(session);
+                return files ? 0 : libssh2_session_last_errno(session);
+            }, unavailable);
+            if (!files) throw FileError{unavailable};
+            if (request->op == "list") entries = listFiles(path);
+            else if (request->op == "mkdir") {
+                fileCall([&] { return libssh2_sftp_mkdir(files, path.c_str(), 0700); }, "创建失败，目录可能已存在或无权限");
+            } else transfer(*request);
+        } catch (FileError e) {
+            error = e.message;
+        }
+        try {
+            if (handle) fileCall([&] {
+                int rc = libssh2_sftp_close_handle(handle);
+                if (rc != AGAIN) handle = nullptr;
+                return rc;
+            }, "关闭远程文件失败");
+        } catch (FileError e) {
+            if (!*error) error = e.message;
+        }
+        if (files) {
+            retry([&] {
+                int rc = libssh2_sftp_shutdown(files);
+                if (rc != AGAIN) files = nullptr;
+                return rc;
+            }, "SFTP 通道关闭失败");
+        }
+        auto reply = fileReply(error, path, *error ? std::string() : entries);
+        request.reset();
+        std::lock_guard<std::mutex> lock(owner.mutex);
+        owner.result = std::move(reply);
+        owner.transferring = false;
+    }
+
     void pump()
     {
         auto nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
         Boundary boundary;
         char buffer[16384];
         while (!owner.stop) {
+            processFiles();
             auto target = size();
             if (target != current) {
                 retry([&] { return libssh2_channel_request_pty_size(channel, target.first, target.second); },
@@ -550,6 +792,8 @@ void Connection::run(const std::string &host, int port)
     }
     std::lock_guard<std::mutex> lock(mutex);
     phase = Phase::Closed;
+    pending.reset();
+    if (transferring) result = fileReply(error ? error : "SSH 连接已关闭");
     credentials.reset();
     response.reset();
     inputs.clear();

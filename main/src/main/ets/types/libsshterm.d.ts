@@ -5,3 +5,5 @@ export const write: (id: number, input: string) => void;
 export const resize: (id: number, cols: number, rows: number) => void;
 export const close: (id: number) => void;
 export const poll: (id: number) => string;
+export const sftp: (id: number, op: string, path: string, fd: number) => boolean;
+export const sftpPoll: (id: number) => string;

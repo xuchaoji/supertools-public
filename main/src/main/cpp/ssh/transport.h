@@ -39,9 +39,19 @@ public:
     bool enqueue(std::unique_ptr<Buffer> input);
     void resize(int cols, int rows);
     std::string pollEvent();
+    bool sftp(std::string op, std::string path, int fd);
+    std::string sftpPoll();
 
 private:
     friend class Worker;
+    struct Request {
+        std::string op, path;
+        int fd = -1;
+        ~Request();
+    };
+    std::unique_ptr<Request> pending;
+    bool transferring = false;
+    std::string result;
     enum class Phase { Connecting, AwaitApproval, Authenticating, Challenge, Ready, Closed };
     struct Event {
         std::string type, data;
