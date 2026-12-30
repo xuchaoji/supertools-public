@@ -2398,10 +2398,6 @@ export struct HomePage {
                     .backgroundColor(Readability.button(this.readingLevel, true, this.isDark))
                     .hitTestBehavior(HitTestMode.None)
                 }
-                if (this.draggingTool === String(item.name)) {
-                  Row().width('100%').height('100%')
-                    .backgroundColor(this.isDark ? '#F0272930' : '#F0FAFBFF').hitTestBehavior(HitTestMode.None)
-                }
                 // 图层3：实际内容
                 Column({ space: 4 }) {
                   Image(item.icon)
@@ -2474,8 +2470,6 @@ export struct HomePage {
             .position({ x: this.liveSlot(item).x + 12, y: this.liveSlot(item).y + 12 })
             .zIndex(this.draggingTool === String(item.name) ? 1 : 0)
             .opacity(this.arriving.includes(String(item.name)) ? 0.15 : 1)
-            .shadow({ radius: this.draggingTool === String(item.name) ? 12 : 0,
-              color: this.draggingTool === String(item.name) ? '#30000000' : Color.Transparent, offsetY: 4 })
             .scale({ x: this.raised && this.draggingTool === String(item.name) ? 1.05 : 1,
               y: this.raised && this.draggingTool === String(item.name) ? 1.05 : 1 })
             .translate({ x: this.draggingTool === String(item.name) ? this.dragX : (this.shiftX[String(item.name)] ?? 0),
