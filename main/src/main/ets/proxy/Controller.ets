@@ -236,6 +236,7 @@ class ProxyController {
       this.running = true;
       this.paused = false;
       this.startedAt = Date.now();
+      this.publishStatus();
       this.revision++;
       if (forget) this.writeHistory(true);
       else if (config.persist) this.schedule();
@@ -261,6 +262,7 @@ class ProxyController {
     debugReset();
     this.running = false;
     this.paused = false;
+    this.publishStatus();
     this.revision++;
     BackgroundServiceManager.setProxyActive(false);
     if (this.config.persist) this.writeHistory(false);
@@ -269,7 +271,12 @@ class ProxyController {
   togglePause(): void {
     if (!this.running) return;
     this.paused = !this.paused;
+    this.publishStatus();
     this.revision++;
+  }
+
+  private publishStatus(): void {
+    toolActivity.proxy = this.running ? `${this.paused ? '已暂停' : '抓包中'} · ${this.sessions.length} 条` : '';
   }
 
   private merge(front: ProxySession[]): void {
@@ -281,6 +288,7 @@ class ProxyController {
       next.push(s);
     }
     this.sessions = next;
+    this.publishStatus();
     this.revision++;
   }
 
@@ -292,6 +300,7 @@ class ProxyController {
   clear(): void {
     this.clearedAt = Date.now();
     this.sessions = [];
+    this.publishStatus();
     this.revision++;
     this.writeHistory(true);
   }
@@ -337,3 +346,4 @@ class ProxyController {
 }
 
 export const controller: ProxyController = new ProxyController();
+import { toolActivity } from '../model/ToolActivity';

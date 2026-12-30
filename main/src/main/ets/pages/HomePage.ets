@@ -38,6 +38,8 @@ import { FloatWindowUtil } from "../utils/FloatWindowUtil";
 import { RouterEntryParams } from "../model/RouterDemoParams";
 import { Toast } from "../utils/Toast";
 import { ToolLaunch } from '../utils/ToolLaunch';
+import { matchesTool } from '../utils/ToolSearch';
+import { ToolActivity, toolActivity } from '../model/ToolActivity';
 import { ScreenRuler } from '../components/ScreenRuler';
 
 const TAG: string = 'HOME_PAGE';
@@ -144,6 +146,7 @@ export struct HomePage {
   private msgNum: number = 9999;
   private tabsController: TabsController = new TabsController();
   private quickShowTools: () => void = () => {
+    this.toolQuery = '';
     this.currentIndex = TOOLS_TAB_INDEX;
     this.tabsController.changeIndex(TOOLS_TAB_INDEX);
   };
@@ -1111,6 +1114,38 @@ export struct HomePage {
         item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
   }
 
+  @Local toolQuery: string = '';
+  @Local activity: ToolActivity = toolActivity;
+  @Local recorder: RecordViewModel = RecordViewModel.getInstance();
+  @Local commonState: CommonViewModel = CommonViewModel.getInstance();
+
+  private liveLabel(item: ToolCardItem): string {
+    switch (item.name) {
+      case '本地web服务': return this.activity.webPort ? `运行中 · ${this.activity.webPort}` : '';
+      case '网络抓包': return this.activity.proxy;
+      case 'SSH 终端': return this.activity.sshCount ? `${this.activity.sshCount} 个已连接` : '';
+      case 'CPAMC': return this.activity.cpa;
+      case 'HDC 调试': return this.activity.hdcBusy ? '命令执行中' : '';
+      case '录屏': return this.recorder.isInRecording ? '正在录制' : (this.recorder.busy ? '处理中' : '');
+      case '压测工具': return this.commonState.cpuStressOn ? '悬浮压测已开启' : '';
+      default: return '';
+    }
+  }
+
+  private cardCaption(item: ToolCardItem): string | Resource {
+    const label = this.liveLabel(item);
+    return label ? `● ${label}` : item.desc;
+  }
+  private toolSearchController: SearchController = new SearchController();
+
+  @Computed
+  get searchResults(): ToolCardItem[] {
+    const query = this.toolQuery.trim();
+    if (!query) return [];
+    return this.visibleTools().filter((item: ToolCardItem) =>
+      matchesTool(String(item.name), String(item.desc), query));
+  }
+
   private launchableTools(): string[] {
     return this.visibleTools().map((item: ToolCardItem) => String(item.name))
       .filter((name: string) => ToolLaunch.supports(name));
@@ -1533,7 +1568,24 @@ export struct HomePage {
   tabContentBody(index: number) {
     Column() {
       if (index === TOOLS_TAB_INDEX) {
-        this.toolList();
+        Row() {
+          Search({ placeholder: '搜索工具、别名或功能', value: this.toolQuery, controller: this.toolSearchController })
+            .width('100%').height(44).maxLength(80)
+            .enabled(!this.draggingTool && !this.menuTool)
+            .backgroundColor(ImmersiveStyles.inputBg()).backdropBlur(ImmersiveStyles.inputBlur())
+            .borderRadius(ImmersiveStyles.inputRadius())
+            .border({ width: ImmersiveStyles.cardRimWidth(), color: ImmersiveStyles.inputRim(this.isDark) })
+            .onChange((value: string) => {
+              if (this.menuTool || this.draggingTool) this.resetToolDrag();
+              this.toolQuery = value;
+            })
+        }.width('100%').constraintSize({ maxWidth: 800 }).padding({ left: 12, right: 12, top: 8 })
+        Stack() {
+          this.toolList()
+          if (this.toolQuery.trim()) {
+            this.toolSearchResults()
+          }
+        }.width('100%').layoutWeight(1)
       } else {
         this.settingPage();
       }
@@ -2210,6 +2262,38 @@ export struct HomePage {
   }
 
   @Builder
+  toolSearchResults() {
+    List({ space: 8 }) {
+      if (!this.searchResults.length) {
+        ListItem() {
+          Text('没有匹配的工具，试试其他关键词').fontSize(15)
+            .fontColor($r('sys.color.font_primary')).textAlign(TextAlign.Center).width('100%').padding(20)
+            .textShadow(ImmersiveStyles.textShadow(this.isDark))
+        }
+      }
+      ForEach(this.searchResults, (item: ToolCardItem) => {
+        ListItem() {
+          Row({ space: 12 }) {
+            Image(item.icon).width(40).height(40).draggable(false)
+            Column({ space: 3 }) {
+              Text(item.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
+              Text(this.cardCaption(item)).fontSize(13)
+                .fontColor(this.liveLabel(item) ? $r('app.color.reading_accent') : $r('sys.color.font_secondary')).maxLines(2)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          }.width('100%').padding(12).backgroundColor($r('sys.color.background_primary'))
+          .borderRadius(ImmersiveStyles.cardRadius()).accessibilityGroup(true)
+          .onClick((event: ClickEvent) => {
+            if (!this.searchResults.some((tool: ToolCardItem) => tool.name === item.name)) return;
+            this.toolSearchController.stopEditing();
+            item.onClick(event);
+          })
+        }
+      }, (item: ToolCardItem) => String(item.name))
+    }.width('100%').height('100%').constraintSize({ maxWidth: 800 })
+    .padding({ left: 12, right: 12 }).contentStartOffset(12).contentEndOffset(this.getContentBottomInset() + 20)
+  }
+
+  @Builder
   toolList() {
     Stack({ alignContent: Alignment.TopStart }) {
       Scroll(this.toolScroller) {
@@ -2274,9 +2358,10 @@ export struct HomePage {
                     // 深色/浅色模式可读性：阴影颜色与文字相反
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
-                  Text(item.desc)
+                  Text(this.cardCaption(item))
                     .fontSize(this.liveSlot(item).columns === 1 ? 14 : (this.liveSlot(item).columns === 2 ? 12 : 10))
-                    .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
+                    .fontColor(this.liveLabel(item) ? $r('app.color.reading_accent') :
+                      (this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary')))
                     .maxLines(2)
                     .ellipsisMode(EllipsisMode.END)
                     .textAlign(TextAlign.Center)
@@ -2354,6 +2439,8 @@ export struct HomePage {
       }
     }
     .width('100%').height('100%').constraintSize({ maxWidth: 800 })
+    // 保持原网格挂载，搜索不会重排卡片、改变拖拽索引或重置滚动位置。
+    .visibility(this.toolQuery.trim() ? Visibility.Hidden : Visibility.Visible)
     .onAreaChange((_old: Area, area: Area) => {
       this.gridLeft = Number(area.globalPosition.x);
       this.gridTop = Number(area.globalPosition.y);

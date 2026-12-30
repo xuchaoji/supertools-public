@@ -14,15 +14,11 @@ import { RecordCard } from "../widgets/RecordCard";
 import { WallpaperHost } from "../components/WallpaperHost";
 import { PageHeader } from "../components/PageHeader";
 import { SafeArea } from "../utils/SafeArea";
-import { abilityAccessCtrl, Permissions } from "@kit.AbilityKit";
-import { BusinessError } from "@kit.BasicServicesKit";
-import { audio } from "@kit.AudioKit";
-import { BackgroundServiceManager } from "../utils/BackgroundServiceManager";
+import { abilityAccessCtrl, common } from "@kit.AbilityKit";
 import { Toast } from "../utils/Toast";
 
 const TAG: string = 'ArkTSAVScreenCapture'
 const START_RECORD_DELAY: number = 3;
-const permissions: Array<Permissions> = ['ohos.permission.MICROPHONE', 'ohos.permission.KEEP_BACKGROUND_RUNNING'];
 
 @HMRouter({ pageUrl: PageNames.SCREEN_RECORD })
 @ComponentV2
@@ -32,17 +28,25 @@ export struct ScreenRecordPage {
   @Local safeBottom: string = '0px';
   @Local scrollHeader: ScrollHeader = new ScrollHeader();
   private bodyScroller: Scroller = new Scroller();
-  private filesDir = this.getUIContext().getHostContext()?.filesDir;
-
-  audioManager = audio.getAudioManager();
-  audioSessionManager: audio.AudioSessionManager = this.audioManager.getSessionManager();
-  strategy: audio.AudioSessionStrategy = { concurrencyMode: audio.AudioConcurrencyMode.CONCURRENCY_DUCK_OTHERS };
+  @Local remaining: number = 0;
+  private timer: number = -1;
+  private countdownDone?: (ready: boolean) => void;
+  private generation: number = 0;
 
   aboutToAppear(): void {
     this.safeBottom = SafeArea.bottom();
-    if (PreferencesUtil.getBooleanSync(SpKeys.PRIVACY_AGREE)) {
-      this.requestPermissions();
+  }
+
+  aboutToDisappear(): void {
+    this.generation++;
+    this.finishCountdown(false);
+  }
+
+  private micLabel(): string {
+    if (this.remaining > 0 || this.viewModel.capturePending || this.viewModel.isInRecording) {
+      return this.viewModel.activeMic ? '麦克风已开启' : '本次不录麦克风';
     }
+    return this.viewModel.recordMic ? '录制时使用麦克风' : '麦克风已关闭';
   }
 
   @Local playing: string = '';
@@ -70,12 +74,17 @@ export struct ScreenRecordPage {
             Image(this.viewModel.isInRecording ? $r('app.media.stopRecord') : $r('app.media.startRecord'))
               .width(44).height(44)
             Column({ space: 5 }) {
-              Text(this.viewModel.isInRecording ? '正在录制' : '屏幕录制').fontSize(18).fontWeight(FontWeight.Bold)
-              Text(this.viewModel.recordMic ? '麦克风已开启' : '麦克风已关闭')
+              Text(this.remaining > 0 ? `${this.remaining} 秒后开始` : (this.viewModel.isInRecording ? '正在录制' : '屏幕录制'))
+                .fontSize(18).fontWeight(FontWeight.Bold)
+              Text(this.micLabel())
                 .fontSize(13).fontColor($r('app.color.reading_secondary'))
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            Button(this.viewModel.transitioning ? '处理中…' : (this.viewModel.isInRecording ? '停止录制' : '开始录制'))
-              .fontSize(15).enabled(!this.viewModel.transitioning).onClick(() => this.toggleRecordAction())
+            if (this.remaining > 0) {
+              Button('取消倒计时').fontSize(15).onClick(() => this.finishCountdown(false))
+            } else {
+              Button(this.viewModel.busy ? '处理中…' : (this.viewModel.isInRecording ? '停止录制' : '开始录制'))
+                .fontSize(15).enabled(!this.viewModel.busy).onClick(() => this.toggleRecordAction())
+            }
           }.width('100%').padding(ToolLayout.card)
         }
         Row() {
@@ -118,33 +127,64 @@ export struct ScreenRecordPage {
   }
 
   private async toggleRecordAction(): Promise<void> {
-    if (this.viewModel.transitioning) return;
+    if (this.viewModel.busy) return;
+    const generation = this.generation;
     this.viewModel.transitioning = true;
     this.playing = '';
     try {
       if (!this.viewModel.isInRecording) {
-        Toast.show(`${START_RECORD_DELAY} 秒后开始录制`);
-        await this.audioSessionManager.activateAudioSession(this.strategy);
-        BackgroundServiceManager.startRecordingTask();
-        await new Promise<void>(resolve => setTimeout(resolve, START_RECORD_DELAY * 1000));
-        await MyAVScreenCapture.getInstance().startRecording(this.filesDir as string);
+        const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        const wantMic = this.viewModel.recordMic;
+        const useMic = wantMic && await this.allowMicrophone(context);
+        if (generation !== this.generation) return;
+        this.viewModel.activeMic = useMic;
+        if (wantMic && !useMic) Toast.show('未获得麦克风权限，本次不录麦克风声音');
+        const ready = await this.countdown();
+        if (!ready || generation !== this.generation) return;
+        await MyAVScreenCapture.getInstance().startRecording(context.filesDir, useMic);
       } else {
         await this.viewModel.stopRecordingTask();
-        await this.audioSessionManager.deactivateAudioSession();
       }
     } catch (err) {
-      if (!this.viewModel.isInRecording) BackgroundServiceManager.stopRecordingTask();
       Toast.show('录制操作失败，请重试');
       console.error(TAG, JSON.stringify(err));
     } finally {
+      if (!this.viewModel.isInRecording && !this.viewModel.capturePending) this.viewModel.activeMic = false;
       this.viewModel.transitioning = false;
     }
   }
 
-  private requestPermissions() {
-    let atManager: abilityAccessCtrl.AtManager = abilityAccessCtrl.createAtManager();
-    atManager.requestPermissionsFromUser(this.getUIContext().getHostContext(), permissions).catch((err: BusinessError) => {
-      console.error(TAG, 'Permission error', JSON.stringify(err));
+  private async allowMicrophone(context: common.UIAbilityContext): Promise<boolean> {
+    if (!PreferencesUtil.getBooleanSync(SpKeys.PRIVACY_AGREE)) return false;
+    try {
+      const manager = abilityAccessCtrl.createAtManager();
+      const token = context.getApplicationContext().applicationInfo.accessTokenId;
+      if (manager.checkAccessTokenSync(token, 'ohos.permission.MICROPHONE') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) return true;
+      const result = await manager.requestPermissionsFromUser(context, ['ohos.permission.MICROPHONE']);
+      return result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private countdown(): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      this.countdownDone = resolve;
+      this.remaining = START_RECORD_DELAY;
+      this.timer = setInterval(() => {
+        if (this.remaining <= 1) this.finishCountdown(true);
+        else this.remaining--;
+      }, 1000);
     });
+  }
+
+  private finishCountdown(ready: boolean): void {
+    if (this.timer !== -1) clearInterval(this.timer);
+    this.timer = -1;
+    this.remaining = 0;
+    const done = this.countdownDone;
+    this.countdownDone = undefined;
+    if (done) done(ready);
   }
 }

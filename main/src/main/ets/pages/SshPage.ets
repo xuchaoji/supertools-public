@@ -95,7 +95,13 @@ struct SshPage {
   }
 
   private updateTransfer(): void {
-    const connected = this.sessions.some((s: SshSession) => s.state !== 'closed');
+    let ready = 0;
+    let connected = false;
+    for (const s of this.sessions) {
+      if (s.state === 'ready') ready++;
+      if (s.state !== 'closed') connected = true;
+    }
+    toolActivity.updateSsh(this.owner, ready);
     if (connected === this.transferring) return;
     this.transferring = connected;
     const ctx = connected ? this.getUIContext().getHostContext() as common.UIAbilityContext : null;
@@ -466,3 +472,4 @@ struct SshPage {
     }.width('100%').height('100%').backgroundColor(this.active === -1 ? Color.Transparent : TERM_BG)
   }
 }
+import { toolActivity } from '../model/ToolActivity';

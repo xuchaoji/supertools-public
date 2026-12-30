@@ -143,6 +143,7 @@ export class HdcService {
     return new Promise<HdcShellResult>((resolve) => {
       state.resolve = resolve;
       this.running = state;
+      toolActivity.hdcBusy = true;
       try {
         state.runDir = nativeHdc.hdcCmd(cmd, this.tempDir, (ret: number) => {
           if (state.settled) {
@@ -218,6 +219,7 @@ export class HdcService {
     }
     if (this.running === state) {
       this.running = null;
+      toolActivity.hdcBusy = false;
     }
   }
 
@@ -255,3 +257,4 @@ export class HdcService {
     } catch (e) { /* ignore */ }
   }
 }
+import { toolActivity } from '../model/ToolActivity';

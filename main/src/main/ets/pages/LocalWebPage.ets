@@ -1,6 +1,8 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { ToolLayout } from '../utils/ToolLayout';
-import { HMRouter, HMRouterMgr } from '@hadss/hmrouter';
+import { HMRouter, HMRouterMgr, HMLifecycleState, IHMLifecycleOwner } from '@hadss/hmrouter';
+import { buffer } from '@kit.ArkTS';
+import { saveWebText, WEB_EDIT_LIMIT } from '../utils/WebFileEditor';
 import { PageNames } from '../constant/PageNames';
 import { SpKeys } from '../constant/SpKeys';
 import { WebServerUtil } from '../utils/WebServerUtil';
@@ -87,8 +89,16 @@ export struct LocalWebPage {
   @Local scrollHeader: ScrollHeader = new ScrollHeader();
   private bodyScroller: Scroller = new Scroller();
   private themeMq: mediaquery.MediaQueryListener | null = null;
+  private editorOriginal: string = '';
+  private confirmingExit: boolean = false;
+  private owner: IHMLifecycleOwner | null = null;
+  private backObserver: () => boolean = () => this.closeLayer();
 
   aboutToAppear(): void {
+    if (this.context.abilityInfo.name !== 'LocalWebAbility') {
+      this.owner = HMRouterMgr.getCurrentLifecycleOwner(this);
+      this.owner?.addObserver(HMLifecycleState.onBackPressed, this.backObserver);
+    }
     this.safeBottom = SafeArea.bottom();
     try {
       this.themeMq = this.getUIContext().getMediaQuery().matchMediaSync('(dark-mode: true)');
@@ -123,6 +133,8 @@ export struct LocalWebPage {
   }
 
   aboutToDisappear(): void {
+    this.owner?.removeObserver(HMLifecycleState.onBackPressed, this.backObserver);
+    this.owner = null;
     this.themeMq?.off('change');
     this.themeMq = null;
   }
@@ -436,8 +448,14 @@ export struct LocalWebPage {
   }
 
   openEditor(item: FileItem): void {
+    if (this.viewModel.isEditing) return;
     try {
-      this.viewModel.editingFileContent = fs.readTextSync(item.path);
+      if (fs.statSync(item.path).size > WEB_EDIT_LIMIT) {
+        promptAction.showToast({ message: '文件超过 2 MiB，不支持在线编辑' });
+        return;
+      }
+      this.editorOriginal = fs.readTextSync(item.path);
+      this.viewModel.editingFileContent = this.editorOriginal;
       this.viewModel.editingFilePath = item.path;
       this.viewModel.editingFileName = item.name;
       this.viewModel.isEditing = true;
@@ -446,17 +464,70 @@ export struct LocalWebPage {
     }
   }
 
-  saveFile(): void {
-    try {
-      let file = fs.openSync(this.viewModel.editingFilePath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      fs.writeSync(file.fd, this.viewModel.editingFileContent);
-      fs.closeSync(file);
-      promptAction.showToast({ message: "保存成功" });
-      this.viewModel.isEditing = false;
-      this.refreshFileList();
-    } catch (e) {
-      promptAction.showToast({ message: "保存失败" });
+  private finishEditing(): void {
+    this.viewModel.isEditing = false;
+    this.viewModel.editingFileContent = '';
+    this.viewModel.editingFileName = '';
+    this.viewModel.editingFilePath = '';
+    this.editorOriginal = '';
+  }
+
+  private closeLayer(): boolean {
+    if (this.viewModel.isEditing) {
+      if (this.viewModel.editingFileContent === this.editorOriginal) {
+        this.finishEditing();
+      } else if (!this.confirmingExit) {
+        this.confirmExit();
+      }
+      return true;
     }
+    if (this.viewModel.isPreviewing) {
+      this.viewModel.isPreviewing = false;
+      return true;
+    }
+    return false;
+  }
+
+  private async confirmExit(): Promise<void> {
+    this.confirmingExit = true;
+    try {
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: '文件尚未保存', message: `是否保存对 ${this.viewModel.editingFileName} 的修改？`,
+        buttons: [{ text: '继续编辑', color: '#777777' }, { text: '放弃修改', color: '#D94848' },
+          { text: '保存', color: '#007DFF' }]
+      });
+      if (result.index === 1) this.finishEditing();
+      if (result.index === 2) this.saveFile();
+    } catch (_) {
+      // 返回键或点遮罩取消弹窗：保留编辑现场。
+    } finally {
+      this.confirmingExit = false;
+    }
+  }
+
+  saveFile(): void {
+    if (!this.viewModel.isEditing) return;
+    const text = this.viewModel.editingFileContent;
+    if (text === this.editorOriginal) {
+      this.finishEditing();
+      return;
+    }
+    try {
+      if (buffer.byteLength(text, 'utf8') > WEB_EDIT_LIMIT) {
+        promptAction.showToast({ message: '内容超过 2 MiB，请缩减后保存或复制备份' });
+        return;
+      }
+      if (!saveWebText(this.context.filesDir, this.viewModel.editingFilePath, this.editorOriginal, text)) {
+        promptAction.showToast({ message: '原文件已变更或删除，请复制当前内容后重新打开' });
+        return;
+      }
+    } catch (e) {
+      promptAction.showToast({ message: '保存失败，已保留编辑内容，请检查存储空间后重试' });
+      return;
+    }
+    this.finishEditing();
+    this.refreshFileList();
+    promptAction.showToast({ message: '保存成功' });
   }
 
   openPreview(item: FileItem): void {
@@ -785,9 +856,7 @@ export struct LocalWebPage {
           strokeWidth: 0,
           blurRadius: 0,
           padX: 16,
-          onAction: () => {
-            this.viewModel.isEditing = false;
-          }
+          onAction: () => { this.closeLayer(); }
         })
         Text(`编辑: ${this.viewModel.editingFileName}`)
           .fontWeight(FontWeight.Bold)
@@ -822,7 +891,8 @@ export struct LocalWebPage {
         .padding(12)
         .backgroundColor($r('sys.color.ohos_id_color_background'))
         .fontColor($r('sys.color.ohos_id_color_text_primary'))
-    }.position({ x: 0, y: 0 }).zIndex(200).backgroundColor($r('sys.color.ohos_id_color_background'))
+    }.width('100%').height('100%').padding({ bottom: this.safeBottom })
+    .position({ x: 0, y: 0 }).zIndex(200).backgroundColor($r('sys.color.ohos_id_color_background'))
   }
 
   @Builder
@@ -860,7 +930,8 @@ export struct LocalWebPage {
             // ---------- 标题栏 ----------
             if (!this.scrollHeader.hidden) {
               Column() {
-                PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传', onBack: this.onExit })
+                PageHeader({ title: '本地 Web 服务', subtitle: '局域网静态文件服务与网页上传',
+                  onBack: () => { if (!this.closeLayer()) this.onExit(); } })
                   .padding(ToolLayout.headerArea())
               }
               .width('100%')
@@ -919,6 +990,7 @@ export struct LocalWebPage {
           this.FileListSection()
         }
         .height('100%').width('100%')
+        .enabled(!this.viewModel.isEditing && !this.viewModel.isPreviewing)
         .backgroundColor(Color.Transparent)
         // 文件列表 List 会一直铺到屏幕底部，需避让系统手势条，否则最后一行被压住
         .padding({ bottom: this.safeBottom })
@@ -935,6 +1007,7 @@ export struct LocalWebPage {
     .title("超熵实验室 Web")
     // 隐藏标题栏：否则标题栏白底会在状态栏下方形成一条白条，挡住壁纸
     .hideTitleBar(true)
+    .onBackPressed(() => this.closeLayer())
     .backgroundColor(Color.Transparent)
     .onReady((context: NavDestinationContext) => {
       this.newFolderDialogController = new CustomDialogController({

@@ -9,7 +9,7 @@ import { HdcService, HdcShellResult, HDC_BUSY_EXIT_CODE } from "../utils/HdcServ
 import { SpKeys } from "../constant/SpKeys";
 import { connection } from "@kit.NetworkKit";
 import { KeyCode } from "@kit.InputKit";
-import { pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { promptAction, mediaquery } from '@kit.ArkUI';
 import fs from '@ohos.file.fs';
 import { picker } from '@kit.CoreFileKit';
@@ -39,7 +39,7 @@ interface QuickGroup {
 
 interface LogFileInfo {
   name: string;
-  sizeKB: number;
+  bytes: number;
   mtime: number;
 }
 
@@ -75,6 +75,7 @@ export struct HdcDebugPage {
   @Local capturing: boolean = false;
   @Local logFiles: LogFileInfo[] = [];
   @Local showLogManager: boolean = false;
+  @Local logBusy: boolean = false;
   /** 终端输出字号（vp）：可双指缩放或点 A−/A+ 调，持久化到 SpKeys.HDC_TERM_FONT_SIZE */
   @Local termFontSize: number = TERM_FONT_DEFAULT;
   private pinchStartDist: number = 0;
@@ -569,7 +570,7 @@ export struct HdcDebugPage {
           const stat = fs.statSync(LOG_DIR + n);
           const info: LogFileInfo = {
             name: n,
-            sizeKB: Math.ceil(stat.size / 1024),
+            bytes: stat.size,
             mtime: stat.mtime
           };
           files.push(info);
@@ -586,32 +587,71 @@ export struct HdcDebugPage {
     this.showLogManager = true;
   }
 
+  private logResult(message: string, failed: boolean = false): void {
+    if (failed) this.addError(message);
+    else this.addSystem(message);
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: message });
+    } catch (_) { /* 页面可能已关闭，终端仍保留结果。 */ }
+  }
+
+  private logFailure(err: BusinessError): string {
+    const code = err.code;
+    if (code === 201 || code === 13900001 || code === 13900012) return '权限不足';
+    if (code === 13900025) return '存储空间不足';
+    if (code === 13900027) return '目标位置只读';
+    if (code === 13900002) return '文件或目录不存在';
+    return code ? `系统错误 ${code}` : '未知错误';
+  }
+
   /** 导出指定日志文件（picker 选择位置） */
   private async exportFiles(names: string[]): Promise<void> {
+    if (this.logBusy) return;
     if (!names || names.length === 0) {
-      this.addSystem('没有可导出的日志文件');
+      this.logResult('没有可导出的日志文件');
       return;
     }
-    const srcPaths: string[] = names.map((n: string): string => LOG_DIR + n);
+    this.logBusy = true;
     try {
-      const documentPicker = new picker.DocumentViewPicker(this.getUIContext().getHostContext() as Context);
-      const opt = new picker.DocumentSaveOptions();
-      opt.newFileNames = names;
-      const uris: string[] = await documentPicker.save(opt);
-      if (uris && uris.length > 0) {
-        for (let i = 0; i < uris.length && i < srcPaths.length; i++) {
-          const destFile = fs.openSync(uris[i], fs.OpenMode.READ_WRITE);
-          try {
-            fs.copyFileSync(srcPaths[i], destFile.fd);
-          } finally {
-            fs.closeSync(destFile);
-          }
-        }
-        this.addSystem('已导出 ' + uris.length + ' 个日志文件');
-        this.logFiles = this.listLogFiles();
+      let uris: string[] = [];
+      try {
+        const documentPicker = new picker.DocumentViewPicker(this.getUIContext().getHostContext() as Context);
+        const opt = new picker.DocumentSaveOptions();
+        opt.newFileNames = names;
+        uris = await documentPicker.save(opt);
+      } catch (e) {
+        this.logResult('选择导出位置失败：' + this.logFailure(e as BusinessError), true);
+        return;
       }
-    } catch (e) {
-      this.addSystem('导出已取消');
+      if (uris.length === 0) {
+        this.logResult('导出已取消');
+        return;
+      }
+      // 目标数量不一致时不能假设用户跳过的是最后一项，避免把内容写进错误的文件。
+      if (uris.length !== names.length) {
+        this.logResult(`导出失败：返回 ${uris.length}/${names.length} 个目标，未写入，请分批重试`, true);
+        return;
+      }
+      let done = 0;
+      let firstFailure = '';
+      for (let i = 0; i < names.length; i++) {
+        try {
+          const destFile = await fs.open(uris[i], fs.OpenMode.READ_WRITE);
+          try {
+            await fs.copyFile(LOG_DIR + names[i], destFile.fd);
+          } finally {
+            await fs.close(destFile);
+          }
+          done++;
+        } catch (e) {
+          if (!firstFailure) firstFailure = names[i] + '：' + this.logFailure(e as BusinessError);
+        }
+      }
+      this.logResult(firstFailure ? `导出成功 ${done} 个，失败 ${names.length - done} 个。${firstFailure}` :
+        `已导出 ${done} 个日志文件`, firstFailure !== '');
+    } finally {
+      this.logBusy = false;
+      this.logFiles = this.listLogFiles();
     }
   }
 
@@ -621,28 +661,46 @@ export struct HdcDebugPage {
     await this.exportFiles(names);
   }
 
-  /** 删除单个日志文件 */
-  private deleteLogFile(name: string): void {
-    try {
-      fs.unlinkSync(LOG_DIR + name);
-      this.addSystem('已删除: ' + name);
-    } catch (e) {
-      this.addError('删除失败: ' + JSON.stringify(e));
-    }
-    this.logFiles = this.listLogFiles();
+  private logSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / 1048576).toFixed(1)} MiB`;
   }
 
-  /** 清空全部日志文件 */
-  private clearAllLogs(): void {
-    let removed: number = 0;
-    for (const f of this.logFiles) {
-      try {
-        fs.unlinkSync(LOG_DIR + f.name);
-        removed++;
-      } catch (e) { /* 忽略 */ }
+  /** 只删除确认时列出的文件，不连带删除弹窗打开后新抓取的日志。 */
+  private async confirmDeleteLogs(item?: LogFileInfo): Promise<void> {
+    if (this.logBusy) return;
+    const targets: LogFileInfo[] = item ? [item] : this.logFiles.slice();
+    if (targets.length === 0) return;
+    this.logBusy = true;
+    try {
+      let bytes = 0;
+      for (const file of targets) bytes += file.bytes;
+      const label = item ? item.name : `当前 ${targets.length} 个日志文件`;
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: item ? '删除日志？' : '清空全部日志？',
+        message: `${label}（${this.logSize(bytes)}）将被永久删除，无法恢复。`,
+        buttons: [{ text: '取消', color: '#777777' }, { text: item ? '删除' : '清空', color: '#D94848' }]
+      });
+      if (result.index !== 1) return;
+      let removed = 0;
+      let firstFailure = '';
+      for (const file of targets) {
+        try {
+          await fs.unlink(LOG_DIR + file.name);
+          removed++;
+        } catch (e) {
+          if (!firstFailure) firstFailure = file.name + '：' + this.logFailure(e as BusinessError);
+        }
+      }
+      this.logResult(firstFailure ? `删除成功 ${removed} 个，失败 ${targets.length - removed} 个。${firstFailure}` :
+        `已删除 ${removed} 个日志文件`, firstFailure !== '');
+    } catch (e) {
+      this.logResult('删除确认失败：' + this.logFailure(e as BusinessError), true);
+    } finally {
+      this.logBusy = false;
+      this.logFiles = this.listLogFiles();
     }
-    this.logFiles = this.listLogFiles();
-    this.addSystem('已清空 ' + removed + ' 个日志文件');
   }
 
   private copyAll(): void {
@@ -851,7 +909,7 @@ export struct HdcDebugPage {
                     Text(f.name).fontSize(12).fontFamily("monospace")
                       .textShadow(ImmersiveStyles.textShadow(this.isDark))
                       .maxLines(1).ellipsisMode(EllipsisMode.END)
-                    Text(f.sizeKB + ' KB · ' + this.formatLogTime(f.mtime))
+                    Text(this.logSize(f.bytes) + ' · ' + this.formatLogTime(f.mtime))
                       .fontSize(10).fontColor($r('sys.color.font_secondary'))
                       .textShadow(ImmersiveStyles.textShadow(this.isDark))
                   }
@@ -861,13 +919,15 @@ export struct HdcDebugPage {
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                     .padding({ top: 3, bottom: 3, left: 8, right: 8 })
                     .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
+                    .enabled(!this.logBusy)
                     .onClick(() => { this.exportFiles([f.name]); })
 
                   Text("删除").fontSize(11).fontColor("#F44336")
                     .textShadow(ImmersiveStyles.textShadow(this.isDark))
                     .padding({ top: 3, bottom: 3, left: 8, right: 8 })
                     .backgroundColor($r('sys.color.comp_background_gray')).borderRadius(4)
-                    .onClick(() => { this.deleteLogFile(f.name); })
+                    .enabled(!this.logBusy)
+                    .onClick(() => { this.confirmDeleteLogs(f); })
                 }
                 .width("100%").padding({ left: 12, right: 12, top: 6, bottom: 6 })
               }
@@ -885,12 +945,14 @@ export struct HdcDebugPage {
         Text("导出全部").fontSize(13).fontColor("#007AFF")
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
           .padding({ top: 8, bottom: 8, left: 12, right: 12 })
+          .enabled(!this.logBusy && this.logFiles.length > 0)
           .onClick(() => { this.exportAllLogs(); })
         Blank()
         Text("清空全部").fontSize(13).fontColor("#F44336")
           .textShadow(ImmersiveStyles.textShadow(this.isDark))
           .padding({ top: 8, bottom: 8, left: 12, right: 12 })
-          .onClick(() => { this.clearAllLogs(); })
+          .enabled(!this.logBusy && this.logFiles.length > 0)
+          .onClick(() => { this.confirmDeleteLogs(); })
       }.width("100%").padding({ left: 16, right: 16, top: 6, bottom: 12 })
     }
     .width("100%").height("100%")

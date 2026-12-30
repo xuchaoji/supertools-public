@@ -75,6 +75,7 @@ struct CpamcPage {
   private themeMq: mediaquery.MediaQueryListener | null = null;
   @State private now: number = Date.now();
   private clock: number = -1;
+  private activityOwner: number = toolActivity.nextWindow();
 
   aboutToAppear(): void {
     try {
@@ -195,6 +196,7 @@ struct CpamcPage {
   }
 
   private disconnect(): void {
+    toolActivity.updateCpa(this.activityOwner, null);
     this.selection++;
     const previous = this.client;
     this.client = undefined;
@@ -277,11 +279,13 @@ struct CpamcPage {
       }
       if (!this.online) this.navigate(0);
       this.online = true;
+      toolActivity.updateCpa(this.activityOwner, this.rows.filter((r: CredentialRow) => r.issue).length);
       if (change) this.getUIContext().getPromptAction().showToast({message: '已提交并重新读取凭据'});
       this.limit = 30;
     } catch (e) {
       if (this.client !== active) return;
       if (!this.online) this.disconnect();
+      else toolActivity.updateCpa(this.activityOwner, -1);
       this.warning = (change ? '状态待核对，请刷新后再操作。' : '') + (e as Error).message;
       if (change) this.summarize([]);
     } finally {
@@ -765,3 +769,4 @@ struct CpamcPage {
       .padding({top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom()})
   }
 }
+import { toolActivity } from '../model/ToolActivity';

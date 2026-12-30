@@ -30,6 +30,10 @@ export class RecordViewModel {
   }
 
   @Trace transitioning: boolean = false;
+  // 系统授权弹窗可能在 startRecording() 返回之后才回调，不能提前允许下一次启动。
+  @Trace capturePending: boolean = false;
+  @Trace activeMic: boolean = false;
+  public get busy(): boolean { return this.transitioning || this.capturePending; }
 
   async removeRecord(uri: string): Promise<void> {
     const path = uri.replace('file://', '');
@@ -44,9 +48,6 @@ export class RecordViewModel {
   // 手动点击按钮停止
   public async stopRecordingTask() {
     await MyAVScreenCapture.getInstance().stopRecording();
-    const fileName = MyAVScreenCapture.getInstance().getFileName();
-    const filePath = 'file://' + MyAVScreenCapture.getInstance().getPath();
-    this.addRecordTask(fileName, filePath);
   }
 
   // 【核心方法】：统一添加记录

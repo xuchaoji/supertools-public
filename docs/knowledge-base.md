@@ -802,7 +802,7 @@ await capture.stopRecording();
 
 **关键细节：**
 - 动态获取 `RecordViewModel.getInstance()` 避免循环依赖
-- `setMicEnabled(vm.recordMic)` 控制麦克风
+- 点击开始且设置启用麦克风时才请求权限，未授权仅本次关闭麦克风，不改偏好。等待 `setMicEnabled(useMic)` 完成后再启动。
 - 编码预设：`SCREEN_RECORD_PRESET_H265_AAC_MP4` 或 `SCREEN_RECORD_PRESET_H264_AAC_MP4`
 - 录制参数: `videoBitrate: 30000000`, `audioSampleRate: 48000`, `audioBitrate: 96000`
 
@@ -1750,6 +1750,7 @@ Node 24 回归：`node --test notes_hsp/tests/*.test.mjs`。千篇检索基准�
 
 ## 17. 录屏剪辑与导出（3.0.3 起）
 
+- 进入录屏页不申请麦克风。开始前有 3 秒可取消倒计时，结束后才启动录制资源；核验取消、系统拒绝和胶囊停止后可再次启动，并确认麦克风关闭时不请求录音权限。
 - `pages/ScreenRecordPage.ets` 从录屏列表打开 `widgets/RecordClipEditor.ets`。起止时间单位为毫秒，默认选前 3 秒（短片取实际时长），选段上限由 `utils/RecordGifPlan.ets` 的 `MAX_CLIP_MS` 控制，当前为 9000 ms。
 - **GIF**：`gifExportArgs` 生成编码参数，支持长边 540/720/1080/1440 px 或原尺寸、10/15/20/25/30 FPS、64/128/256 色。默认长边上限 1080 px、20 FPS、256 色。
 - **实况图**：`utils/RecordExport.ets` 先截取并转码视频，再从成片提取首帧 JPEG。保存时在同一个 `MOVING_PHOTO` 请求中添加图片和视频资源。

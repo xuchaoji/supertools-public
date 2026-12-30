@@ -29,6 +29,8 @@ const QR_MARGIN: number = 4;
 const MAX_TEXT_LENGTH: number = 512;
 /** 历史记录条数上限 */
 const HISTORY_LIMIT: number = 30;
+// QrCodeUtil 使用固定缓存文件，跨页面实例也不能同时覆盖正在导出的 PNG。
+let exportInProgress: boolean = false;
 
 /** 历史记录项 */
 interface QrHistoryItem {
@@ -54,14 +56,22 @@ export struct QrCodePage {
   /** 页面出现时缓存底部安全区，避免 build 中同步查询窗口服务。 */
   @Local safeBottom: string = '0px';
   private themeMq: mediaquery.MediaQueryListener | null = null;
+  private active: boolean = false;
+  private generation: number = 0;
+  @Local encodedText: string = '';
 
   aboutToAppear(): void {
+    this.active = true;
     this.safeBottom = SafeArea.bottom();
     this.initThemeListener();
     this.loadHistory();
   }
 
   aboutToDisappear(): void {
+    this.active = false;
+    this.generation++;
+    // 保存任务仍在读取的图片由其 finally 释放。
+    if (this.qrPm && !this.isSaving) this.releaseImage(this.qrPm);
     this.themeMq?.off('change');
     this.themeMq = null;
   }
@@ -152,9 +162,28 @@ export struct QrCodePage {
 
   // ===================== 生成 / 保存 =====================
 
-  /** 生成二维码（内容 = 传入文本，供「生成」按钮与历史点击复用） */
-  private async generateQr(text: string): Promise<void> {
-    const content: string = text.trim();
+  private async releaseImage(pm: image.PixelMap): Promise<void> {
+    try {
+      await pm.release();
+    } catch (e) {
+      console.error(`[${TAG}] release image failed: ${JSON.stringify(e)}`);
+    }
+  }
+
+  private updateInput(value: string): void {
+    if (!this.active || this.isSaving || value === this.inputText) return;
+    this.generation++;
+    this.isGenerating = false;
+    this.inputText = value;
+    const old = this.qrPm;
+    this.qrPm = undefined;
+    this.encodedText = '';
+    if (old) this.releaseImage(old);
+  }
+
+  private async generateQr(): Promise<void> {
+    if (!this.active || this.isGenerating || this.isSaving) return;
+    const content: string = this.inputText.trim();
     if (content.length === 0) {
       promptAction.showToast({ message: '请先输入或粘贴文本', duration: 1500 });
       return;
@@ -163,9 +192,7 @@ export struct QrCodePage {
       promptAction.showToast({ message: `内容过长，最多 ${MAX_TEXT_LENGTH} 字符`, duration: 2000 });
       return;
     }
-    if (this.isGenerating) {
-      return;
-    }
+    const task = ++this.generation;
     this.isGenerating = true;
     try {
       const options: generateBarcode.CreateOptions = {
@@ -176,36 +203,43 @@ export struct QrCodePage {
         level: generateBarcode.ErrorCorrectionLevel.LEVEL_M
       };
       const pm: image.PixelMap = await generateBarcode.createBarcode(content, options);
-      // 释放旧图，避免内存累积
-      if (this.qrPm) {
-        try {
-          this.qrPm.release();
-        } catch (e) {
-          console.error(`[${TAG}] release old pm failed: ${JSON.stringify(e)}`);
-        }
+      if (task !== this.generation) {
+        this.releaseImage(pm);
+        return;
       }
+      const old = this.qrPm;
       this.qrPm = pm;
+      this.encodedText = content;
+      if (old) this.releaseImage(old);
       this.addHistory(content);
       promptAction.showToast({ message: '二维码已生成', duration: 1000 });
     } catch (e) {
+      if (task !== this.generation) return;
       console.error(`[${TAG}] generateQr failed: ${JSON.stringify(e)}`);
       promptAction.showToast({ message: '二维码生成失败', duration: 2000 });
     } finally {
-      this.isGenerating = false;
+      if (task === this.generation) this.isGenerating = false;
     }
   }
 
   /** 保存二维码到相册：PNG 写入缓存 → 系统创建相册弹窗授权 */
   private async saveToAlbum(): Promise<void> {
-    if (!this.qrPm || this.isSaving) {
+    const pm = this.qrPm;
+    if (!this.active || !pm || this.isSaving || this.isGenerating || this.encodedText !== this.inputText.trim()) {
       return;
     }
+    if (exportInProgress) {
+      promptAction.showToast({ message: '正在保存其他二维码，请稍后重试', duration: 1500 });
+      return;
+    }
+    exportInProgress = true;
     this.isSaving = true;
     let srcFile: fileIo.File | null = null;
     let desFile: fileIo.File | null = null;
     try {
       const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const srcPath: string = await QrCodeUtil.savePngToCache(context, this.qrPm);
+      const srcPath: string = await QrCodeUtil.savePngToCache(context, pm);
+      if (!this.active) return;
       const phAccessHelper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
       const srcFileUris: Array<string> = [srcPath];
       const photoCreationConfigs: Array<photoAccessHelper.PhotoCreationConfig> = [{
@@ -214,16 +248,16 @@ export struct QrCodePage {
       }];
       const desFileUris: Array<string> = await phAccessHelper.showAssetsCreationDialog(srcFileUris, photoCreationConfigs);
       if (!desFileUris || desFileUris.length === 0) {
-        promptAction.showToast({ message: '已取消保存', duration: 1000 });
+        if (this.active) promptAction.showToast({ message: '已取消保存', duration: 1000 });
         return;
       }
       desFile = await fileIo.open(desFileUris[0], fileIo.OpenMode.WRITE_ONLY);
       srcFile = await fileIo.open(srcPath, fileIo.OpenMode.READ_ONLY);
       await fileIo.copyFile(srcFile.fd, desFile.fd);
-      promptAction.showToast({ message: '二维码已保存到相册', duration: 1500 });
+      if (this.active) promptAction.showToast({ message: '二维码已保存到相册', duration: 1500 });
     } catch (e) {
       console.error(`[${TAG}] saveToAlbum failed: ${JSON.stringify(e)}`);
-      promptAction.showToast({ message: '保存失败', duration: 1500 });
+      if (this.active) promptAction.showToast({ message: '保存失败', duration: 1500 });
     } finally {
       if (srcFile) {
         try { fileIo.closeSync(srcFile); } catch (e) { console.error(`[${TAG}] close source failed`); }
@@ -231,7 +265,12 @@ export struct QrCodePage {
       if (desFile) {
         try { fileIo.closeSync(desFile); } catch (e) { console.error(`[${TAG}] close destination failed`); }
       }
-      this.isSaving = false;
+      exportInProgress = false;
+      if (this.active) {
+        this.isSaving = false;
+      } else {
+        this.releaseImage(pm);
+      }
     }
   }
 
@@ -274,17 +313,15 @@ export struct QrCodePage {
                 .borderRadius(ImmersiveStyles.inputRadius())
                 .border({ width: 1, color: ImmersiveStyles.inputRim(this.isDark) })
                 .padding(ToolLayout.field)
-                .onChange((value: string) => {
-                  this.inputText = value;
-                })
+                .enabled(!this.isSaving)
+                .onChange((value: string) => { this.updateInput(value); })
 
               Row({ space: ToolLayout.controlGap }) {
                 GlassButton({
                   label: '清空',
                   fillWidth: true,
-                  onAction: () => {
-                    this.inputText = '';
-                  }
+                  isEnabled: !this.isSaving,
+                  onAction: () => { this.updateInput(''); }
                 })
                   .layoutWeight(1)
 
@@ -295,8 +332,8 @@ export struct QrCodePage {
                   textColor: $r('sys.color.font_on_primary'),
                   strokeWidth: 0,
                   fontWeight: FontWeight.Medium,
-                  isEnabled: !this.isGenerating,
-                  onAction: () => { this.generateQr(this.inputText); }
+                  isEnabled: !this.isGenerating && !this.isSaving,
+                  onAction: () => { this.generateQr(); }
                 })
                   .layoutWeight(1.5)
               }
@@ -324,14 +361,16 @@ export struct QrCodePage {
                 .borderRadius(12)
                 .shadow({ radius: 12, color: 'rgba(0, 0, 0, 0.25)', offsetX: 0, offsetY: 3 })
 
-                Text('扫一扫即可识别内容')
+                Text(this.encodedText)
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .fontSize(12)
                   .fontColor($r('sys.color.font_secondary'))
                   .textShadow(ImmersiveStyles.textShadow(this.isDark))
 
                 Row({ space: ToolLayout.controlGap }) {
                   GlassButton({
-                    label: '保存到相册',
+                    label: this.isSaving ? '保存中…' : '保存到相册',
                     fillWidth: true,
                     iconRes: $r('app.media.export'),
                     bgColor: $r('sys.color.comp_background_emphasize'),
@@ -339,7 +378,7 @@ export struct QrCodePage {
                     strokeWidth: 0,
                     btnHeight: 42,
                     fontWeight: FontWeight.Medium,
-                    isEnabled: !this.isSaving,
+                    isEnabled: !this.isSaving && !this.isGenerating && this.encodedText === this.inputText.trim(),
                     onAction: () => { this.saveToAlbum(); }
                   })
                     .layoutWeight(1)
@@ -348,7 +387,8 @@ export struct QrCodePage {
                     label: '重新生成',
                     fillWidth: true,
                     btnHeight: 42,
-                    onAction: () => { this.generateQr(this.inputText); }
+                    isEnabled: !this.isGenerating && !this.isSaving,
+                    onAction: () => { this.generateQr(); }
                   })
                     .layoutWeight(1)
                 }
@@ -435,8 +475,9 @@ export struct QrCodePage {
                   .backgroundColor('rgba(128, 128, 128, 0.10)')
                   // 点击历史：回填输入框并快速生成
                   .onClick(() => {
-                    this.inputText = item.text;
-                    this.generateQr(item.text);
+                    if (this.isSaving) return;
+                    this.updateInput(item.text);
+                    this.generateQr();
                   })
                 }, (item: QrHistoryItem, index: number) => item.ts.toString() + '_' + index.toString())
               }

@@ -218,6 +218,7 @@ export class WebServerUtil {
           return;
         }
         this._isRunning = true;
+        toolActivity.webPort = localAddress.port;
         console.info(`[WebServer] Server Started on port ${this.port}`);
         this.tcpServer.on('connect', (clientSocket: socket.TCPSocketConnection) => {
           const state = new ConnState();
@@ -250,6 +251,7 @@ export class WebServerUtil {
       console.error(`[WebServer] stop failed: ${JSON.stringify(e)}`);
     }
     this._isRunning = false;
+    toolActivity.webPort = 0;
     this.notifyRunning();
   }
 
@@ -735,3 +737,4 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
     return 'application/octet-stream';
   }
 }
+import { toolActivity } from '../model/ToolActivity';
