@@ -1,6 +1,6 @@
 import { toolActivity } from '../model/ToolActivity';
 import { connection, socket } from '@kit.NetworkKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { wifiManager } from '@kit.ConnectivityKit';
 import { util } from '@kit.ArkTS';
@@ -13,6 +13,12 @@ const ECHO_LIMIT_BYTES: number = 1024 * 1024;
 /** 单次发送的分片大小，下载时用于把峰值内存压到 O(64KB)。 */
 const SEND_CHUNK_BYTES: number = 64 * 1024;
 const UPLOAD_API_PATH: string = '/api/upload';
+
+/** 文件系统相对路径只在此处编码一次，保留层级，不把字面 %xx 当成已编码数据。 */
+export function encodePreviewPath(path: string): string {
+  return '/' + path.split('/').filter((part: string) => part.length > 0)
+    .map((part: string) => encodeURIComponent(part)).join('/');
+}
 
 /** 通用 POST 回显响应体（键名与原实现保持一致）。 */
 interface EchoResponse {
@@ -53,7 +59,9 @@ class ConnState {
 
 export class WebServerUtil {
   private static instance: WebServerUtil | undefined = undefined;
-  private tcpServer: socket.TCPSocketServer = socket.constructTCPSocketServerInstance();
+  private tcpServer: socket.TCPSocketServer | null = null;
+  private starting: Promise<string> | null = null;
+  private listeners: Set<() => void> = new Set<() => void>();
   private port: number = 8088;
   private rootDir: string = '';
   private _isRunning: boolean = false;
@@ -72,6 +80,25 @@ export class WebServerUtil {
 
   public get isRunning(): boolean {
     return this._isRunning;
+  }
+
+  public get isStarting(): boolean {
+    return this.starting !== null;
+  }
+
+  public observe(listener: () => void): void {
+    this.listeners.add(listener);
+    listener();
+  }
+
+  public unobserve(listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  private refreshWindows(): void {
+    this.listeners.forEach((listener: () => void) => {
+      try { listener(); } catch (_) { console.warn('[WebServer] 状态通知失败'); }
+    });
   }
 
   public get maxTransferMb(): number {
@@ -93,7 +120,6 @@ export class WebServerUtil {
     this.port = port;
     console.info(`[WebServer] Init RootDir: ${this.rootDir}, Port: ${this.port}`);
     this.ensureRootExist();
-    AppStorage.setOrCreate('RecentAccessFile', 'Web运行中');
   }
 
   public setRateLimit(filePath: string, minutes: number): void {
@@ -206,54 +232,82 @@ export class WebServerUtil {
   }
 
   public start(): Promise<string> {
-    return new Promise((resolve, reject) => {
-      if (this._isRunning) {
-        resolve('Server already running');
-        return;
-      }
-      this.tcpServer = socket.constructTCPSocketServerInstance();
-      const localAddress: socket.NetAddress = { address: '0.0.0.0', port: this.port, family: 1 };
-      this.tcpServer.listen(localAddress, (err: BusinessError) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        this._isRunning = true;
-        toolActivity.webPort = localAddress.port ?? this.port;
-        console.info(`[WebServer] Server Started on port ${this.port}`);
-        this.tcpServer.on('connect', (clientSocket: socket.TCPSocketConnection) => {
-          const state = new ConnState();
-          clientSocket.on('message', (value: socket.SocketMessageInfo) => {
-            if (state.closed) {
-              return;
-            }
-            try {
-              this.onData(clientSocket, state, new Uint8Array(value.message));
-            } catch (e) {
-              console.error(`[WebServer] 请求处理异常: ${JSON.stringify(e)}`);
-              this.failConnection(clientSocket, state, 500, 'Server Error');
-            }
-          });
-        });
-        this.notifyRunning();
-        resolve('Success');
-      });
+    if (this.starting) return this.starting;
+    if (this._isRunning) return Promise.resolve('Server already running');
+    let server: socket.TCPSocketServer;
+    try {
+      server = socket.constructTCPSocketServerInstance();
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
+    this.tcpServer = server;
+    const pending = this.listen(server, this.port).finally(() => {
+      if (this.tcpServer !== server) return;
+      this.starting = null;
+      if (!this._isRunning) this.tcpServer = null;
+      this.refreshWindows();
     });
+    this.starting = pending;
+    this.refreshWindows();
+    return pending;
   }
 
-  public stop(): void {
-    if (!this._isRunning) {
-      return;
-    }
+  private async listen(server: socket.TCPSocketServer, port: number): Promise<string> {
     try {
-      this.tcpServer.off('connect');
-      this.tcpServer.close();
+      await server.listen({ address: '0.0.0.0', port: port, family: 1 });
+      // 部分系统在指定端口被占用时会静默换端口，不可发布错误的访问地址。
+      const actual = await server.getLocalAddress();
+      if (this.tcpServer !== server) throw new Error('Web start cancelled');
+      if (actual.port !== port) throw new Error('Web port occupied');
+      server.on('connect', (clientSocket: socket.TCPSocketConnection) => {
+        if (this.tcpServer !== server) {
+          clientSocket.close().catch(() => {});
+          return;
+        }
+        const state = new ConnState();
+        clientSocket.on('message', (value: socket.SocketMessageInfo) => {
+          if (state.closed) return;
+          try {
+            this.onData(clientSocket, state, new Uint8Array(value.message));
+          } catch (e) {
+            console.error(`[WebServer] 请求处理异常: ${JSON.stringify(e)}`);
+            this.failConnection(clientSocket, state, 500, 'Server Error');
+          }
+        });
+      });
+      AppStorage.setOrCreate('RecentAccessFile', 'Web运行中');
+      this._isRunning = true;
+      toolActivity.webPort = port;
+      this.notifyRunning();
+      return 'Success';
+    } catch (e) {
+      this.releaseServer(server);
+      throw e as Error;
+    }
+  }
+
+  private releaseServer(server: socket.TCPSocketServer): void {
+    try { server.off('connect'); } catch (_) {}
+    try {
+      if (deviceInfo.sdkApiVersion >= 20) {
+        server.close().catch(() => { console.warn('[WebServer] 释放监听失败'); });
+      }
     } catch (e) {
       console.error(`[WebServer] stop failed: ${JSON.stringify(e)}`);
     }
+  }
+
+  public stop(): void {
+    const server = this.tcpServer;
+    if (!server) return;
+    this.tcpServer = null;
+    this.starting = null;
+    // 尚未完成的 listen 会在返回时检查实例并释放自身，不能影响下一次启动。
+    if (this._isRunning) this.releaseServer(server);
     this._isRunning = false;
     toolActivity.webPort = 0;
     this.notifyRunning();
+    this.refreshWindows();
   }
 
   /**
@@ -721,9 +775,76 @@ const dz=document.getElementById('drop-zone');dz.ondragover=e=>{e.preventDefault
       this.encoder.encodeInto(`${code} ${msg}`));
   }
 
+  private previewError(code: number, reason: string, message: string): WebResourceResponse {
+    const response = new WebResourceResponse();
+    response.setResponseCode(code);
+    response.setReasonMessage(reason);
+    response.setResponseMimeType('text/plain');
+    response.setResponseEncoding('utf-8');
+    response.setResponseHeader([{ headerKey: 'Cache-Control', headerValue: 'no-store' }]);
+    response.setResponseData(message);
+    return response;
+  }
+
+  /** 预览只读本地静态文件，不走 TCP、上传、目录列表、限流计数或传输历史。 */
+  public previewResponse(origin: string, url: string, method: string): WebResourceResponse {
+    if (!origin || !url.startsWith(origin + '/') || method !== 'GET') {
+      return this.previewError(403, 'Forbidden', '本地预览仅允许读取本站静态文件');
+    }
+    const path = this.resolveSafePath(url.substring(origin.length).split('#')[0]);
+    if (!path || !this.rootDir) return this.previewError(403, 'Forbidden', '无效的预览路径');
+    try {
+      // 逐级检查，不允许符号链接将读取范围扩展到 wwwroot 之外。
+      let current = this.rootDir;
+      let stat = fs.lstatSync(current);
+      for (const part of path.substring(this.rootDir.length).split('/')) {
+        if (!part) continue;
+        if (!stat.isDirectory()) return this.previewError(403, 'Forbidden', '目录不可访问');
+        current += '/' + part;
+        stat = fs.lstatSync(current);
+      }
+      if (stat.isDirectory()) {
+        current += '/index.html';
+        stat = fs.lstatSync(current);
+      }
+      if (!stat.isFile()) return this.previewError(403, 'Forbidden', '仅支持普通文件');
+      if (stat.size > this.maxTransferBytes) {
+        return this.previewError(413, 'File Too Large', `文件超过 ${this.maxTransferMb} MB 预览上限`);
+      }
+      const response = new WebResourceResponse();
+      response.setResponseCode(200);
+      response.setReasonMessage('OK');
+      response.setResponseMimeType(this.getMimeType(current).split(';')[0]);
+      response.setResponseEncoding('utf-8');
+      response.setResponseHeader([
+        { headerKey: 'Cache-Control', headerValue: 'no-store' },
+        { headerKey: 'X-DNS-Prefetch-Control', headerValue: 'off' },
+        { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
+        { headerKey: 'Content-Security-Policy', headerValue: "default-src 'self'; script-src 'self' 'unsafe-inline'; " +
+          "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src " + origin +
+          "; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'" }
+      ]);
+      const file = fs.openSync(current, fs.OpenMode.READ_ONLY);
+      try {
+        // 成功交给 ArkWeb 后由内核关闭 fd，不提前关闭或把大文件整体读入内存。
+        response.setResponseData(file.fd);
+      } catch (e) {
+        fs.closeSync(file);
+        throw e as Error;
+      }
+      return response;
+    } catch (_) {
+      return this.previewError(404, 'Not Found', '文件不存在或无法读取，请关闭预览后重试');
+    }
+  }
+
   private getMimeType(path: string): string {
     const lower: string = path.toLowerCase();
-    if (lower.endsWith('.html')) return 'text/html; charset=utf-8';
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html; charset=utf-8';
+    if (lower.endsWith('.xml')) return 'application/xml';
+    if (lower.endsWith('.woff')) return 'font/woff';
+    if (lower.endsWith('.woff2')) return 'font/woff2';
+    if (lower.endsWith('.ico')) return 'image/x-icon';
     if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'application/javascript';
     if (lower.endsWith('.css')) return 'text/css';
     if (lower.endsWith('.json')) return 'application/json';

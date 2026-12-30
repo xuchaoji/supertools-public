@@ -1,11 +1,12 @@
 import { ScrollHeader } from '../utils/ScrollHeader';
 import { ToolLayout } from '../utils/ToolLayout';
 import { HMRouter, HMRouterMgr, HMLifecycleState, IHMLifecycleOwner } from '@hadss/hmrouter';
-import { buffer } from '@kit.ArkTS';
-import { saveWebText, WEB_EDIT_LIMIT } from '../utils/WebFileEditor';
+import { loadWebText, saveWebText, webCopyName } from '../utils/WebFileEditor';
 import { PageNames } from '../constant/PageNames';
 import { SpKeys } from '../constant/SpKeys';
-import { WebServerUtil } from '../utils/WebServerUtil';
+import { encodePreviewPath, WebServerUtil } from '../utils/WebServerUtil';
+import { util } from '@kit.ArkTS';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { FloatWindowUtil } from '../utils/FloatWindowUtil';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { common, bundleManager } from '@kit.AbilityKit';
@@ -53,7 +54,7 @@ class ClipboardItem {
 @ObservedV2
 class WebViewModel {
   @Trace isServerRunning: boolean = false;
-  @Trace serverIp: string = "0.0.0.0";
+  @Trace serverStarting: boolean = false;
   @Trace serverPort: number = 8088;
   @Trace maxTransferMb: number = 200;
   @Trace bundleName: string = "";
@@ -90,11 +91,23 @@ export struct LocalWebPage {
   private bodyScroller: Scroller = new Scroller();
   private themeMq: mediaquery.MediaQueryListener | null = null;
   private editorOriginal: string = '';
+  private editorDisposed: boolean = false;
+  private editRequest: number = 0;
+  @Local editorLoading: boolean = false;
+  @Local editorSaving: boolean = false;
+  @Local editorConflict: boolean = false;
   private confirmingExit: boolean = false;
   private owner: IHMLifecycleOwner | null = null;
   private backObserver: () => boolean = () => this.closeLayer();
+  private previewOrigin: string = '';
+  private serverObserver: () => void = () => {
+    const server = WebServerUtil.getInstance();
+    this.viewModel.isServerRunning = server.isRunning;
+    this.viewModel.serverStarting = server.isStarting;
+  };
 
   aboutToAppear(): void {
+    this.editorDisposed = false;
     if (this.context.abilityInfo.name !== 'LocalWebAbility') {
       this.owner = HMRouterMgr.getCurrentLifecycleOwner(this);
       this.owner?.addObserver(HMLifecycleState.onBackPressed, this.backObserver);
@@ -125,14 +138,14 @@ export struct LocalWebPage {
     this.viewModel.maxTransferMb = PreferencesUtil.getNumberSync(SpKeys.WEB_SERVER_MAX_TRANSFER_MB, 200);
     server.setMaxTransferMb(this.viewModel.maxTransferMb);
     server.init(this.viewModel.rootDir, this.viewModel.serverPort);
-    if (server.isRunning) {
-      this.viewModel.isServerRunning = true;
-      this.viewModel.serverIp = server.getIpAddress();
-    }
+    server.observe(this.serverObserver);
     this.refreshFileList();
   }
 
   aboutToDisappear(): void {
+    this.editorDisposed = true;
+    WebServerUtil.getInstance().unobserve(this.serverObserver);
+    this.previewOrigin = '';
     this.owner?.removeObserver(HMLifecycleState.onBackPressed, this.backObserver);
     this.owner = null;
     this.themeMq?.off('change');
@@ -354,11 +367,11 @@ export struct LocalWebPage {
     }
   }
 
-  toggleServer(): void {
-    let server = WebServerUtil.getInstance();
-    if (this.viewModel.isServerRunning) {
+  async toggleServer(enabled: boolean): Promise<void> {
+    const server = WebServerUtil.getInstance();
+    if (server.isStarting || enabled === server.isRunning) return;
+    if (!enabled) {
       server.stop();
-      this.viewModel.isServerRunning = false;
       if (PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
         PreferencesUtil.put(SpKeys.WEB_SERVER_ON, false);
         console.info('[StateRestore] put WEB_SERVER_ON = false');
@@ -368,19 +381,22 @@ export struct LocalWebPage {
       }
       BackgroundServiceManager.stopWebServer();
     } else {
-      server.start().then(() => {
-        this.viewModel.isServerRunning = true;
-        this.viewModel.serverIp = server.getIpAddress();
-        if (PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
-          PreferencesUtil.put(SpKeys.WEB_SERVER_ON, true);
-          console.info('[StateRestore] put WEB_SERVER_ON = true');
-        }
-        if (TargetConstants.HAS_FLOATING_PERM) {
-          FloatWindowUtil.showFloatWindow();
-        }
-        BackgroundServiceManager.startWebServer(this.viewModel.serverIp, true);
-      }).catch((err: Object) => {
-      });
+      try {
+        await server.start();
+      } catch (e) {
+        const error = e as BusinessError;
+        if (error.message === 'Web start cancelled') return;
+        const occupied = error.code === 2303198 || error.message === 'Web port occupied';
+        promptAction.showToast({ message: occupied ? '端口 8088 已占用，请释放端口后重试' :
+          `Web 服务启动失败，请检查网络与端口后重试${error.code ? '（' + error.code + '）' : ''}` });
+        return;
+      }
+      if (!server.isRunning) return;
+      if (PreferencesUtil.getBooleanSync(SpKeys.AUTO_START_ENABLED, true)) {
+        PreferencesUtil.put(SpKeys.WEB_SERVER_ON, true);
+      }
+      if (TargetConstants.HAS_FLOATING_PERM) FloatWindowUtil.showFloatWindow();
+      BackgroundServiceManager.startWebServer(server.getIpAddress(), true);
     }
   }
 
@@ -447,24 +463,36 @@ export struct LocalWebPage {
     return exts.some(ext => name.toLowerCase().endsWith(ext));
   }
 
-  openEditor(item: FileItem): void {
-    if (this.viewModel.isEditing) return;
+  async openEditor(item: FileItem): Promise<void> {
+    if (this.viewModel.isEditing || this.editorDisposed) return;
+    const request = ++this.editRequest;
+    this.editorLoading = true;
+    this.viewModel.editingFilePath = item.path;
+    this.viewModel.editingFileName = item.name;
+    this.viewModel.isEditing = true;
     try {
-      if (fs.statSync(item.path).size > WEB_EDIT_LIMIT) {
+      const loaded = await loadWebText(item.path);
+      if (this.editorDisposed || request !== this.editRequest) return;
+      if (typeof loaded !== 'string') {
+        this.finishEditing();
         promptAction.showToast({ message: '文件超过 2 MiB，不支持在线编辑' });
         return;
       }
-      this.editorOriginal = fs.readTextSync(item.path);
-      this.viewModel.editingFileContent = this.editorOriginal;
-      this.viewModel.editingFilePath = item.path;
-      this.viewModel.editingFileName = item.name;
-      this.viewModel.isEditing = true;
+      this.editorOriginal = loaded;
+      this.viewModel.editingFileContent = loaded;
+      this.editorLoading = false;
     } catch (e) {
+      if (this.editorDisposed || request !== this.editRequest) return;
+      this.finishEditing();
       promptAction.showToast({ message: "读取失败" });
     }
   }
 
   private finishEditing(): void {
+    ++this.editRequest;
+    this.editorLoading = false;
+    this.editorSaving = false;
+    this.editorConflict = false;
     this.viewModel.isEditing = false;
     this.viewModel.editingFileContent = '';
     this.viewModel.editingFileName = '';
@@ -474,15 +502,16 @@ export struct LocalWebPage {
 
   private closeLayer(): boolean {
     if (this.viewModel.isEditing) {
-      if (this.viewModel.editingFileContent === this.editorOriginal) {
+      if (this.editorSaving || this.confirmingExit) return true;
+      if (this.editorLoading || this.viewModel.editingFileContent === this.editorOriginal) {
         this.finishEditing();
-      } else if (!this.confirmingExit) {
+      } else {
         this.confirmExit();
       }
       return true;
     }
     if (this.viewModel.isPreviewing) {
-      this.viewModel.isPreviewing = false;
+      this.closePreview();
       return true;
     }
     return false;
@@ -494,10 +523,11 @@ export struct LocalWebPage {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '文件尚未保存', message: `是否保存对 ${this.viewModel.editingFileName} 的修改？`,
         buttons: [{ text: '继续编辑', color: '#777777' }, { text: '放弃修改', color: '#D94848' },
-          { text: '保存', color: '#007DFF' }]
+          { text: this.editorConflict ? '另存副本' : '保存', color: '#007DFF' }]
       });
+      if (this.editorDisposed) return;
       if (result.index === 1) this.finishEditing();
-      if (result.index === 2) this.saveFile();
+      if (result.index === 2) await this.saveFile();
     } catch (_) {
       // 返回键或点遮罩取消弹窗：保留编辑现场。
     } finally {
@@ -505,42 +535,59 @@ export struct LocalWebPage {
     }
   }
 
-  saveFile(): void {
-    if (!this.viewModel.isEditing) return;
+  async saveFile(): Promise<void> {
+    if (!this.viewModel.isEditing || this.editorLoading || this.editorSaving || this.editorDisposed) return;
     const text = this.viewModel.editingFileContent;
-    if (text === this.editorOriginal) {
+    if (!this.editorConflict && text === this.editorOriginal) {
       this.finishEditing();
       return;
     }
+    this.editorSaving = true;
+    const request = this.editRequest;
+    let copyName = '';
     try {
-      if (buffer.byteLength(text, 'utf8') > WEB_EDIT_LIMIT) {
+      if (this.editorConflict) copyName = webCopyName(this.viewModel.editingFileName);
+      const status = await saveWebText(this.context.filesDir, this.viewModel.editingFilePath, this.editorOriginal,
+        text, copyName);
+      if (this.editorDisposed || request !== this.editRequest) return;
+      if (status === 'oversize') {
         promptAction.showToast({ message: '内容超过 2 MiB，请缩减后保存或复制备份' });
         return;
       }
-      if (!saveWebText(this.context.filesDir, this.viewModel.editingFilePath, this.editorOriginal, text)) {
-        promptAction.showToast({ message: '原文件已变更或删除，请复制当前内容后重新打开' });
+      if (status === 'conflict') {
+        this.editorConflict = true;
         return;
       }
+      if (status !== 'saved') throw new Error('Unexpected editor result');
     } catch (e) {
+      if (this.editorDisposed || request !== this.editRequest) return;
       promptAction.showToast({ message: '保存失败，已保留编辑内容，请检查存储空间后重试' });
       return;
+    } finally {
+      if (!this.editorDisposed && request === this.editRequest) this.editorSaving = false;
     }
     this.finishEditing();
     this.refreshFileList();
-    promptAction.showToast({ message: '保存成功' });
+    promptAction.showToast({ message: copyName ? `已另存为 ${copyName}` : '保存成功' });
   }
 
   openPreview(item: FileItem): void {
-    if (!this.viewModel.isServerRunning) {
-      this.toggleServer();
+    if (this.viewModel.isPreviewing || this.viewModel.isEditing) return;
+    try {
+      const path = encodePreviewPath(item.relativePath);
+      this.previewOrigin = `https://${util.generateRandomUUID(true).toLowerCase()}.invalid`;
+      this.viewModel.previewUrl = this.previewOrigin + path;
+      this.viewModel.isPreviewing = true;
+    } catch (_) {
+      this.previewOrigin = '';
+      promptAction.showToast({ message: '无法创建本地预览，请检查文件名后重试' });
     }
-    let relative = this.viewModel.currentPath;
-    if (relative.startsWith('/')) {
-      relative = relative.substring(1);
-    }
-    let path = relative ? `${relative}/${item.name}` : item.name;
-    this.viewModel.previewUrl = `http://127.0.0.1:${this.viewModel.serverPort}/${path}`;
-    this.viewModel.isPreviewing = true;
+  }
+
+  private closePreview(): void {
+    this.previewOrigin = '';
+    this.viewModel.isPreviewing = false;
+    this.viewModel.previewUrl = '';
   }
 
   // --- 新增：展示频控菜单 ---
@@ -666,7 +713,7 @@ export struct LocalWebPage {
         Row() {
         Column() {
           Row() {
-            Text(this.viewModel.isServerRunning ? "服务运行中" : "服务已停止")
+            Text(this.viewModel.serverStarting ? '服务启动中…' : (this.viewModel.isServerRunning ? '服务运行中' : '服务已停止'))
               .fontWeight(FontWeight.Bold)
               .fontColor(this.viewModel.isServerRunning ? $r('sys.color.ohos_id_color_connected') :
                 $r('sys.color.ohos_id_color_warning'))
@@ -712,7 +759,9 @@ export struct LocalWebPage {
           .backgroundColor('#180A59F7').fontColor($r('sys.color.font_emphasize'))
           .margin({ right: 8 })
           .onClick(() => { this.onHistory(); })
-        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.isServerRunning }).onChange(() => this.toggleServer())
+        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.isServerRunning || this.viewModel.serverStarting })
+          .enabled(!this.viewModel.serverStarting)
+          .onChange((enabled: boolean) => this.toggleServer(enabled))
       }
       // 光感状态卡片：通透玻璃 + 边缘折射（非磨砂），壁纸透出
       .padding(ToolLayout.card)
@@ -851,6 +900,7 @@ export struct LocalWebPage {
       Row() {
         GlassButton({
           label: "取消",
+          isEnabled: !this.editorSaving,
           bgColor: Color.Transparent,
           textColor: $r('sys.color.ohos_id_color_text_secondary'),
           strokeWidth: 0,
@@ -859,12 +909,14 @@ export struct LocalWebPage {
           onAction: () => { this.closeLayer(); }
         })
         Text(`编辑: ${this.viewModel.editingFileName}`)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontWeight(FontWeight.Bold)
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .fontColor($r('sys.color.ohos_id_color_text_primary'))
         GlassButton({
-          label: "保存",
+          label: this.editorLoading ? '读取中' : this.editorSaving ? '保存中' : this.editorConflict ? '另存副本' : '保存',
+          isEnabled: !this.editorLoading && !this.editorSaving,
           bgColor: Color.Transparent,
           textColor: '#007DFF',
           strokeWidth: 0,
@@ -876,9 +928,16 @@ export struct LocalWebPage {
         })
       }.height(56).width('100%').border({ width: { bottom: 1 }, color: $r('sys.color.ohos_id_color_list_separator') })
 
+      if (this.editorConflict) {
+        Text('原文件已变更或删除。可继续编辑，再点击「另存副本」保存到同一目录，不覆盖原文件。')
+          .fontSize(14).padding(12).width('100%').fontColor($r('sys.color.ohos_id_color_text_primary'))
+      }
       TextArea({ text: this.viewModel.editingFileContent })
+        .enabled(!this.editorLoading && !this.editorSaving)
         .onChange((val) => {
-          this.viewModel.editingFileContent = val;
+          if (!this.editorLoading && !this.editorSaving && this.viewModel.isEditing) {
+            this.viewModel.editingFileContent = val;
+          }
         })
         .layoutWeight(1)
         .width('100%')
@@ -899,7 +958,7 @@ export struct LocalWebPage {
   PreviewLayer() {
     Column() {
       Row() {
-        Text("Web 预览")
+        Text("本地预览 · 仅限静态资源")
           .fontWeight(FontWeight.Bold)
           .margin({ left: 16 })
           .fontColor($r('sys.color.ohos_id_color_text_primary'))
@@ -912,12 +971,18 @@ export struct LocalWebPage {
           blurRadius: 0,
           padX: 16,
           onAction: () => {
-            this.viewModel.isPreviewing = false;
+            this.closePreview();
           }
         })
       }.height(50).width('100%').border({ width: { bottom: 1 }, color: $r('sys.color.ohos_id_color_list_separator') })
 
       Web({ src: this.viewModel.previewUrl, controller: this.viewModel.webController }).layoutWeight(1).width('100%')
+        .fileAccess(false)
+        .allowWindowOpenMethod(false)
+        .onLoadIntercept((event) => !event || !this.previewOrigin ||
+          !event.data.getRequestUrl().startsWith(this.previewOrigin + '/'))
+        .onInterceptRequest((event) => WebServerUtil.getInstance().previewResponse(this.previewOrigin,
+          event?.request.getRequestUrl() ?? '', event?.request.getRequestMethod() ?? ''))
     }.position({ x: 0, y: 0 }).zIndex(100).backgroundColor($r('sys.color.ohos_id_color_background'))
   }
 

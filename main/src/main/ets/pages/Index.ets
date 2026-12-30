@@ -54,7 +54,7 @@ struct Index {
     this.pendingAction = '';
     const pageUrl = getQuickRoute(parts[0]);
     if (!pageUrl) return;
-    const tool = ToolLaunch.independentName(pageUrl);
+    const tool = ToolLaunch.independentId(pageUrl);
     if (tool) {
       ToolLaunch.open(this.getUIContext(), tool, true).catch(() => {
         HMRouterMgr.push({ navigationId: 'MainNavigation', pageUrl: pageUrl });

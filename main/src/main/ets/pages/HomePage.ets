@@ -37,6 +37,7 @@ import { WebServerUtil } from "../utils/WebServerUtil";
 import { FloatWindowUtil } from "../utils/FloatWindowUtil";
 import { RouterEntryParams } from "../model/RouterDemoParams";
 import { Toast } from "../utils/Toast";
+import { ToolId, toolTitle, normalizeToolOrder, normalizeToolSizes } from '../model/ToolRegistry';
 import { ToolLaunch } from '../utils/ToolLaunch';
 import { matchesTool } from '../utils/ToolSearch';
 import { ToolActivity, toolActivity } from '../model/ToolActivity';
@@ -154,7 +155,7 @@ export struct HomePage {
   private barTabsController: TabsController = new TabsController();
   @Local listData: ToolCardItem[] = [
     {
-      name: 'App Linking 解析',
+      id: ToolId.APP_LINKING,
       desc: '元服务/App链接深度拆解与跳转测试',
       icon: $r('app.media.app_link'),
       onClick: (event: ClickEvent) => {
@@ -162,13 +163,13 @@ export struct HomePage {
       }
     },
     {
-      name: 'H5 页面打开',
+      id: ToolId.H5,
       desc: '打开 H5 / https 链接',
       icon: $r('app.media.h5_page'),
-      onClick: () => { this.openTool('H5 页面打开'); }
+      onClick: () => { this.openTool(ToolId.H5); }
     },
     {
-      name: '录屏',
+      id: ToolId.SCREEN_RECORD,
       desc: '高清无压缩录屏功能',
       icon: $r('app.media.recorder'),
       onClick: (event: ClickEvent) => {
@@ -176,13 +177,13 @@ export struct HomePage {
       }
     },
     {
-      name: '本地web服务',
+      id: ToolId.LOCAL_WEB,
       desc: '构建本地静态web服务器',
       icon: $r('app.media.web_server'),
-      onClick: () => { this.openTool('本地web服务'); }
+      onClick: () => { this.openTool(ToolId.LOCAL_WEB); }
     },
     {
-      name: '取色器',
+      id: ToolId.COLOR_PICKER,
       desc: '图片取色、HEX 预览与色盘选色',
       icon: $r('app.media.color_picker'),
       onClick: () => {
@@ -190,7 +191,7 @@ export struct HomePage {
       }
     },
     {
-      name: '字符串转换',
+      id: ToolId.STRING_CONVERT,
       desc: 'Base64、Url编解码',
       icon: $r('app.media.string_convert'),
       onClick: (event) => {
@@ -198,44 +199,44 @@ export struct HomePage {
       }
     },
     {
-      name: 'JSON 工作台',
+      id: ToolId.JSON_LAB,
       desc: '格式化、压缩、校验与树形浏览',
       icon: $r('app.media.lab_json'),
       onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.JSON_LAB_PAGE }); }
     },
     {
-      name: '文本对比',
+      id: ToolId.TEXT_DIFF,
       desc: '逐行比较两段文本，查看增删差异',
       icon: $r('app.media.lab_diff'),
       onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.TEXT_DIFF_PAGE }); }
     },
     {
-      name: '文件哈希',
+      id: ToolId.FILE_HASH,
       desc: '计算文件摘要并比对校验值',
       icon: $r('app.media.lab_hash'),
       onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.FILE_HASH_PAGE }); }
     },
     {
-      name: '时间戳与日期',
+      id: ToolId.DATE_LAB,
       desc: '时间戳转换、日期间隔与加减',
       icon: $r('app.media.lab_date'),
       onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.DATE_LAB_PAGE }); }
     },
     {
-      name: '正则实验室',
+      id: ToolId.REGEX_LAB,
       desc: '正则表达式匹配、捕获组与替换预览',
       icon: $r('app.media.lab_regex'),
       onClick: () => { HMRouterMgr.push({ pageUrl: PageNames.REGEX_LAB_PAGE }); }
     },
     {
-      name: 'Markdown',
+      id: ToolId.MARKDOWN,
       desc: 'Markdown 编辑、预览与本地保存',
       icon: $r('app.media.markdown_notes'),
-      onClick: () => { this.openTool('Markdown'); }
+      onClick: () => { this.openTool(ToolId.MARKDOWN); }
     }
     ,
     {
-      name: '二维码生成',
+      id: ToolId.QR_CODE,
       desc: '文本生成二维码，支持保存相册',
       icon: $r('app.media.qr_code'),
       onClick: (event: ClickEvent) => {
@@ -244,41 +245,41 @@ export struct HomePage {
     }
     ,
     {
-      name: 'DSH 面板',
+      id: ToolId.DSH,
       desc: '扫码连接 DSH，查看会话、日志并处理审批',
       icon: $r('app.media.hdc_debug'),
-      onClick: () => { this.openTool('DSH 面板'); }
+      onClick: () => { this.openTool(ToolId.DSH); }
     },
     {
-      name: '网络抓包',
+      id: ToolId.PROXY,
       desc: 'Wi-Fi 代理、会话分析与接口调试',
       icon: $r('app.media.proxy_wave'),
-      onClick: () => { this.openTool('网络抓包'); }
+      onClick: () => { this.openTool(ToolId.PROXY); }
     },
     {
-      name: 'CPAMC',
+      id: ToolId.CPAMC,
       desc: '服务监控、凭据与路由',
       icon: $r('app.media.cpa_brand'),
       onClick: () => {
         if (!this.isCpamcVisible) { return; }
-        this.openTool('CPAMC');
+        this.openTool(ToolId.CPAMC);
       }
     },
     {
-      name: 'SSH 终端',
+      id: ToolId.SSH,
       desc: '通过 SSH 连接远程主机',
       icon: $r('app.media.ssh_terminal'),
-      onClick: () => { this.openTool('SSH 终端'); }
+      onClick: () => { this.openTool(ToolId.SSH); }
     },
     {
-      name: 'HDC 调试',
+      id: ToolId.HDC,
       desc: '本地 HDC 终端，直连 hdcd 调试本机',
       icon: $r('app.media.hdc_debug'),
-      onClick: () => { this.openTool('HDC 调试'); }
+      onClick: () => { this.openTool(ToolId.HDC); }
     }
   ,
   {
-    name: 'Router 页面跳转',
+    id: ToolId.ROUTER_DEMO,
     desc: '系统 router 页面栈跳转演示',
     icon: $r('app.media.router_demo'),
     onClick: () => {
@@ -287,7 +288,7 @@ export struct HomePage {
   }
   ,
   {
-    name: 'AdsKit广告测试',
+    id: ToolId.ADS_KIT,
     desc: '测试开屏、横幅、插屏、激励与原生广告',
     icon: $r('app.media.hdc_debug'),
     onClick: () => {
@@ -303,7 +304,7 @@ export struct HomePage {
   }
 ,
   {
-    name: '广告 SDK 自测',
+    id: ToolId.ADS_SDK,
     desc: '切换测试模式，查看广告位检测结果与报告',
     icon: $r('app.media.hdc_debug'),
     onClick: () => {
@@ -314,7 +315,7 @@ export struct HomePage {
     }
   },
   {
-    name: 'Ads Hsp广告',
+    id: ToolId.ADS_HSP,
     desc: 'HSP 广告接入测试，复用广告位配置与加载展示',
     icon: $r('app.media.hdc_debug'),
     onClick: () => {
@@ -326,7 +327,7 @@ export struct HomePage {
   }
 ,
   {
-    name: '模拟游戏',
+    id: ToolId.GAME_DEMO,
     desc: '原生 GL 三消，验证游戏广告变现',
     icon: $r('app.media.game_match3'),
     onClick: () => {
@@ -369,8 +370,8 @@ export struct HomePage {
 
   // 以原布局命中，向后拖插到目标之后，向前拖插到目标之前。
   private insertedTools(items: ToolCardItem[]): ToolCardItem[] {
-    const source = items.findIndex((it: ToolCardItem) => String(it.name) === this.draggingTool);
-    const target = items.findIndex((it: ToolCardItem) => String(it.name) === this.dropTarget);
+    const source = items.findIndex((it: ToolCardItem) => it.id === this.draggingTool);
+    const target = items.findIndex((it: ToolCardItem) => it.id === this.dropTarget);
     if (source < 0 || target < 0 || source === target) { return items; }
     const next = items.slice();
     next.splice(source, 1);
@@ -396,7 +397,7 @@ export struct HomePage {
 
   // ForEach 只按工具名复用节点；每个属性读取当前布局，不能捕获旧的 slot。
   private liveSlot(item: ToolCardItem): ToolSlot {
-    const slots = this.draggingTool === String(item.name) ? this.toolSlots : this.previewSlots;
+    const slots = this.draggingTool === item.id ? this.toolSlots : this.previewSlots;
     return slots.find((slot: ToolSlot) => slot.item === item) ??
       { item: item, columns: 3, x: 0, y: 0, width: 0, height: 0 };
   }
@@ -404,7 +405,7 @@ export struct HomePage {
   @Computed
   get dropSlot(): ToolSlot | undefined {
     if (!this.draggingTool || this.menuTool) { return undefined; }
-    return this.previewSlots.find((slot: ToolSlot) => String(slot.item.name) === this.draggingTool);
+    return this.previewSlots.find((slot: ToolSlot) => slot.item.id === this.draggingTool);
   }
 
   @Computed
@@ -490,7 +491,7 @@ export struct HomePage {
     this.isCpamcVisible = PreferencesUtil.getBooleanSync(SpKeys.ENABLE_CPAMC_VISIBLE, false);
     // 设备信息：default / dev 两个 target 均默认可见
     this.listData.push({
-      name: '设备信息',
+      id: ToolId.DEVICE_INFO,
       desc: '系统、屏幕、电池等硬件参数',
       icon: $r('app.media.deviceinfo'),
       onClick: (event: ClickEvent) => {
@@ -498,14 +499,14 @@ export struct HomePage {
       }
     })
     this.listData.push({
-      name: '屏幕标尺',
+      id: ToolId.SCREEN_RULER,
       desc: '屏幕尺寸、安全区与四边避让值',
       icon: $r('app.media.screen_ruler'),
       onClick: () => { this.showRuler = true; }
     })
     if (TargetConstants.IS_AG_TARGET) {
       this.listData.push({
-        name: '压测工具',
+        id: ToolId.CPU_STRESS,
         desc: '执行计算任务模拟设备高负载场景',
         icon: $r('app.media.bench'),
         onClick: (event: ClickEvent) => {
@@ -518,8 +519,15 @@ export struct HomePage {
     const columns = PreferencesUtil.getNumberSync(SpKeys.TOOL_COLUMNS, 3);
     this.defaultColumns = columns === 2 || columns === 1 ? columns : 3;
     try {
-      const saved = JSON.parse(PreferencesUtil.getStringSync(SpKeys.TOOL_SIZES, '{}')) as Record<string, number>;
-      if (saved && typeof saved === 'object' && !Array.isArray(saved)) { this.toolSizes = saved; }
+      const raw = PreferencesUtil.getStringSync(SpKeys.TOOL_SIZES, '{}');
+      const saved = JSON.parse(raw) as Record<string, number>;
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        this.toolSizes = normalizeToolSizes(saved);
+        const migrated = JSON.stringify(this.toolSizes);
+        if (migrated !== raw && Object.keys(this.toolSizes).length > 0) {
+          PreferencesUtil.putSync(SpKeys.TOOL_SIZES, migrated);
+        }
+      }
     } catch (_) {
       hilog.info(0x0000, TAG, 'Invalid tool sizes');
     }
@@ -1112,14 +1120,14 @@ export struct HomePage {
   private visibleTools(): ToolCardItem[] {
     const showDevEntries = this.isDevEntriesVisible();
     return this.listData.filter((item: ToolCardItem) =>
-      (showDevEntries || (item.name !== 'App Linking 解析' && item.name !== 'DSH 面板' && item.name !== 'SSH 终端')) &&
-      !(item.name === 'H5 页面打开' && !this.isH5Visible) &&
-      !(item.name === 'HDC 调试' && !this.isHdcVisible) &&
-      !(item.name === 'Router 页面跳转' && !this.isRouterDemoVisible) &&
-      !(item.name === '模拟游戏' && !this.isGameVisible) &&
-      !(item.name === 'CPAMC' && !this.isCpamcVisible) &&
-      !((item.name === 'AdsKit广告测试' || item.name === 'Ads Hsp广告' ||
-        item.name === '广告 SDK 自测') && !this.isAdsKitVisible));
+      (showDevEntries || (item.id !== ToolId.APP_LINKING && item.id !== ToolId.DSH && item.id !== ToolId.SSH)) &&
+      !(item.id === ToolId.H5 && !this.isH5Visible) &&
+      !(item.id === ToolId.HDC && !this.isHdcVisible) &&
+      !(item.id === ToolId.ROUTER_DEMO && !this.isRouterDemoVisible) &&
+      !(item.id === ToolId.GAME_DEMO && !this.isGameVisible) &&
+      !(item.id === ToolId.CPAMC && !this.isCpamcVisible) &&
+      !((item.id === ToolId.ADS_KIT || item.id === ToolId.ADS_HSP ||
+        item.id === ToolId.ADS_SDK) && !this.isAdsKitVisible));
   }
 
   @Local toolQuery: string = '';
@@ -1128,14 +1136,14 @@ export struct HomePage {
   @Local commonState: CommonViewModel = CommonViewModel.getInstance();
 
   private liveLabel(item: ToolCardItem): string {
-    switch (item.name) {
-      case '本地web服务': return this.activity.webPort ? `运行中 · ${this.activity.webPort}` : '';
-      case '网络抓包': return this.activity.proxy;
-      case 'SSH 终端': return this.activity.sshCount ? `${this.activity.sshCount} 个已连接` : '';
-      case 'CPAMC': return this.activity.cpa;
-      case 'HDC 调试': return this.activity.hdcBusy ? '命令执行中' : '';
-      case '录屏': return this.recorder.isInRecording ? '正在录制' : (this.recorder.busy ? '处理中' : '');
-      case '压测工具': return this.commonState.cpuStressOn ? '悬浮压测已开启' : '';
+    switch (item.id) {
+      case ToolId.LOCAL_WEB: return this.activity.webPort ? `运行中 · ${this.activity.webPort}` : '';
+      case ToolId.PROXY: return this.activity.proxy;
+      case ToolId.SSH: return this.activity.sshCount ? `${this.activity.sshCount} 个已连接` : '';
+      case ToolId.CPAMC: return this.activity.cpa;
+      case ToolId.HDC: return this.activity.hdcBusy ? '命令执行中' : '';
+      case ToolId.SCREEN_RECORD: return this.recorder.isInRecording ? '正在录制' : (this.recorder.busy ? '处理中' : '');
+      case ToolId.CPU_STRESS: return this.commonState.cpuStressOn ? '悬浮压测已开启' : '';
       default: return '';
     }
   }
@@ -1151,27 +1159,27 @@ export struct HomePage {
     const query = this.toolQuery.trim();
     if (!query) return [];
     return this.visibleTools().filter((item: ToolCardItem) =>
-      matchesTool(String(item.name), String(item.desc), query));
+      matchesTool(item.id, String(item.desc), query));
   }
 
   private launchableTools(): string[] {
-    return this.visibleTools().map((item: ToolCardItem) => String(item.name))
-      .filter((name: string) => ToolLaunch.supports(name));
+    return this.visibleTools().map((item: ToolCardItem) => item.id)
+      .filter((id: string) => ToolLaunch.supports(id));
   }
 
-  private async openTool(name: string, independent?: boolean): Promise<void> {
-    if (name === 'SSH 终端' && !this.isDevEntriesVisible()) { return; }
+  private async openTool(id: string, independent?: boolean): Promise<void> {
+    if (id === ToolId.SSH && !this.isDevEntriesVisible()) { return; }
     try {
-      await ToolLaunch.open(this.getUIContext(), name, independent);
+      await ToolLaunch.open(this.getUIContext(), id, independent);
     } catch (err) {
-      Toast.show(`${name}启动失败`);
+      Toast.show(`${toolTitle(id)}启动失败`);
     }
   }
 
-  private launchMenu(name: string): MenuElement[] {
+  private launchMenu(id: string): MenuElement[] {
     return [
-      { value: '在应用内打开', action: () => { this.openTool(name, false); } },
-      { value: '在独立任务中打开', action: () => { this.openTool(name, true); } }
+      { value: '在应用内打开', action: () => { this.openTool(id, false); } },
+      { value: '在独立任务中打开', action: () => { this.openTool(id, true); } }
     ];
   }
 
@@ -1194,11 +1202,11 @@ export struct HomePage {
   }
 
   private resizeTool(columns: number): void {
-    const name = this.menuTool;
-    if (!name) { return; }
+    const id = this.menuTool;
+    if (!id) { return; }
     const next: Record<string, number> = {};
     for (const key of Object.keys(this.toolSizes)) { next[key] = this.toolSizes[key]; }
-    next[name] = columns;
+    next[id] = columns;
     animateTo({ duration: 300, curve: Curve.Friction }, () => {
       this.resetToolDrag();
       this.toolSizes = next;
@@ -1214,12 +1222,12 @@ export struct HomePage {
     const shift: Record<string, number> = {};
     const entering: string[] = [];
     for (const slot of this.previewSlots) {
-      const name = String(slot.item.name);
-      if (name === this.draggingTool) continue;
+      const id = slot.item.id;
+      if (id === this.draggingTool) continue;
       const from = before.find((old: ToolSlot) => old.item === slot.item);
       if (!from) continue;
-      if (from.y !== slot.y) entering.push(name);
-      else if (from.x !== slot.x) shift[name] = from.x - slot.x;
+      if (from.y !== slot.y) entering.push(id);
+      else if (from.x !== slot.x) shift[id] = from.x - slot.x;
     }
     this.shiftX = shift;
     this.arriving = entering;
@@ -1254,7 +1262,7 @@ export struct HomePage {
     if (this.edgeTimer !== -1) return;
     this.edgeTimer = setInterval(() => {
       const step = this.edgeSpeed();
-      if (!step || this.draggingTool !== String(item.name) || this.settling || this.menuTool) {
+      if (!step || this.draggingTool !== item.id || this.settling || this.menuTool) {
         this.stopEdgeScroll();
         return;
       }
@@ -1279,7 +1287,7 @@ export struct HomePage {
       this.downY = point.windowY;
       return;
     }
-    if (this.draggingTool !== String(item.name)) return;
+    if (this.draggingTool !== item.id) return;
     if (point) {
       const dx = point.windowX - this.downX;
       const dy = point.windowY - this.downY;
@@ -1301,9 +1309,9 @@ export struct HomePage {
     const next = this.committedToolOrder();
     const changed = next !== this.listData;
     // 先沿原槽的坐标系吸附，结束才换序，避免 position 和 translate 同时回弹。
-    this.settling = String(item.name);
+    this.settling = item.id;
     animateTo({ duration: 160, curve: Curve.EaseOut, onFinish: () => {
-      if (this.settling !== String(item.name)) return;
+      if (this.settling !== item.id) return;
       if (changed) this.listData = next;
       this.resetToolDrag();
       if (changed) this.saveToolOrder();
@@ -1314,11 +1322,11 @@ export struct HomePage {
     });
   }
 
-  /** 保存当前工具卡片顺序（按 name） */
+  /** 保存当前工具卡片顺序（按 id） */
   private saveToolOrder(): void {
     try {
-      const names: string[] = this.listData.map((item: ToolCardItem) => String(item.name));
-      PreferencesUtil.putSync(SpKeys.TOOL_ORDER, JSON.stringify(names));
+      const ids: string[] = this.listData.map((item: ToolCardItem) => item.id);
+      PreferencesUtil.putSync(SpKeys.TOOL_ORDER, JSON.stringify(ids));
     } catch (e) {
       hilog.info(0x0000, TAG, 'saveToolOrder failed');
     }
@@ -1334,26 +1342,29 @@ export struct HomePage {
       if (!raw) { return; }
       const saved: string[] = JSON.parse(raw) as string[];
       if (!Array.isArray(saved) || saved.length === 0) { return; }
-      const byName = new Map<string, ToolCardItem>();
+      const byId = new Map<string, ToolCardItem>();
       for (const item of this.listData) {
-        byName.set(String(item.name), item);
+        byId.set(item.id, item);
       }
       const ordered: ToolCardItem[] = [];
-      for (const name of saved) {
-        const item = byName.get(name);
+      const ids = normalizeToolOrder(saved);
+      for (const id of ids) {
+        const item = byId.get(id);
         if (item) {
           ordered.push(item);
-          byName.delete(name);
+          byId.delete(id);
         }
       }
       // 保存列表中不存在的工具（后续新增）按默认顺序追加
       for (const item of this.listData) {
-        if (byName.has(String(item.name))) {
+        if (byId.has(item.id)) {
           ordered.push(item);
         }
       }
       if (ordered.length === this.listData.length) {
         this.listData = ordered;
+        const migrated = JSON.stringify(ids);
+        if (ids.length > 0 && migrated !== raw) PreferencesUtil.putSync(SpKeys.TOOL_ORDER, migrated);
       }
     } catch (e) {
       hilog.info(0x0000, TAG, 'restoreToolOrder failed');
@@ -2335,19 +2346,19 @@ export struct HomePage {
           Row({ space: 12 }) {
             Image(item.icon).width(40).height(40).draggable(false)
             Column({ space: 3 }) {
-              Text(item.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
+              Text(toolTitle(item.id)).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
               Text(this.cardCaption(item)).fontSize(13)
                 .fontColor(this.liveLabel(item) ? $r('app.color.reading_accent') : $r('sys.color.font_secondary')).maxLines(2)
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           }.width('100%').padding(12).backgroundColor($r('sys.color.background_primary'))
           .borderRadius(ImmersiveStyles.cardRadius()).accessibilityGroup(true)
           .onClick((event: ClickEvent) => {
-            if (!this.searchResults.some((tool: ToolCardItem) => tool.name === item.name)) return;
+            if (!this.searchResults.some((tool: ToolCardItem) => tool.id === item.id)) return;
             this.toolSearchController.stopEditing();
             item.onClick(event);
           })
         }
-      }, (item: ToolCardItem) => String(item.name))
+      }, (item: ToolCardItem) => item.id)
     }.width('100%').height('100%').constraintSize({ maxWidth: 800 })
     .padding({ left: 12, right: 12 }).contentStartOffset(12).contentEndOffset(this.getContentBottomInset() + 20)
   }
@@ -2406,7 +2417,7 @@ export struct HomePage {
                     .interpolation(ImageInterpolation.None)
                     .draggable(false)
 
-                  Text(item.name)
+                  Text(toolTitle(item.id))
                     .fontSize(this.liveSlot(item).columns === 1 ? 18 : (this.liveSlot(item).columns === 2 ? 16 : 14))
                     .fontColor($r('sys.color.font_primary'))
                     .fontWeight(FontWeight.Medium)
@@ -2436,7 +2447,7 @@ export struct HomePage {
                 .onClick((event: ClickEvent) => { if (!this.menuTool && !this.draggingTool) { item.onClick(event); } })
 
                 // 长按直接移动原卡；菜单与卡片点击区域为兄弟节点，避免同时触发启动。
-                if (ToolLaunch.supports(String(item.name))) {
+                if (ToolLaunch.supports(item.id)) {
                   Text('⋯')
                     .fontSize(18)
                     .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
@@ -2445,8 +2456,8 @@ export struct HomePage {
                     .height(32)
                     .position({ right: 0, top: 0 })
                     .hitTestBehavior(HitTestMode.Block)
-                    .accessibilityText(`${String(item.name)}，选择本次打开方式`)
-                    .bindMenu(this.launchMenu(String(item.name)))
+                    .accessibilityText(`${toolTitle(item.id)}，选择本次打开方式`)
+                    .bindMenu(this.launchMenu(item.id))
                 }
               }
               .width('100%')
@@ -2468,12 +2479,12 @@ export struct HomePage {
             .height(this.liveSlot(item).height)
             .width(this.liveSlot(item).width)
             .position({ x: this.liveSlot(item).x + 12, y: this.liveSlot(item).y + 12 })
-            .zIndex(this.draggingTool === String(item.name) ? 1 : 0)
-            .opacity(this.arriving.includes(String(item.name)) ? 0.15 : 1)
-            .scale({ x: this.raised && this.draggingTool === String(item.name) ? 1.05 : 1,
-              y: this.raised && this.draggingTool === String(item.name) ? 1.05 : 1 })
-            .translate({ x: this.draggingTool === String(item.name) ? this.dragX : (this.shiftX[String(item.name)] ?? 0),
-              y: this.draggingTool === String(item.name) ? this.dragY : 0 })
+            .zIndex(this.draggingTool === item.id ? 1 : 0)
+            .opacity(this.arriving.includes(item.id) ? 0.15 : 1)
+            .scale({ x: this.raised && this.draggingTool === item.id ? 1.05 : 1,
+              y: this.raised && this.draggingTool === item.id ? 1.05 : 1 })
+            .translate({ x: this.draggingTool === item.id ? this.dragX : (this.shiftX[item.id] ?? 0),
+              y: this.draggingTool === item.id ? this.dragY : 0 })
             .onTouch((event: TouchEvent) => { this.toolTouch(item, event); })
             .gesture(LongPressGesture({ repeat: false, duration: 400 })
               .onAction(() => {
@@ -2482,12 +2493,12 @@ export struct HomePage {
                 this.fingerY = this.downY;
                 this.raised = false;
                 this.placeSizeMenu(item);
-                this.draggingTool = String(item.name);
+                this.draggingTool = item.id;
                 this.menuTool = this.draggingTool;
                 animateTo({ duration: 125, curve: Curve.EaseOut }, () => { this.raised = true; });
               })
               .onActionCancel(() => { if (!this.settling) this.resetToolDrag(); }))
-          }, (item: ToolCardItem) => String(item.name))
+          }, (item: ToolCardItem) => item.id)
         }.width('100%').height(this.toolsExtent)
       }
       .width('100%').height('100%')

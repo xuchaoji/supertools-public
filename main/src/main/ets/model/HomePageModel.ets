@@ -1,6 +1,6 @@
 @ObservedV2
 export class ToolCardItem {
-  @Trace name: string | Resource = '';
+  id: string = '';
   @Trace desc: string | Resource = '';
   @Trace icon: string | Resource = '';
   onClick: ToolClickAction = (event: ClickEvent) => {};
@@ -29,7 +29,7 @@ export function packTools(items: ToolCardItem[], sizes: Record<string, number>, 
   const slots: ToolSlot[] = [];
   const unit = (width + 8) / 6;
   for (const item of items) {
-    const value = sizes[String(item.name)];
+    const value = sizes[item.id];
     const columns = value === 1 || value === 2 || value === 3 ? value : fallback;
     const span = 6 / columns;
     if (rows.length === 0 || used + span > 6) {
@@ -67,14 +67,14 @@ export function dragTarget(slots: ToolSlot[], source: number, previous: string,
     last = i;
     const inset = Math.min(10, s.width * 0.12);
     if (x >= s.x + inset && x < s.x + s.width - inset) {
-      return i === source ? '' : String(s.item.name);
+      return i === source ? '' : s.item.id;
     }
   }
   if (last < 0) return previous;
   const free = slots[last].x + slots[last].width + 8;
   if (x < free + 8 || free + slots[source].width > width + 0.01) return previous;
   const index = source <= last ? last : last + 1;
-  return index === source ? '' : String(slots[index].item.name);
+  return index === source ? '' : slots[index].item.id;
 }
 
 export function edgeStep(y: number, bottom: number): number {

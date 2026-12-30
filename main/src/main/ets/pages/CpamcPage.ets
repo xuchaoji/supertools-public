@@ -20,6 +20,7 @@ import { resetHint } from '../utils/CpaQuota';
 
 interface Pool { name: string; total: number; issues: number; cooling: number; disabled: number; active: number }
 const FAVORITES = 'cpamc.endpoints.v1';
+const SNAPSHOT_TTL_MS = 5 * 60000;
 const BLUE = $r('app.color.cpa_accent');
 const SUCCESS_MARK = $r('app.color.cpa_success_mark');
 const FAILURE_MARK = $r('app.color.cpa_failure_mark');
@@ -50,6 +51,10 @@ struct CpamcPage {
   @State private hasKey: boolean = false;
   private selection: number = 0;
   @State private updated: string = '';
+  @State private refreshFailed: boolean = false;
+  @State private stale: boolean = false;
+  private expiresAt: number = 0;
+  private revision: number = 0;
   @State private delay: number = 0;
   @State private provider: string = '';
   @State private sortFailures: boolean = false;
@@ -65,6 +70,8 @@ struct CpamcPage {
     return () => {
       if (active !== this.client) return;
       this.routeDirty = true;
+      this.revision++;
+      this.checkSnapshot();
       if (this.tab < 2 && this.online && !this.busy) this.reload();
     };
   }
@@ -84,14 +91,46 @@ struct CpamcPage {
       this.isDark = this.themeMq.matches;
       this.themeMq.on('change', (event: mediaquery.MediaQueryResult) => { this.isDark = event.matches; });
     } catch { this.isDark = false; }
-    this.clock = setInterval(() => {
-      if (this.online) this.now = Date.now();
-    }, 60000);
+    this.clock = setInterval(() => { this.checkSnapshot(); }, 60000);
     try {
       const list = JSON.parse(PreferencesUtil.getStringSync(FAVORITES, '[]')) as string[];
       if (Array.isArray(list)) this.saved = list.filter((s: string) => typeof s === 'string' && !!s && cpamcBase(s) === s).slice(0, 8);
     } catch { this.saved = []; }
     if (this.saved.length) this.selectBase(this.saved[0]);
+  }
+
+  onPageShow(): void {
+    this.checkSnapshot();
+  }
+
+  private publishActivity(): void {
+    if (!this.online || this.preview) return;
+    let issues = 0;
+    let cooling = 0;
+    let active = 0;
+    this.pools.forEach((p: Pool) => {
+      issues += p.issues;
+      cooling += p.cooling;
+      active += p.active;
+    });
+    toolActivity.updateCpa(this.activityOwner, {
+      issues: issues, cooling: cooling, active: active, stale: this.stale, failed: this.refreshFailed
+    });
+  }
+
+  // 复用页面时钟，仅在过期时更新首页，不轮询服务器。操作前再按真实时间核对。
+  private checkSnapshot(): void {
+    if (!this.online) return;
+    this.now = Date.now();
+    if (!this.preview && !this.stale && (this.routeDirty || this.now >= this.expiresAt)) {
+      this.stale = true;
+      this.publishActivity();
+    }
+  }
+
+  private canChange(): boolean {
+    this.checkSnapshot();
+    return !!this.client && this.online && !this.preview && !this.busy && !this.stale && !this.refreshFailed;
   }
 
   private async selectBase(s: string): Promise<void> {
@@ -198,6 +237,11 @@ struct CpamcPage {
 
   private disconnect(): void {
     toolActivity.updateCpa(this.activityOwner, null);
+    this.revision++;
+    this.expiresAt = 0;
+    this.updated = '';
+    this.refreshFailed = false;
+    this.stale = false;
     this.selection++;
     const previous = this.client;
     this.client = undefined;
@@ -220,7 +264,7 @@ struct CpamcPage {
   }
 
   private async reload(change?: CredentialRow, operation: string = 'toggle', value: number = 0): Promise<void> {
-    if (this.busy || this.preview) return;
+    if (this.busy || this.preview || (change && !this.canChange())) return;
     let loginKey = '';
     if (!this.client) {
       const base = cpamcBase(this.address);
@@ -253,12 +297,22 @@ struct CpamcPage {
       }
       if (this.client !== active) return;
       const start = Date.now();
+      const revision = this.revision;
       const data = await active.list();
       if (this.client !== active) return;
+      if (revision !== this.revision) throw new Error('路由已变更，请重新刷新凭据。');
       this.now = Date.now();
-      this.delay = Date.now() - start;
+      this.delay = this.now - start;
+      this.expiresAt = this.now + SNAPSHOT_TTL_MS;
+      // 仅等待将来的恢复点，服务端若仍返回旧时间，不能让新快照永久只读。
+      data.forEach((row: CredentialRow) => {
+        if (row.quotaBlocked && row.retryAt > this.now) this.expiresAt = Math.min(this.expiresAt, row.retryAt);
+      });
+      this.revision++;
+      this.refreshFailed = false;
+      this.stale = false;
       this.routeDirty = false;
-      this.updated = new Date().toTimeString().slice(0, 8);
+      this.updated = new Date(this.now).toTimeString().slice(0, 8);
       this.summarize(data);
       this.detail = '';
       if (!this.online && this.remember) {
@@ -280,15 +334,18 @@ struct CpamcPage {
       }
       if (!this.online) this.navigate(0);
       this.online = true;
-      toolActivity.updateCpa(this.activityOwner, this.rows.filter((r: CredentialRow) => r.issue).length);
+      this.publishActivity();
       if (change) this.getUIContext().getPromptAction().showToast({message: '已提交并重新读取凭据'});
       this.limit = 30;
     } catch (e) {
       if (this.client !== active) return;
       if (!this.online) this.disconnect();
-      else toolActivity.updateCpa(this.activityOwner, -1);
-      this.warning = (change ? '状态待核对，请刷新后再操作。' : '') + (e as Error).message;
-      if (change) this.summarize([]);
+      else {
+        // 写入结果可能已生效；保留最后一次成功快照，只有重新读回后才允许继续修改。
+        this.refreshFailed = true;
+        this.publishActivity();
+      }
+      this.warning = (e as Error).message;
     } finally {
       if (this.client === active) this.busy = false;
     }
@@ -317,6 +374,8 @@ struct CpamcPage {
   }
 
   private confirmChange(row: CredentialRow, operation: string = 'toggle'): void {
+    if (!this.canChange()) return;
+    const revision = this.revision;
     const value = Number(this.priority);
     if (operation === 'priority' && !/^-?\d{1,5}$/.test(this.priority)) {
       this.getUIContext().getPromptAction().showToast({message: '优先级应为 1 至 5 位整数'});
@@ -328,7 +387,7 @@ struct CpamcPage {
       title: `${action}？`, message: `${this.address}\n${row.name}\n此操作会修改服务器上的凭据或请求分配。`,
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: { value: action, action: () => {
-        if (active && active === this.client) this.reload(row, operation, value);
+        if (active && active === this.client && revision === this.revision) this.reload(row, operation, value);
       } }
     });
   }
@@ -486,7 +545,7 @@ struct CpamcPage {
   private overview() {
     Column({space: 16}) {
       Row({space: 8}) {
-        Circle().width(8).height(8).fill('#65F0CA')
+        Circle().width(8).height(8).fill(this.refreshFailed || this.stale ? COOLING_MARK : '#65F0CA')
         Text(this.preview ? '示例数据 · 未连接' : this.address).fontSize(14).fontColor(Color.White).layoutWeight(1)
           .maxLines(1).textOverflow({overflow: TextOverflow.Ellipsis})
         if (!this.preview) {
@@ -608,7 +667,7 @@ struct CpamcPage {
                 onAction: () => { this.confirmChange(row, 'renew'); } }).layoutWeight(1.4)
               GlassButton({ label: row.disabled ? '启用' : '停用', fillWidth: true, textColor: row.disabled ? GREEN : RED,
                 onAction: () => { this.confirmChange(row); } }).layoutWeight(1)
-            }.width('100%').enabled(!this.busy)
+            }.width('100%').enabled(!this.busy && !this.refreshFailed && !this.stale)
             if (this.expanded === this.rowKey(row)) {
               Text(this.modelText).fontSize(14).lineHeight(23).copyOption(CopyOptions.InApp)
             }
@@ -619,7 +678,7 @@ struct CpamcPage {
                   .inputSurface().fontColor($r('sys.color.font_primary')).placeholderColor(MUTED)
                   .onChange((v: string) => { this.priority = v; })
                 CpaAction({ label: '应用', inset: 12, onAction: () => { this.confirmChange(row, 'priority'); } })
-              }.enabled(!this.busy)
+              }.enabled(!this.busy && !this.refreshFailed && !this.stale)
             }
           }
         }
@@ -707,6 +766,13 @@ struct CpamcPage {
           }.width('100%').padding({left: 8, right: 12, top: 6, bottom: 6})
         }
       }.width('100%').constraintSize({maxWidth: 680}).padding({left: 12, right: 12, top: 6})
+      if (this.online && !this.preview && this.tab < 3 && (this.refreshFailed || this.stale)) {
+        GlassCard() {
+          Text(`${this.refreshFailed ? '刷新失败，状态待核对' : '凭据待刷新'} · 当前为 ${this.updated} 快照，点击刷新后再修改`)
+            .width('100%').fontSize(14).padding(12).backgroundColor('#28FF9400')
+            .enabled(!this.busy).onClick(() => { this.reload(); })
+        }
+      }
       if (this.warning) {
         GlassCard() {
           Text(this.warning).width('100%').fontSize(14).padding(12).backgroundColor('#28FF9400')
