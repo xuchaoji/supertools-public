@@ -24,6 +24,9 @@ import { PanelTabs } from "../components/PanelTabs";
 import { SettingGroup } from "../components/SettingGroup";
 import { SettingSwitchItem } from "../components/SettingSwitchItem";
 import { SettingsLink } from '../components/SettingsLink';
+import { PageHeader } from '../components/PageHeader';
+import { WallpaperHost } from '../components/WallpaperHost';
+import { SafeArea } from '../utils/SafeArea';
 import { GlassButton } from "../components/GlassButton";
 import { CommonViewModel } from "../viewmodel/CommonViewModel"
 import { GlobalContextHolder } from "../utils/GlobalContextHolder";
@@ -84,6 +87,7 @@ interface CropCanvasSize {
 @ComponentV2
 export struct HomePage {
   @Local showRuler: boolean = false;
+  @Local showWallpaperSettings: boolean = false;
 
   @Builder
   rulerCover() {
@@ -1764,14 +1768,39 @@ export struct HomePage {
           })
         }
 
-        Text('全局壁纸:')
-          .margin({ left: '8vp', top: '16vp' })
-          .fontSize($r('sys.float.Body_L'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.wallpaperPm ? $r('app.color.reading_secondary') : $r('sys.color.font_secondary'))
-          // 深色/浅色模式可读性：阴影颜色与文字相反
-          .textShadow(ImmersiveStyles.textShadow(this.isDark))
+        SettingGroup({ panelLevel: this.panelLevel }) {
+          ListItem() {
+            Row({ space: 10 }) {
+              Text('全局壁纸').fontSize(16).fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_primary')).layoutWeight(1)
+              Text(this.wallpaperLabel()).fontSize(14).fontColor($r('sys.color.font_secondary'))
+              SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.font_secondary')])
+            }
+            .width('100%').constraintSize({ minHeight: 56 }).padding(16).accessibilityGroup(true)
+            .onClick(() => { this.showWallpaperSettings = true; })
+          }
+          ListItem() {
+            SettingsLink({ title: '关于', destination: PageNames.ABOUT_PAGE })
+          }
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+      .padding({ bottom: this.getContentBottomInset() })
+      .constraintSize({ maxWidth: 800 })
+    }
+    .scrollBar(BarState.Off)
+    .padding({ left: 16, right: 16 })
+    .width('100%').height('100%')
+  }
 
+  private wallpaperLabel(): string {
+    const option = WALLPAPER_OPTIONS.find((item: WallpaperOption) => item.path === this.wallpaperPath);
+    return option ? option.label : '自定义';
+  }
+
+  @Builder
+  wallpaperControls() {
         SettingGroup({ panelLevel: this.panelLevel }) {
           ListItem() {
             Row() {
@@ -1939,25 +1968,27 @@ export struct HomePage {
           }
         }
 
-        SettingGroup({ panelLevel: this.panelLevel }) {
-          ListItem() {
-            SettingsLink({ title: '关于', destination: PageNames.ABOUT_PAGE })
-          }
+  }
+
+  @Builder
+  wallpaperSettingsPage() {
+    WallpaperHost({ fullScreen: true }) {
+      Stack() {
+        Column() {
+          PageHeader({ title: '全局壁纸', onBack: () => { this.showWallpaperSettings = false; } })
+            .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+          Scroll() {
+            Column() {
+              this.wallpaperControls()
+            }.width('100%').constraintSize({ maxWidth: 800 }).padding({ bottom: 20 })
+          }.width('100%').layoutWeight(1).padding({ left: 16, right: 16 }).scrollBar(BarState.Off)
+        }.width('100%').height('100%')
+        if (this.showCrop) {
+          this.cropOverlay()
         }
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%')
-      .padding({ bottom: this.getContentBottomInset() })
-      // [Pad大屏适配] 限制最大宽度
-      .constraintSize({ maxWidth: 800 })
+      }.width('100%').height('100%')
+      .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
     }
-    .scrollBar(BarState.Off)
-    .padding({
-      left: '16vp',
-      right: '16vp'
-    })
-    .width('100%')
-    .height('100%')
   }
 
   /** 壁纸裁切浮层：拖动平移、双指缩放，可视区域即最终壁纸区域 */
@@ -2074,10 +2105,17 @@ export struct HomePage {
       }
       // 底部悬浮 Tab 栏：固定短宽度 + 单手握持贴边（宽度不随握姿变化）
       this.mainTabs()
-      // 壁纸裁切浮层：置于最顶层
-      if (this.showCrop) {
-        this.cropOverlay()
-      }
+      Stack().width(0).height(0)
+      .bindContentCover(this.showWallpaperSettings, this.wallpaperSettingsPage(), {
+        onWillDismiss: (action: DismissContentCoverAction) => {
+          if (this.showCrop) {
+            if (!this.cropBusy) this.closeCrop();
+            return;
+          }
+          action.dismiss();
+        },
+        onDisappear: () => { this.showWallpaperSettings = false; }
+      })
     }
     .width('100%')
     .height('100%')
