@@ -652,6 +652,7 @@ export struct SftpPanel {
     Scroll() {
       Row({ space: 6 }) {
         this.fileKey(this.showLocal ? '收起本机' : '本机文件', () => { this.showLocal = !this.showLocal; }, !!this.folder, BLUE)
+        this.fileKey('目录同步', () => { this.syncMode = true; }, !!this.folder && this.folder !== '/', BLUE)
         this.fileKey('搜索与空间', () => { this.analysis = true; }, !!this.folder, BLUE)
         this.fileKey('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
         this.fileKey('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
@@ -749,63 +750,158 @@ export struct SftpPanel {
   }
 
   @Builder
+  private shortcut(icon: Resource, label: string, click: () => void) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 6 }) {
+        Image(icon).width(23).height(23).draggable(false)
+        Text(label).fontColor(INK).fontSize(13).maxLines(1)
+      }.width('100%').justifyContent(FlexAlign.Center)
+    }.layoutWeight(1).height(70).padding(0).backgroundColor('#203247').borderRadius(16)
+      .accessibilityText(label).onClick(click)
+  }
+
+  @Builder
+  private actionLine(icon: Resource, label: string, click: () => void, hint: string = '', danger: boolean = false) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 12 }) {
+        Image(icon).width(19).height(19).draggable(false)
+        Text(label).fontSize(15).fontColor(danger ? RED : INK).layoutWeight(1).maxLines(2)
+        if (hint) { Text(hint).fontSize(12).fontColor(MUTED).maxLines(1) }
+        if (!danger) { Image($r('app.media.sftp_action_chevron')).width(14).height(14).opacity(0.6) }
+      }.width('100%').padding({ left: 15, right: 13, top: 10, bottom: 10 }).constraintSize({ minHeight: 45 })
+    }.width('100%').padding(0).borderRadius(0).backgroundColor(Color.Transparent).onClick(click)
+  }
+
+  @Builder
+  private rule() {
+    Divider().strokeWidth(0.5).color('#26384B').margin({ left: 46, right: 14 })
+  }
+
+  private isPicture(): boolean {
+    return plain(this.current) && /\.(png|jpe?g|webp)$/i.test(this.current.name) && this.current.size <= 4194304;
+  }
+
+  private previewCurrent(): void {
+    const path = joinPath(this.folder, this.current.name);
+    if (this.isPicture()) this.imagePath = path;
+    else this.preview = path;
+    this.closeSheet();
+  }
+
+  @Builder
+  private actionHeader() {
+    Column({ space: 7 }) {
+      Column() {}.width(36).height(4).borderRadius(2).backgroundColor('#536579')
+      Row({ space: 12 }) {
+        Stack() {
+          if (isLink(this.current)) { Image($r('app.media.sftp_action_link')).width(25).height(25) }
+          else if (this.current.dir) { Image($r('app.media.sftp_action_folder')).width(26).height(26) }
+          else if (this.isPicture()) { Image($r('app.media.sftp_action_image')).width(25).height(25) }
+          else if (/\.(sh|bash|zsh)$/i.test(this.current.name)) { Image($r('app.media.sftp_action_terminal')).width(26).height(26) }
+          else { Image($r('app.media.sftp_action_file')).width(25).height(25) }
+        }.width(46).height(46).borderRadius(15).backgroundColor(this.current.dir ? '#453826' : '#1B3D50')
+        Column({ space: 4 }) {
+          Text(this.current.name).fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK).maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).copyOption(CopyOptions.LocalDevice)
+          Text(`${isLink(this.current) ? '符号链接' : this.current.dir ? '文件夹' : unitSize(this.current.size)}  ·  ${fileTime(this.current.mtime)}`)
+            .fontSize(12).fontColor(MUTED).maxLines(1)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Button({ type: ButtonType.Circle }) {
+          Image($r('app.media.sftp_action_close')).width(18).height(18)
+        }.width(36).height(36).padding(0).backgroundColor('#253548').accessibilityText('关闭文件操作').onClick(() => this.closeSheet())
+      }.width('100%').padding({ top: 4, bottom: 4 })
+    }.width('100%').gesture(PanGesture({ direction: PanDirection.Down, distance: 12 }).onActionEnd((event: GestureEvent) => {
+      if (event.offsetY > 42) this.closeSheet();
+    }))
+  }
+
+  @Builder
   private actions() {
-    Text(this.current.name).width('100%').fontSize(15).fontColor(BLUE).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-    if (this.current.dir && !isLink(this.current)) {
-      this.option('下载整个目录', () => this.folderTransfer(true), BLUE)
-    }
-    if ((this.current.dir && !isLink(this.current)) || plain(this.current)) {
-      this.option('压缩为 tar.gz（服务器 tar）', () => this.compress(this.current))
-    }
-    if (plain(this.current) && this.current.name.endsWith('.gz') && this.current.name.length > 3) {
-      this.option('解压单层 gzip（.gz 去掉后缀）', () => this.gunzip(this.current))
-    }
-    this.option('当前文件夹与本机目录对比（只读）…', () => {
-      this.syncMode = true;
-      this.closeSheet();
-    })
-    if (plain(this.current)) {
-      Row({ space: 6 }) {
-        this.fileKey('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
-        this.fileKey('下载', () => this.transfer([this.current]), true, BLUE)
-        this.fileKey('复制', () => this.prepareMove(false))
-      }.width('100%')
-      Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
-      this.option('跨会话传送到另一服务器…', () => {
-        const path = joinPath(this.folder, this.current.name);
-        this.closeSheet();
-        this.crossCopy(path, this.current.name, this.current.size);
-      })
-      this.option('历史版本（手动快照）…', () => {
-        this.historyPath = joinPath(this.folder, this.current.name);
-        this.closeSheet();
-      })
-      if (/\.(png|jpe?g|webp)$/i.test(this.current.name) && this.current.size <= 4194304) {
-        this.option('查看图片', () => {
-          this.imagePath = joinPath(this.folder, this.current.name);
-          this.closeSheet();
-        }, BLUE)
+    Row({ space: 8 }) {
+      if (plain(this.current)) {
+        if (editable(this.current)) {
+          this.shortcut($r('app.media.sftp_action_edit'), '编辑', () => this.edit(this.current))
+        } else {
+          this.shortcut($r('app.media.sftp_action_eye'), '预览', () => this.previewCurrent())
+        }
+        this.shortcut($r('app.media.sftp_action_download'), '下载', () => this.transfer([this.current]))
+        this.shortcut($r('app.media.sftp_action_copy'), '复制', () => this.prepareMove(false))
+      } else {
+        if (this.current.dir && !isLink(this.current)) {
+          this.shortcut($r('app.media.sftp_action_download'), '下载', () => this.folderTransfer(true))
+        } else {
+          this.shortcut($r('app.media.sftp_action_link'), '复制路径', () => this.copyText(joinPath(this.folder, this.current.name)))
+        }
+        this.shortcut($r('app.media.sftp_action_rename'), '重命名', () => this.prompt('重命名', this.current.name))
+        this.shortcut($r('app.media.sftp_action_select'), '多选', () => { this.closeSheet(); this.select(this.current.name); })
       }
-      this.option('只读预览 · 日志跟踪 · 十六进制', () => {
-        this.preview = joinPath(this.folder, this.current.name);
-        this.closeSheet();
-      }, BLUE)
-    }
-    Row({ space: 6 }) {
-      this.fileKey('重命名', () => this.prompt('重命名', this.current.name))
-      this.fileKey('移动', () => this.prepareMove(true))
-      this.fileKey('多选', () => { this.closeSheet(); this.select(this.current.name); })
+      this.shortcut($r('app.media.sftp_action_move'), '移动', () => this.prepareMove(true))
     }.width('100%')
-    this.option('属性与权限', () => this.details(this.current))
-    this.option('复制完整路径', () => this.copyText(joinPath(this.folder, this.current.name)))
-    if (!this.filesOnly) {
-      this.option('把路径插入终端…', () => {
-        this.closeSheet();
-        this.insertPath(joinPath(this.folder, this.current.name));
-      })
+    Column() {
+      if (plain(this.current)) {
+        this.actionLine($r('app.media.sftp_action_rename'), '重命名', () => this.prompt('重命名', this.current.name))
+        this.rule()
+        this.actionLine($r('app.media.sftp_action_select'), '多选', () => { this.closeSheet(); this.select(this.current.name); })
+        this.rule()
+        if (editable(this.current)) {
+          this.actionLine($r('app.media.sftp_action_eye'), '只读预览', () => this.previewCurrent(), '日志 · HEX')
+          this.rule()
+        } else {
+          if (this.isPicture()) {
+            this.actionLine($r('app.media.sftp_action_eye'), '只读预览', () => {
+              this.preview = joinPath(this.folder, this.current.name);
+              this.closeSheet();
+            }, '文本 · HEX')
+            this.rule()
+          }
+          if (this.current.size <= EDIT_LIMIT) {
+            this.actionLine($r('app.media.sftp_action_edit'), '以文本编辑', () => this.edit(this.current), 'UTF-8')
+            this.rule()
+          }
+        }
+      }
+      this.actionLine($r('app.media.sftp_action_info'), '属性与权限', () => this.details(this.current), octal(this.current.mode))
+    }.width('100%').backgroundColor('#192839').borderRadius(16).clip(true)
+    Column() {
+      if (!isLink(this.current)) {
+        this.actionLine($r('app.media.sftp_action_link'), '复制完整路径', () => this.copyText(joinPath(this.folder, this.current.name)))
+        this.rule()
+      }
+      this.actionLine($r('app.media.sftp_action_file'), '复制名称', () => this.copyText(this.current.name))
+      if (!this.filesOnly) {
+        this.rule()
+        this.actionLine($r('app.media.sftp_action_terminal'), '插入终端路径', () => {
+          this.closeSheet();
+          this.insertPath(joinPath(this.folder, this.current.name));
+        })
+      }
+    }.width('100%').backgroundColor('#192839').borderRadius(16).clip(true)
+    if (!isLink(this.current)) {
+      Column() {
+        if (plain(this.current)) {
+          this.actionLine($r('app.media.sftp_action_send'), '跨服务器传送', () => {
+            const path = joinPath(this.folder, this.current.name);
+            this.closeSheet();
+            this.crossCopy(path, this.current.name, this.current.size);
+          })
+          this.rule()
+          this.actionLine($r('app.media.sftp_action_clock'), '历史版本', () => {
+            this.historyPath = joinPath(this.folder, this.current.name);
+            this.closeSheet();
+          }, '手动快照')
+          this.rule()
+        }
+        this.actionLine($r('app.media.sftp_action_zip'), '压缩', () => this.compress(this.current), 'tar.gz')
+        if (plain(this.current) && this.current.name.endsWith('.gz') && this.current.name.length > 3) {
+          this.rule()
+          this.actionLine($r('app.media.sftp_action_zip'), '解压一层', () => this.gunzip(this.current), 'gzip')
+        }
+      }.width('100%').backgroundColor('#192839').borderRadius(16).clip(true)
     }
-    this.option('复制名称', () => this.copyText(this.current.name))
-    this.option(isLink(this.current) ? '删除链接本身' : '删除…', () => this.reviewDelete([this.current]), RED)
+    Column() {
+      this.actionLine($r('app.media.sftp_action_trash'), isLink(this.current) ? '删除链接本身' : this.current.dir ? '删除文件夹' : '删除文件',
+        () => this.reviewDelete([this.current]), '', true)
+    }.width('100%').backgroundColor('#302331').borderRadius(16).clip(true)
   }
 
   @Builder
@@ -907,10 +1003,14 @@ export struct SftpPanel {
   private fileOverlay() {
     Column() {}.width('100%').height('100%').backgroundColor('#A300050C').onClick(() => this.closeSheet())
     Column({ space: 12 }) {
-      Row() {
-        Text(this.sheet).layoutWeight(1).fontColor(INK).fontSize(18).fontWeight(FontWeight.Bold)
-        this.fileKey('关闭', () => this.closeSheet())
-      }.width('100%')
+      if (this.sheet === '文件操作') {
+        this.actionHeader()
+      } else {
+        Row() {
+          Text(this.sheet).layoutWeight(1).fontColor(INK).fontSize(18).fontWeight(FontWeight.Bold)
+          this.fileKey('关闭', () => this.closeSheet())
+        }.width('100%')
+      }
       Scroll() {
         Column({ space: 10 }) {
           this.content()
@@ -919,8 +1019,9 @@ export struct SftpPanel {
           }
         }.width('100%').alignItems(HorizontalAlign.Start)
       }.width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: '75%' })
-    }.width('100%').constraintSize({ maxWidth: 580, maxHeight: '96%' }).padding(16).backgroundColor('#101D2C')
-      .borderRadius({ topLeft: 22, topRight: 22 }).onClick(() => {})
+    }.width('100%').constraintSize({ maxWidth: 580, maxHeight: '96%' }).padding({ top: 10, left: 14, right: 14, bottom: 14 }).backgroundColor('#101B29')
+      .borderRadius({ topLeft: 25, topRight: 25 }).onClick(() => {})
+      .transition(TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: 200, curve: Curve.EaseOut }))
   }
 
   @Builder
