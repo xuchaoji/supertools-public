@@ -225,6 +225,11 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     if (!(op == "list" && path == ".") && !validPath(path)) return false;
     if (op != "list" && op != "stat" && path == "/") return false;
     if (target && (!validPath(arg) || arg == "/" || arg == path)) return false;
+    if (op == "upload" && arg == "resume") {
+        const auto name = path.substr(path.rfind('/') + 1);
+        if (name.size() != 44 || name.substr(0, 7) != ".sftp-u" || name.substr(39) != ".part" ||
+            name.substr(7, 32).find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    }
     if (op == "chmod" && (arg.size() < 3 || arg.size() > 4 || arg.find_first_not_of("01234567") != std::string::npos)) return false;
     if (op == "saveEdit" && (arg.size() != 64 || arg.find_first_not_of("0123456789abcdef") != std::string::npos)) return false;
     std::lock_guard<std::mutex> lock(mutex);
@@ -879,6 +884,25 @@ private:
         }
     }
 
+    void verifyPrefix(int local, off_t length)
+    {
+        std::vector<char> remote(32768), here(32768);
+        for (off_t offset = 0; offset < length;) {
+            transferCheckpoint();
+            size_t limit = std::min<off_t>(length - offset, remote.size());
+            auto n = fileCall([&] { return libssh2_sftp_read(handle, remote.data(), limit); }, "续传时读取远端失败");
+            if (!n) throw FileError{"续传文件已改变"};
+            for (ssize_t i = 0; i < n;) {
+                auto got = pread(local, here.data() + i, n - i, offset + i);
+                if (got < 0 && errno == EINTR) continue;
+                if (got <= 0) throw FileError{"无法读取本地续传文件"};
+                i += got;
+            }
+            if (std::memcmp(remote.data(), here.data(), n)) throw FileError{"已有部分与源文件不一致，未续传"};
+            offset += n;
+        }
+    }
+
     void transfer(const Connection::Request &request)
     {
         static_assert(sizeof(off_t) >= 8, "SFTP streaming requires 64-bit file offsets");
@@ -886,17 +910,37 @@ private:
         transferCheckpoint();
         int local = request.fd;
         bool upload = request.op == "upload";
+        bool resume = request.arg == "resume";
         struct stat info{};
         int mode = fcntl(local, F_GETFL);
         if (mode < 0 || fstat(local, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 ||
             (mode & O_ACCMODE) == (upload ? O_WRONLY : O_RDONLY)) throw FileError{"无法访问本地文件"};
-        if (!upload && (info.st_size || (mode & O_APPEND))) throw FileError{"需要空白本地文件，已取消以避免覆盖"};
+        if (!upload && ((!resume && info.st_size) || (mode & O_APPEND))) throw FileError{"需要空白本地文件，已取消以避免覆盖"};
         constexpr int64_t safeSize = 9007199254740991LL;
         if (info.st_size > safeSize) throw FileError{"文件超过安全偏移范围"};
         const auto &path = request.path;
         off_t expected = info.st_size;
+        off_t start = 0;
+        Attr initial{};
         if (upload) {
-            openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL);
+            bool exists = resume;
+            if (resume) {
+                try { initial = statPath(path); }
+                catch (FileError) {
+                    if (libssh2_sftp_last_error(files) != LIBSSH2_FX_NO_SUCH_FILE) throw;
+                    exists = false;
+                }
+            }
+            if (exists) {
+                if (!LIBSSH2_SFTP_S_ISREG(initial.permissions) || initial.filesize > static_cast<uint64_t>(expected) ||
+                    (initial.flags & FULL_ATTR) != FULL_ATTR) throw FileError{"远程续传文件类型或大小不匹配"};
+                start = static_cast<off_t>(initial.filesize);
+                openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ | LIBSSH2_FXF_WRITE);
+                if (!sameVersion(initial, statOpen())) throw FileError{"远端续传文件发生变化"};
+                verifyPrefix(local, start);
+                if (!sameVersion(initial, statOpen())) throw FileError{"校验期间续传文件变化"};
+                libssh2_sftp_seek64(handle, start);
+            } else openRemote(path, LIBSSH2_SFTP_OPENFILE, NEW_FILE);
         } else {
             LIBSSH2_SFTP_ATTRIBUTES attr{};
             fileCall([&] { return libssh2_sftp_lstat(files, path.c_str(), &attr); }, "无法读取远程文件属性");
@@ -904,11 +948,16 @@ private:
                 !(attr.flags & LIBSSH2_SFTP_ATTR_SIZE)) throw FileError{"仅支持下载普通文件"};
             if (attr.filesize > safeSize) throw FileError{"文件超过安全偏移范围"};
             expected = static_cast<off_t>(attr.filesize);
+            initial = attr;
+            start = info.st_size;
+            if (start > expected) throw FileError{"本地续传文件大于远端文件"};
             openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+            if (start) verifyPrefix(local, start);
         }
         owner.totalBytes = expected;
+        owner.completedBytes = start;
         std::vector<char> block(32768);
-        for (off_t pos = 0; pos < expected;) {
+        for (off_t pos = start; pos < expected;) {
             transferCheckpoint();
             size_t length = static_cast<size_t>(std::min<off_t>(expected - pos, block.size()));
             ssize_t n = upload ? pread(local, block.data(), length, pos) :
@@ -934,6 +983,8 @@ private:
             (after.st_mtim.tv_sec != info.st_mtim.tv_sec || after.st_mtim.tv_nsec != info.st_mtim.tv_nsec)))
             throw FileError{"传输期间本地文件已改变，请核对"};
         const auto finalAttr = statOpen();
+        if (!upload && (initial.flags & FULL_ATTR) == FULL_ATTR && !sameVersion(initial, finalAttr))
+            throw FileError{"传输期间远端文件发生变化，请核对"};
         if (!(finalAttr.flags & LIBSSH2_SFTP_ATTR_SIZE) || finalAttr.filesize != static_cast<uint64_t>(expected))
             throw FileError{"远端文件大小校验失败"};
         if (!upload && fsync(local)) throw FileError{"保存本地文件失败"};

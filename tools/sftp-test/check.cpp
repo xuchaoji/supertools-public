@@ -113,6 +113,24 @@ int main(int argc, char **argv) {
         return s.substr(at + 10, 64);
     };
     string name = path + "/脚本.sh";
+    string partial = path + "/.sftp-u0123456789abcdef0123456789abcdef.part";
+    auto prefix = [](const string &dest, bool wrong) {
+        vector<char> bytes(53001);
+        ifstream("input", ios::binary).read(bytes.data(), bytes.size());
+        if (wrong) bytes[1234] ^= 1;
+        ofstream(dest, ios::binary).write(bytes.data(), bytes.size());
+    };
+    prefix(partial, true);
+    ex("upload", partial, "resume", open("input", O_RDONLY), false);
+    struct stat sizeCheck{};
+    assert(!stat(partial.c_str(), &sizeCheck) && sizeCheck.st_size == 53001);
+    prefix(partial, false);
+    ex("upload", partial, "resume", open("input", O_RDONLY));
+    prefix("continued", true);
+    ex("download", partial, "resume", open("continued", O_RDWR), false);
+    prefix("continued", false);
+    ex("download", partial, "resume", open("continued", O_RDWR));
+    ex("unlink", partial);
     ex("touch", name);
     ex("touch", name, "", -1, false);
     ex("chmod", name, "0750");

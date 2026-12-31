@@ -66,5 +66,6 @@ for only in (False, True):
         t.close()
         sock.close()
         assert pathlib.Path('input').read_bytes() == pathlib.Path('output').read_bytes()
+        assert pathlib.Path('input').read_bytes() == pathlib.Path('continued').read_bytes()
         assert pathlib.Path('edited').read_bytes() == pathlib.Path('readback').read_bytes()
         print('Binary and edit roundtrip OK')

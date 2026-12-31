@@ -1,5 +1,6 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
+import { util } from '@kit.ArkTS';
 import { BrowserChannel, FileReply } from './SftpBrowser';
 
 interface TransferProgress {
@@ -13,6 +14,8 @@ export class TransferItem {
   readonly remote: string;
   readonly uri: string;
   readonly download: boolean;
+  readonly staging: string;
+  resumable: boolean = false;
   @Trace state: string = '等待中';
   @Trace error: string = '';
   @Trace done: number = 0;
@@ -22,6 +25,8 @@ export class TransferItem {
     this.remote = remote;
     this.uri = uri;
     this.download = download;
+    this.staging = download ? remote : remote.slice(0, remote.lastIndexOf('/') + 1) + '.sftp-u' +
+      util.generateRandomUUID(true).replace(/-/g, '').toLowerCase() + '.part';
   }
 }
 
@@ -89,11 +94,17 @@ export class SftpQueue {
 
   private async execute(item: TransferItem): Promise<void> {
     item.state = '准备中';
-    const file = await fs.open(item.uri, item.download ? fs.OpenMode.WRITE_ONLY : fs.OpenMode.READ_ONLY);
+    const file = await fs.open(item.uri, item.download ?
+      (item.resumable ? fs.OpenMode.READ_WRITE : fs.OpenMode.WRITE_ONLY) : fs.OpenMode.READ_ONLY);
     let request: Promise<FileReply>;
     try {
       if (this.closed || this.cancelAll) throw new Error('已取消');
-      request = this.channel.request(item.download ? 'download' : 'upload', item.remote, '', file.fd);
+      if (item.download && !item.resumable && (await fs.stat(file.fd)).size !== 0) {
+        throw new Error('保存位置已有文件，未覆盖');
+      }
+      if (this.closed || this.cancelAll) throw new Error('已取消');
+      request = this.channel.request(item.download ? 'download' : 'upload', item.staging, item.resumable ? 'resume' : '', file.fd);
+      item.resumable = true;
     } finally {
       try { fs.closeSync(file); } catch (_) { /* Native owns a duplicate. */ }
     }
@@ -102,6 +113,12 @@ export class SftpQueue {
     this.monitor(item);
     try {
       await request;
+      if (!item.download) {
+        this.started = false;
+        item.state = '提交中';
+        if (this.closed || this.cancelAll) throw new Error('已停止，保留临时文件');
+        await this.channel.request('rename', item.staging, item.remote);
+      }
       item.done = item.total;
       item.state = '已完成';
     } finally {
@@ -109,6 +126,18 @@ export class SftpQueue {
       this.started = false;
       item.speed = 0;
     }
+  }
+
+  retry(): void {
+    if (this.closed || this.running) return;
+    const batch = this.items.filter((item: TransferItem) => item.state !== '已完成');
+    for (const item of batch) {
+      item.error = '';
+      item.done = 0;
+      item.total = 0;
+      item.state = '等待中';
+    }
+    this.run(batch);
   }
 
   async run(batch: TransferItem[]): Promise<void> {
@@ -129,7 +158,8 @@ export class SftpQueue {
           done++;
         } catch (e) {
           item.state = this.cancelAll ? '已取消' : '失败';
-          item.error = (e as Error).message || '本地文件不可用';
+          item.error = ((e as Error).message || '本地文件不可用') +
+            (!item.download && item.resumable ? ` · 临时位置 ${item.staging}` : '');
         }
       }
     } finally {

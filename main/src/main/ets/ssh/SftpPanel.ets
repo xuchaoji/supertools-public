@@ -749,6 +749,10 @@ export struct SftpPanel {
           ListItem() { this.transferRow(item) }
         }, (item: TransferItem, index: number) => `${index}:${item.remote}`)
       }.width('100%').layoutWeight(1).divider({ strokeWidth: 1, color: SURFACE })
+      if (!this.queue.running && this.queue.items.some((item: TransferItem) => item.state !== '已完成')) {
+        Text('续传将逐字节核对已有内容。请勿更换源文件或本地保存位置。').fontColor(GOLD).fontSize(12)
+        this.key('校验并重试未完成项', () => { if (!this.busy) this.queue.retry(); }, !this.busy, BLUE)
+      }
       if (this.queue.running && this.queue.current >= 0) {
         Row({ space: 12 }) {
           if (this.queue.items[this.queue.current].state === '已暂停') {
