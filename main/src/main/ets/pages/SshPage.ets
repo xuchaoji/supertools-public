@@ -716,6 +716,7 @@ struct SshPage {
                   .width('100%').height('100%').visibility(this.editPath ? Visibility.Hidden : Visibility.Visible)
                 if (this.editPath) {
                   RemoteEditor({ sessionId: s.id, path: this.editPath, connected: s.state === 'ready', tabs: this.tabs,
+                    draftScope: s.target.hostId && s.fingerprint ? JSON.stringify([s.target.hostId, this.transferKey(s)]) : '',
                     onPark: (tab: EditorTab) => {
                       const remaining = this.tabs.filter((t: EditorTab) => t.path !== this.editPath);
                       if (remaining.length >= 4) { Toast.show('最多暂存四个标签'); return; }

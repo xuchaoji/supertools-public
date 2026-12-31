@@ -5,7 +5,7 @@ import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
 import { compareText, DiffLine } from './SftpDiff';
 import { EDIT_LIMIT, EditText, parseEdit, editBytes, editDigest, openEditFile, readEditBytes, writeEditBytes } from './RemoteEditText';
-import { PreferencesUtil } from '@pura/harmony-utils';
+import { DraftRecord, readDraft, writeDraft, forgetDraft } from './RemoteDraft';
 
 const PAGE: string = 'resource://rawfile/ssh/editor/index.html';
 const CHUNK: number = 32768;
@@ -74,31 +74,88 @@ export struct RemoteEditor {
   private bridge: EditBridge = new EditBridge();
   private controller: webview.WebviewController = new webview.WebviewController();
 
-  private draftKey(): string { return `ssh.editor.draft.v2.${this.sessionId}.${this.path}`; }
+  @Param draftScope: string = '';
+  @Local private savedDraft: DraftRecord | null = null;
+  @Local private autoDraft: boolean = false;
+  private draftTimer: number = -1;
+  private lastText: string | null = null;
+  private draftBusy: boolean = false;
 
-  private persistDraft(text: string): void {
-    if (!this.changed || text.length > EDIT_LIMIT || !this.current) return;
+  private async persistDraft(leave: boolean = false): Promise<void> {
+    if (!this.mounted || !this.loaded || this.busy || !this.changed || !this.autoDraft || this.draftBusy) return;
+    this.draftBusy = true;
+    const path = this.current;
+    const digest = this.digest;
     try {
-      PreferencesUtil.putSync(this.draftKey(), JSON.stringify({ at: Date.now(), path: this.current, digest: this.digest, text }));
-    } catch (_) {}
+      const text = await this.snapshot();
+      if (!this.mounted || !this.autoDraft || this.busy || !this.changed || (!leave && text === this.lastText) ||
+        this.current !== path || this.digest !== digest) return;
+      await writeDraft(this.context().cacheDir, this.draftScope, path, digest, text);
+      this.lastText = text;
+      this.status('本机草稿已暂存 · 未上传');
+      if (leave && this.mounted && Number(await this.run('Number(window.getDoc()===window.__editCache)')) === 1) this.onExit();
+    } catch (_) { this.status('草稿未写入，请导出备份', true); }
+    finally {
+      if (this.mounted) this.run('delete window.__editCache;true').catch(() => {});
+      this.draftBusy = false;
+    }
   }
 
-  private readDraft(): string {
-    try {
-      const raw: string = PreferencesUtil.getStringSync(this.draftKey(), '');
-      if (!raw || raw.length > EDIT_LIMIT * 2 || raw === '') return '';
-      const saved = JSON.parse(raw) as { at: number, path: string, digest: string, text: string };
-      if (!Number.isSafeInteger(saved.at) || Date.now() - saved.at > 7 * 86400000 || saved.path !== this.path ||
-        typeof saved.text !== 'string' || saved.text.length > EDIT_LIMIT) return '';
-      return saved.text;
-    } catch (_) { return ''; }
+  private toggleDraft(): void {
+    if (this.draftBusy || this.busy) return;
+    if (this.autoDraft || this.savedDraft) {
+      this.autoDraft = false;
+      this.lastText = null;
+      this.savedDraft = null;
+      this.forget(this.current);
+      return;
+    }
+    this.getUIContext().showAlertDialog({ title: '开启本机草稿？',
+      message: '本次编辑每 8 秒尝试在应用私有缓存中明文暂存。敏感配置请勿开启。最多保留 7 天的恢复资格，系统清理缓存后无法恢复。',
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '开启', action: () => {
+        if (!this.mounted || this.busy) return;
+        this.autoDraft = true;
+        this.persistDraft();
+      } }
+    });
   }
 
-  private clearDraft(): void { try { PreferencesUtil.putSync(this.draftKey(), ''); } catch (_) {} }
+  private forget(path: string): void {
+    if (!this.draftScope) return;
+    forgetDraft(this.context().cacheDir, this.draftScope, path).catch(() => {});
+  }
+
+  private async restoreDraft(): Promise<void> {
+    const saved = this.savedDraft;
+    if (!saved || this.changed || this.busy || !this.loaded) return;
+    this.busy = true;
+    try {
+      await this.putDocument(saved.text);
+      await this.markOriginal();
+      this.changed = saved.text !== this.doc.text;
+      const conflict = saved.digest !== this.digest;
+      this.digest = saved.digest;
+      this.savedDraft = null;
+      this.lastText = saved.text;
+      this.autoDraft = true;
+      this.status(conflict ? '远端已变化，请对比并另存为；不会直接覆盖' : '已载入草稿，尚未上传', conflict);
+    } catch (_) { this.status('草稿恢复失败，请重新打开', true); }
+    finally { this.busy = false; }
+  }
+
+  private async markOriginal(): Promise<void> {
+    await this.run(`window.__editOriginal='';true`);
+    for (let at = 0; at < this.doc.text.length; at += CHUNK) {
+      await this.run(`(window.__editOriginal+=${literal(this.doc.text.slice(at, at + CHUNK))}).length`);
+    }
+    await this.run('window.markClean(window.__editOriginal);delete window.__editOriginal;true');
+  }
 
   aboutToAppear(): void {
     this.mounted = true;
     this.fileId = this.sessionId;
+    if (this.draftScope) this.draftTimer = setInterval(() => { this.persistDraft(); }, 8000);
     this.current = this.path;
     this.bindBack(() => this.back());
     this.bridge.changed = (value: boolean) => {
@@ -110,9 +167,7 @@ export struct RemoteEditor {
   }
 
   aboutToDisappear(): void {
-    if (this.changed && this.loaded) {
-      this.snapshot().then((text: string) => this.persistDraft(text)).catch(() => {});
-    }
+    if (this.draftTimer !== -1) clearInterval(this.draftTimer);
     this.mounted = false;
     this.bindBack(null);
     this.bridge.changed = () => {};
@@ -121,7 +176,7 @@ export struct RemoteEditor {
   }
 
   private back(): void {
-    if (!this.mounted || this.busy) return;
+    if (!this.mounted || this.busy || this.draftBusy) return;
     if (this.diff.length) { this.diff = []; return; }
     if (this.copying) {
       this.copying = false;
@@ -132,9 +187,9 @@ export struct RemoteEditor {
       return;
     }
     this.getUIContext().showAlertDialog({ title: '放弃未保存的修改？',
-      message: '退出后无法恢复当前草稿。可先返回编辑器导出到本机。',
+      message: this.autoDraft ? '放弃将清除本机草稿。需要保留时请先导出。' : '退出后无法恢复当前修改。可先导出到本机。',
       primaryButton: { value: '继续编辑', action: () => {} },
-      secondaryButton: { value: '放弃并退出', action: () => { if (this.mounted && !this.busy) this.onExit(); } }
+      secondaryButton: { value: '放弃并退出', action: () => { if (this.mounted && !this.busy && !this.draftBusy) { if (this.autoDraft) this.forget(this.current); this.onExit(); } } }
     });
   }
 
@@ -213,28 +268,13 @@ export struct RemoteEditor {
     this.busy = true;
     this.status('正在读取远程文件…');
     try {
-      const savedDraft = this.readDraft();
-      if (savedDraft) {
-        this.status('发现本机草稿，正在载入…');
-        await this.putDocument(savedDraft);
-        this.loaded = true;
-        this.changed = true;
-        this.status('已恢复本机草稿 · 保存前会重新核对远端');
-        return;
-      }
       const tab = this.tabs.find((t: EditorTab) => t.path === this.current);
       if (tab) {
         this.doc = tab.doc;
         this.digest = tab.digest;
         await this.putDocument(tab.draft);
         this.changed = tab.draft !== this.doc.text;
-        if (this.changed) {
-          await this.run(`window.__editOriginal='';true`);
-          for (let at = 0; at < this.doc.text.length; at += CHUNK) {
-            await this.run(`(window.__editOriginal+=${literal(this.doc.text.slice(at, at + CHUNK))}).length`);
-          }
-          await this.run('window.markClean(window.__editOriginal);delete window.__editOriginal;true');
-        }
+        if (this.changed) await this.markOriginal();
         this.loaded = true;
         this.setFormat();
         this.status('已恢复内存标签 · 保存时重新核对远端');
@@ -262,7 +302,8 @@ export struct RemoteEditor {
       await this.putDocument(this.doc.text);
       this.setFormat();
       this.loaded = true;
-      this.status('');
+      this.savedDraft = await readDraft(this.context().cacheDir, this.draftScope, this.current);
+      this.status(this.savedDraft ? '发现本机草稿，可选择恢复或清除' : '');
     } catch (_) {
       this.status('打开失败，请检查连接及文件大小（最多 2 MiB）', true);
     } finally {
@@ -271,6 +312,7 @@ export struct RemoteEditor {
   }
 
   private async park(): Promise<void> {
+    if (this.draftBusy) return;
     if (this.busy || !this.loaded || !this.connected) return;
     if (this.tabs.length >= 4 && !this.tabs.some((t: EditorTab) => t.path === this.path)) {
       this.status('最多暂存四个标签，请先保存或关闭一个', true);
@@ -306,6 +348,7 @@ export struct RemoteEditor {
   }
 
   private async compare(remote: boolean): Promise<void> {
+    if (this.draftBusy) return;
     if (!this.loaded || this.busy || !this.mounted) return;
     this.busy = true;
     try {
@@ -356,7 +399,7 @@ export struct RemoteEditor {
   }
 
   private async saveTo(path: string, local: boolean, normalize: boolean = false): Promise<void> {
-    if (!this.mounted || !this.loaded || this.busy || (!local && !this.connected)) return;
+    if (!this.mounted || !this.loaded || this.busy || this.draftBusy || (!local && !this.connected)) return;
     const copy = !local && path !== this.current;
     if (copy && this.tabs.some((tab: EditorTab) => tab.path === path)) {
       this.status('该路径已有编辑标签，请更换另存位置', true);
@@ -411,6 +454,8 @@ export struct RemoteEditor {
         this.status(result.error || '写入校验不一致，请核查远端文件', true);
         return;
       }
+      if (this.autoDraft) this.forget(this.current);
+      this.lastText = null;
       this.current = path;
       this.copying = false;
       this.digest = digest;
@@ -418,7 +463,7 @@ export struct RemoteEditor {
       this.setFormat();
       const clean = await this.run(`window.markClean(window.__editCache);Number(window.getDoc()===window.__editCache)`);
       this.changed = Number(clean) !== 1;
-      if (!this.changed) this.clearDraft();
+
       this.status(this.changed ? '已保存，仍有新修改' : copy ? '已切换到远端副本' : '已保存');
     } catch (e) {
       if ((e as Error).message === 'size') this.status('编辑内容超过 2 MiB', true);
@@ -452,7 +497,20 @@ export struct RemoteEditor {
   build() {
     Column() {
       Column() { this.fileToolbar() }.enabled(!this.diff.length)
-      Row({ space: 8 }) {
+      Scroll() {
+        Row({ space: 8 }) {
+        if (this.draftScope && !this.diff.length) {
+          if (this.autoDraft && this.changed) {
+            Button('留稿退出').height(28).fontSize(12).backgroundColor('#246ACB')
+              .enabled(!this.busy).onClick(() => { this.persistDraft(true); })
+          }
+          if (this.savedDraft) {
+            Button('恢复草稿').height(28).fontSize(12).backgroundColor('#246ACB')
+              .enabled(this.loaded && !this.changed && !this.busy).onClick(() => { this.restoreDraft(); })
+          }
+          Button(this.savedDraft || this.autoDraft ? '清除草稿' : '本机草稿').height(28).fontSize(12).backgroundColor('#23354A')
+            .enabled(this.loaded && !this.busy).onClick(() => this.toggleDraft())
+        }
         Button('暂存标签').height(28).fontSize(12).backgroundColor('#23354A')
           .enabled(this.loaded && this.connected && !this.busy).onClick(() => { this.park(); })
         Button(this.diff.length ? '返回编辑' : '查看修改').height(28).fontSize(12).backgroundColor('#23354A')
@@ -465,7 +523,8 @@ export struct RemoteEditor {
         if (this.diff.length) {
           Text(this.againstRemote ? '远端 → 草稿' : '原文 → 草稿').fontColor('#AABBD0').fontSize(12)
         }
-      }.width('100%').padding({ left: 8, bottom: 4 })
+        }.padding({ left: 8, bottom: 4 })
+      }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       if (this.copying && this.connected) {
         Row({ space: 6 }) {
           TextInput({ text: this.destination, placeholder: '新文件绝对路径，不覆盖已有文件' })
