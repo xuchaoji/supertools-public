@@ -19,6 +19,7 @@ export class TransferItem {
   directory: boolean = false;
   tree: boolean = false;
   overwrite: boolean = false;
+  localStaging: string = '';
   @Trace state: string = '等待中';
   @Trace error: string = '';
   @Trace done: number = 0;
@@ -125,14 +126,18 @@ export class SftpQueue {
     let mode = item.download ? (item.resumable ? fs.OpenMode.READ_WRITE : fs.OpenMode.WRITE_ONLY) : fs.OpenMode.READ_ONLY;
     if (item.tree) {
       mode |= fs.OpenMode.NOFOLLOW;
-      if (item.download && !item.resumable) {
+      if (item.download && !item.resumable && !item.overwrite) {
         if (await fs.access(item.uri)) throw new Error('本地目标已存在，未覆盖');
         mode |= fs.OpenMode.CREATE;
-      }
-      else if (!(await fs.lstat(item.uri)).isFile()) throw new Error('本地文件类型已改变');
+      } else if (!(await fs.lstat(item.uri)).isFile()) throw new Error('本地文件类型已改变');
       if (this.closed || this.cancelAll) throw new Error('已取消');
     }
-    const file = await fs.open(item.uri, mode);
+    const destination = item.download && item.overwrite ? this.localStaging(item) : item.uri;
+    if (item.download && item.overwrite) {
+      mode = fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.NOFOLLOW;
+      if (await fs.access(destination)) throw new Error('临时位置已存在，未覆盖本机文件');
+    }
+    const file = await fs.open(destination, mode);
     let request: Promise<FileReply>;
     try {
       if (this.closed || this.cancelAll) throw new Error('已取消');
@@ -149,7 +154,10 @@ export class SftpQueue {
     item.state = '传输中';
     this.monitor(item);
     try {
-      await request;
+      try { await request; } catch (e) {
+        if (item.download && item.overwrite) { try { await fs.unlink(destination); } catch (_) {} }
+        throw e;
+      }
       if (!item.download) {
         this.started = false;
         item.state = '提交中';
@@ -159,6 +167,7 @@ export class SftpQueue {
         }
         await this.channel.request(item.overwrite ? 'replace' : 'rename', item.staging, item.remote);
       }
+      if (item.download && item.overwrite) await fs.rename(destination, item.uri);
       item.done = item.total;
       item.state = '已完成';
     } finally {
@@ -166,6 +175,12 @@ export class SftpQueue {
       this.started = false;
       item.speed = 0;
     }
+  }
+
+  private localStaging(item: TransferItem): string {
+    if (!item.localStaging) item.localStaging = item.uri.slice(0, item.uri.lastIndexOf('/') + 1) +
+      '.sftp-d' + util.generateRandomUUID(true).replace(/-/g, '').toLowerCase() + '.part';
+    return item.localStaging;
   }
 
   retry(): void {

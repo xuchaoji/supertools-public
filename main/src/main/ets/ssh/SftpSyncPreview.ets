@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { fileUri, picker } from '@kit.CoreFileKit';
 import { absolute, BrowserChannel, unitSize } from './SftpBrowser';
-import { additions, difference, downloads, LocalTreeSource, RemoteTreeSource, SyncNode, SyncOp, tree, updates } from './SftpSync';
+import { additions, difference, downloads, LocalTreeSource, pullUpdates, RemoteTreeSource, SyncNode, SyncOp, tree, updates } from './SftpSync';
 import { TransferItem, SftpQueue } from './SftpQueue';
 
 @ComponentV2
@@ -20,6 +20,7 @@ export struct SftpSyncPreview {
   @Local private uploads: number = 0;
   @Local private fetched: number = 0;
   @Local private changes: number = 0;
+  @Local private pulls: number = 0;
   @Local private busy: boolean = false;
   private mounted: boolean = true;
   private runId: number = 0;
@@ -27,6 +28,7 @@ export struct SftpSyncPreview {
   private uploadOps: SyncOp[] = [];
   private downloadOps: SyncOp[] = [];
   private updateOps: SyncOp[] = [];
+  private pullOps: SyncOp[] = [];
   private remoteNodes: SyncNode[] = [];
 
   aboutToDisappear(): void { this.mounted = false; this.runId++; }
@@ -53,6 +55,8 @@ export struct SftpSyncPreview {
       this.fetched = this.downloadOps.length;
       this.updateOps = updates(local, remote, ops);
       this.changes = this.updateOps.length;
+      this.pullOps = pullUpdates(remote, local, ops);
+      this.pulls = this.pullOps.length;
       let changed = 0;
       let missing = 0;
       let bytes = 0;
@@ -186,6 +190,30 @@ export struct SftpSyncPreview {
     });
   }
 
+  private async downloadUpdates(): Promise<void> {
+    if (this.busy || this.queue.running || !this.pullOps.length || !this.localRoot) return;
+    const root = this.localRoot;
+    const list = this.pullOps.slice(0, 5).map((op: SyncOp) => op.key).join('\n') +
+      (this.pullOps.length > 5 ? '\n…' : '');
+    this.getUIContext().showAlertDialog({ title: `覆盖更新本机 ${this.pullOps.length} 个文件？`,
+      message: `目标本机目录：${root}\n远端修改时间较新的普通文件将先下载到同目录临时文件，成功后再替换本机同名文件。本机在预览后被修改的内容可能被覆盖；不删除其他文件。遇错停止。\n${list}`,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '确认覆盖', action: () => {
+        if (!this.mounted || this.busy || this.queue.running || this.localRoot !== root) return;
+        const batch: TransferItem[] = [];
+        for (const op of this.pullOps) {
+          const item = new TransferItem(op.right, root + '/' + op.key, true);
+          item.overwrite = true;
+          item.tree = true;
+          item.total = op.size;
+          batch.push(item);
+        }
+        this.onStarted();
+        this.queue.run(batch);
+      } }
+    });
+  }
+
   build() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
@@ -205,6 +233,8 @@ export struct SftpSyncPreview {
           .enabled(!this.busy && !this.queue.running && this.fetched > 0).onClick(() => this.downloadNew())
         Button(`覆盖更新 ${this.changes} 项`).height(36).fontSize(13).backgroundColor('#805627')
           .enabled(!this.busy && !this.queue.running && this.changes > 0).onClick(() => this.uploadUpdates())
+        Button(`下载更新 ${this.pulls} 项`).height(36).fontSize(13).backgroundColor('#805627')
+          .enabled(!this.busy && !this.queue.running && this.pulls > 0).onClick(() => this.downloadUpdates())
       }.width('100%')
       List() {
         ForEach(this.ops, (op: SyncOp) => {
@@ -220,7 +250,7 @@ export struct SftpSyncPreview {
           }
         }, (op: SyncOp) => `${op.kind}:${op.key}`)
       }.width('100%').layoutWeight(1)
-      Text('比较文件名、大小、修改时间。可新建缺失项或覆盖本机较新的文件；不删除，无内容摘要和双向基线。').fontSize(12).fontColor('#95AECA')
+      Text('比较大小和修改时间。可新建缺失项或覆盖较新文件；不删除，无内容摘要和双向基线。').fontSize(12).fontColor('#95AECA')
     }.width('100%').height('100%').padding(12).backgroundColor('#0C121B')
   }
 }
