@@ -4,7 +4,7 @@ import {strict as assert} from 'node:assert';
 const src=name=>readFileSync(new URL(`../../main/src/main/ets/ssh/${name}.ets`,import.meta.url),'utf8').replace(/^import .*$/gm,'');
 const code=stripTypeScriptTypes(src('SftpBrowser')+'\n'+src('SftpSync'));
 const mod=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-const {tree,difference,equalTree,additions}=mod;
+const {tree,difference,equalTree,additions,downloads}=mod;
 const root={path:'/srv',dir:true,size:0,mtime:0,link:false};
 const children={'/srv':[
   {path:'/srv/a',dir:true,size:0,mtime:1,link:false},
@@ -16,9 +16,11 @@ assert.deepEqual(treeA.map(x=>x.path),['/srv/a','/srv/b.sh','/srv/a/c']);
 assert(equalTree(treeA,await tree(source,'/srv')));
 const right=[{path:'/srv/a',dir:true,size:0,mtime:1,link:false},
   {path:'/srv/b.sh',dir:false,size:3,mtime:4,link:false}];
-assert.deepEqual(difference(treeA,right).map(x=>({kind:x.kind,path:x.path})),[
-  {kind:'rightMissing',path:'/srv/a/c'},{kind:'download',path:'/srv/b.sh'}]);
-assert.deepEqual(additions(treeA,right,difference(treeA,right)).map(x=>x.path),['/srv/a/c']);
+assert.deepEqual(difference(treeA,'/srv',right,'/srv').map(x=>({kind:x.kind,path:x.key})),[
+  {kind:'rightMissing',path:'a/c'},{kind:'download',path:'b.sh'}]);
+assert.deepEqual(additions(treeA,right,difference(treeA,'/srv',right,'/srv')).map(x=>x.key),['a/c']);
+assert.deepEqual(downloads(treeA,right,difference(treeA,'/srv',right,'/srv')).map(x=>x.key),[]);
+assert.deepEqual(downloads(treeA,right,difference(right,'/srv',treeA,'/srv')).map(x=>x.key).filter(x=>x==='a/c'),['a/c']);
 // Deletions are visible, never auto-applied.
 const second=[{path:'/srv/a',dir:false,size:5,mtime:2,link:false}];
 await assert.rejects(tree({root:async()=>root,list:async p=>p==='/srv'?[children['/srv'][0]]:[root]},'/srv'),/不安全/);
@@ -27,3 +29,10 @@ await assert.rejects(tree(source,'/srv/../etc'));
 await assert.rejects(tree({root:async()=>({...root,link:true}),list:async()=>[]},'/srv'));
 await assert.rejects(tree({root:async()=>root,list:async()=>[{...second[0],path:'/srv/../escape'}]},'/srv'),/不安全/);
 console.log('Sync tree: recursion, stable preview, conflicts, links and unsafe paths passed');
+const other=[{path:'/local/x',dir:false,size:2,mtime:2,link:false}];
+const remote=[];
+const diff=difference(other,'/local',remote,'/remote');
+assert.equal(diff[0].key,'x');assert.equal(diff[0].left,'/local/x');assert.equal(diff[0].right,'');
+assert.deepEqual(additions(other,remote,diff).map(x=>x.key),['x']);
+assert.throws(()=>difference(other,'/wrong',remote,'/remote'));
+console.log('Sync roots: different absolute roots map to the same relative namespace');

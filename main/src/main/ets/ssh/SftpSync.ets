@@ -2,7 +2,7 @@ import { absolute, BrowserChannel, isLink, joinPath, plain, validName } from './
 import { fileIo as fs } from '@kit.CoreFileKit';
 
 export interface SyncNode { path: string; dir: boolean; size: number; mtime: number; link: boolean; }
-export interface SyncOp { kind: string; path: string; size: number; }
+export interface SyncOp { kind: string; key: string; left: string; right: string; size: number; }
 export interface SyncSource { root(path: string): Promise<SyncNode>; list(path: string): Promise<SyncNode[]>; }
 
 export function equalTree(a: SyncNode[], b: SyncNode[]): boolean {
@@ -10,10 +10,14 @@ export function equalTree(a: SyncNode[], b: SyncNode[]): boolean {
     node.dir === b[i].dir && node.size === b[i].size && node.mtime === b[i].mtime && node.link === b[i].link);
 }
 
-export function difference(left: SyncNode[], right: SyncNode[]): SyncOp[] {
+export function difference(left: SyncNode[], leftRoot: string, right: SyncNode[], rightRoot: string): SyncOp[] {
+  function relative(root: string, path: string): string {
+    if (!root || !path.startsWith(root === '/' ? '/' : root + '/')) throw new Error('同步路径不在根目录中');
+    return root === '/' ? path.slice(1) : path.substring(root.length + 1);
+  }
   const l = new Map<string, SyncNode>(), r = new Map<string, SyncNode>();
-  for (const n of left) l.set(n.path, n);
-  for (const n of right) r.set(n.path, n);
+  for (const n of left) { const k = relative(leftRoot, n.path); if (l.has(k)) throw new Error('重复本机路径'); l.set(k, n); }
+  for (const n of right) { const k = relative(rightRoot, n.path); if (r.has(k)) throw new Error('重复远端路径'); r.set(k, n); }
   const ops: SyncOp[] = [];
   for (const key of Array.from(new Set<string>(Array.from(l.keys()).concat(Array.from(r.keys())))).sort()) {
     if (ops.length >= 2000) throw new Error('超过 2000 项差异，请缩小同步根目录');
@@ -21,10 +25,11 @@ export function difference(left: SyncNode[], right: SyncNode[]): SyncOp[] {
     if (a && b) {
       if (a.dir !== b.dir || a.link || b.link) throw new Error('同步项类型或链接发生变化，请重选根目录');
       if (!a.dir && (a.size !== b.size || a.mtime !== b.mtime)) {
-        ops.push({ kind: a.mtime > b.mtime ? 'upload' : 'download', path: key, size: Math.max(a.size, b.size) });
+        ops.push({ kind: a.mtime > b.mtime ? 'upload' : 'download', key: key, left: a.path, right: b.path,
+          size: Math.max(a.size, b.size) });
       }
-    } else if (a) ops.push({ kind: 'rightMissing', path: key, size: a.size });
-    else if (b) ops.push({ kind: 'leftMissing', path: key, size: b.size });
+    } else if (a) ops.push({ kind: 'rightMissing', key: key, left: a.path, right: '', size: a.size });
+    else if (b) ops.push({ kind: 'leftMissing', key: key, left: '', right: b.path, size: b.size });
   }
   return ops;
 }
@@ -35,8 +40,17 @@ export function additions(local: SyncNode[], remote: SyncNode[], ops: SyncOp[]):
   for (const node of local) l.set(node.path, node);
   const r = new Set<string>();
   for (const node of remote) r.add(node.path);
-  return ops.filter((op: SyncOp) => op.kind === 'rightMissing' && !r.has(op.path) &&
-    !!l.get(op.path) && !l.get(op.path)!.link && l.get(op.path)!.size === op.size);
+  return ops.filter((op: SyncOp) => op.kind === 'rightMissing' && !r.has(op.left) &&
+    !!l.get(op.left) && !l.get(op.left)!.link && l.get(op.left)!.size === op.size);
+}
+
+export function downloads(remote: SyncNode[], local: SyncNode[], ops: SyncOp[]): SyncOp[] {
+  const r = new Map<string, SyncNode>();
+  for (const node of remote) r.set(node.path, node);
+  const l = new Set<string>();
+  for (const node of local) l.add(node.path);
+  return ops.filter((op: SyncOp) => op.kind === 'leftMissing' && !l.has(op.right) &&
+    !!r.get(op.right) && !r.get(op.right)!.link && r.get(op.right)!.size === op.size);
 }
 
 // Validate adapter output as well as requests. Never follow links or accept unrooted paths.

@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { fileUri, picker } from '@kit.CoreFileKit';
 import { absolute, BrowserChannel, unitSize } from './SftpBrowser';
-import { additions, difference, LocalTreeSource, RemoteTreeSource, SyncNode, SyncOp, tree } from './SftpSync';
+import { additions, difference, downloads, LocalTreeSource, RemoteTreeSource, SyncNode, SyncOp, tree } from './SftpSync';
 import { TransferItem, SftpQueue } from './SftpQueue';
 
 @ComponentV2
@@ -18,11 +18,14 @@ export struct SftpSyncPreview {
   @Local private ops: SyncOp[] = [];
   @Local private counts: string = '';
   @Local private uploads: number = 0;
+  @Local private fetched: number = 0;
   @Local private busy: boolean = false;
   private mounted: boolean = true;
   private runId: number = 0;
   private localNodes: SyncNode[] = [];
   private uploadOps: SyncOp[] = [];
+  private downloadOps: SyncOp[] = [];
+  private remoteNodes: SyncNode[] = [];
 
   aboutToDisappear(): void { this.mounted = false; this.runId++; }
 
@@ -38,11 +41,14 @@ export struct SftpSyncPreview {
       if (!this.mounted || id !== this.runId) return;
       const remote = await tree(new RemoteTreeSource(this.channel), this.folder);
       if (!this.mounted || id !== this.runId) return;
-      const ops = difference(local, remote);
+      const ops = difference(local, root, remote, this.folder);
       this.localNodes = local;
+      this.remoteNodes = remote;
       // Only additions. Modifications, missing directories and deletions stay preview-only.
       this.uploadOps = additions(local, remote, ops);
       this.uploads = this.uploadOps.length;
+      this.downloadOps = downloads(remote, local, ops);
+      this.fetched = this.downloadOps.length;
       let changed = 0;
       let missing = 0;
       let bytes = 0;
@@ -89,13 +95,13 @@ export struct SftpSyncPreview {
     const local = new Map<string, SyncNode>();
     for (const node of this.localNodes) local.set(node.path, node);
     const ops = this.uploadOps.slice().sort((a: SyncOp, b: SyncOp): number => {
-      const da = a.path.split('/').length, db = b.path.split('/').length;
-      const dirA = local.get(a.path)!.dir, dirB = local.get(b.path)!.dir;
+      const da = a.key.split('/').length, db = b.key.split('/').length;
+      const dirA = local.get(a.left)!.dir, dirB = local.get(b.left)!.dir;
       if (dirA !== dirB) return dirA ? -1 : 1;
-      return da - db || (a.path < b.path ? -1 : 1);
+      return da - db || (a.left < b.left ? -1 : 1);
     });
     const folder = this.folder;
-    const list = ops.slice(0, 5).map((op: SyncOp) => op.path).join('\n') + (ops.length > 5 ? '\n…' : '');
+    const list = ops.slice(0, 5).map((op: SyncOp) => op.key).join('\n') + (ops.length > 5 ? '\n…' : '');
     this.getUIContext().showAlertDialog({ title: `仅上传 ${ops.length} 个远端缺少项？`,
       message: `目标 ${this.server}:${folder}\n只新建，不覆盖、不处理更新项且不删除。遇错停止。\n${list}`,
       primaryButton: { value: '取消', action: () => {} },
@@ -103,8 +109,8 @@ export struct SftpSyncPreview {
         if (!this.mounted || this.busy || this.queue.running || this.folder !== folder) return;
         const batch: TransferItem[] = [];
         for (const op of ops) {
-          const node = local.get(op.path)!;
-          const item = new TransferItem(op.path, node.path, false);
+          const node = local.get(op.left)!;
+          const item = new TransferItem(folder + '/' + op.key, node.path, false);
           item.directory = node.dir;
           item.tree = true;
           item.total = node.size;
@@ -117,8 +123,39 @@ export struct SftpSyncPreview {
   }
 
   private async downloadNew(): Promise<void> {
-    if (this.busy || this.queue.running || !this.localRoot) return;
-    this.state = '缺失项下载涉及本机新建，当前版本尚未启用。';
+    if (this.busy || this.queue.running || !this.downloadOps.length || !this.localRoot) return;
+    const remote = new Map<string, SyncNode>();
+    for (const node of this.remoteNodes) remote.set(node.path, node);
+    const localMap = new Map<string, SyncNode>();
+    for (const node of this.localNodes) localMap.set(node.path, node);
+    const ops = this.downloadOps.slice().sort((a: SyncOp, b: SyncOp): number => {
+      const da = a.key.split('/').length, db = b.key.split('/').length;
+      const dirA = remote.get(a.right)!.dir, dirB = remote.get(b.right)!.dir;
+      if (dirA !== dirB) return dirA ? -1 : 1;
+      return da - db || (a.right < b.right ? -1 : 1);
+    });
+    const root = this.localRoot;
+    const list = ops.slice(0, 5).map((op: SyncOp) => op.key).join('\n') + (ops.length > 5 ? '\n…' : '');
+    this.getUIContext().showAlertDialog({ title: `仅下载本机缺少的 ${ops.length} 项？`,
+      message: `目标本机目录：${root}\n服务器：${this.server}\n只新建，不覆盖已有本机文件、不处理更新项且不删除。遇错停止。\n${list}`,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '确认下载', action: () => {
+        if (!this.mounted || this.busy || this.queue.running || this.localRoot !== root) return;
+        const batch: TransferItem[] = [];
+        for (const op of ops) {
+          const node = remote.get(op.right)!;
+          const local = root + '/' + op.key;
+          if (localMap.has(local) || local.length > 4096) { this.state = '本机目标已存在或路径过长，未下载'; return; }
+          const item = new TransferItem(op.right, local, true);
+          item.directory = node.dir;
+          item.tree = true;
+          item.total = node.size;
+          batch.push(item);
+        }
+        this.onStarted();
+        this.queue.run(batch);
+      } }
+    });
   }
 
   build() {
@@ -136,8 +173,8 @@ export struct SftpSyncPreview {
       Row({ space: 8 }) {
         Button(`上传远端缺少的 ${this.uploads} 项`).height(36).fontSize(13).backgroundColor('#246ACB')
           .enabled(!this.busy && !this.queue.running && this.uploads > 0).onClick(() => this.uploadNew())
-        Button('下载本机缺失项').height(36).fontSize(13).backgroundColor('#23354A')
-          .enabled(!this.busy && !this.queue.running).onClick(() => this.downloadNew())
+        Button(`下载本机缺少的 ${this.fetched} 项`).height(36).fontSize(13).backgroundColor('#246ACB')
+          .enabled(!this.busy && !this.queue.running && this.fetched > 0).onClick(() => this.downloadNew())
       }.width('100%')
       List() {
         ForEach(this.ops, (op: SyncOp) => {
@@ -148,12 +185,12 @@ export struct SftpSyncPreview {
                   op.kind === 'download' ? '#79D5FF' : '#EAC88E')
                 Text(unitSize(op.size)).fontSize(12).fontColor('#A2B6CD')
               }.width('100%')
-              Text(op.path).width('100%').fontSize(12).fontColor('#DCEAF7').copyOption(CopyOptions.LocalDevice)
+              Text(op.key).width('100%').fontSize(12).fontColor('#DCEAF7').copyOption(CopyOptions.LocalDevice)
             }.width('100%').padding({ top: 8, bottom: 8 })
           }
-        }, (op: SyncOp) => `${op.kind}:${op.path}`)
+        }, (op: SyncOp) => `${op.kind}:${op.key}`)
       }.width('100%').layoutWeight(1)
-      Text('只比较目录、文件名、大小、修改时间。可确认上传远端缺少项；覆盖、删除、下载缺失项与双向基线尚未实现。').fontSize(12).fontColor('#95AECA')
+      Text('只比较目录、文件名、大小、修改时间。可确认新建单侧缺少项；覆盖更新、删除与双向基线尚未实现。').fontSize(12).fontColor('#95AECA')
     }.width('100%').height('100%').padding(12).backgroundColor('#0C121B')
   }
 }
