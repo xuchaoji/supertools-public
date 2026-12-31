@@ -1,4 +1,5 @@
 import { absolute, BrowserChannel, isLink, joinPath, plain, validName } from './SftpBrowser';
+import { fileIo as fs } from '@kit.CoreFileKit';
 
 export interface SyncNode { path: string; dir: boolean; size: number; mtime: number; link: boolean; }
 export interface SyncOp { kind: string; path: string; size: number; }
@@ -75,5 +76,26 @@ export class RemoteTreeSource implements SyncSource {
     }
     return reply.entries.map((item): SyncNode => ({ path: joinPath(path, item.name), dir: item.dir, size: item.size,
         mtime: item.mtime, link: isLink(item) }));
+  }
+}
+
+// Paths come only from a user-granted FolderSelection URI. Never derive a parent URI or scan elsewhere.
+export class LocalTreeSource implements SyncSource {
+  private node(path: string, info: fs.Stat): SyncNode {
+    if (info.isSymbolicLink()) return { path: path, dir: false, size: 0, mtime: 0, link: true };
+    if (info.isDirectory()) return { path: path, dir: true, size: 0, mtime: info.mtime, link: false };
+    if (!info.isFile()) throw new Error('本机包含不支持的特殊文件');
+    return { path: path, dir: false, size: info.size, mtime: info.mtime, link: false };
+  }
+
+  async root(path: string): Promise<SyncNode> {
+    return this.node(path, await fs.lstat(path));
+  }
+
+  async list(path: string): Promise<SyncNode[]> {
+    const names = await fs.listFile(path, { recursion: false, listNum: 2001 });
+    const nodes: SyncNode[] = [];
+    for (const name of names) nodes.push(this.node(joinPath(path, name), await fs.lstat(joinPath(path, name))));
+    return nodes;
   }
 }

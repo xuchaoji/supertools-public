@@ -5,6 +5,7 @@ import { SftpTree } from './SftpTree';
 import { SftpPreview } from './SftpPreview';
 import { SftpImage } from './SftpImage';
 import { SftpAnalysis } from './SftpAnalysis';
+import { SftpSyncPreview } from './SftpSyncPreview';
 import { PickedDocument, SftpLocal } from './SftpLocal';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
@@ -38,6 +39,7 @@ export struct SftpPanel {
   @Local private preview: string = '';
   @Local private imagePath: string = '';
   @Local private analysis: boolean = false;
+  @Local private syncMode: boolean = false;
   @Param refreshToken: number = 0;
   @Event onExit: () => void = () => {};
   @Event onBusy: (busy: boolean) => void = () => {};
@@ -111,6 +113,7 @@ export struct SftpPanel {
     this.preview = '';
     this.imagePath = '';
     this.analysis = false;
+    this.syncMode = false;
     this.closeSheet();
     if (this.busy) this.pendingRefresh = true;
     else this.browse(this.folder || '.');
@@ -138,6 +141,7 @@ export struct SftpPanel {
     if (this.preview) { this.preview = ''; return true; }
     if (this.imagePath) { this.imagePath = ''; return true; }
     if (this.analysis) { this.analysis = false; return true; }
+    if (this.syncMode) { this.syncMode = false; return true; }
     if (this.showQueue) { this.showQueue = false; return true; }
     if (this.showLocal && !this.sheet) { this.showLocal = false; return true; }
     if (this.sheet) this.closeSheet();
@@ -660,6 +664,10 @@ export struct SftpPanel {
     if (this.current.dir && !isLink(this.current)) {
       this.option('下载整个目录', () => this.folderTransfer(true), BLUE)
     }
+    this.option('当前文件夹与本机目录对比（只读）…', () => {
+      this.syncMode = true;
+      this.closeSheet();
+    })
     if (plain(this.current)) {
       Row({ space: 6 }) {
         this.key('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
@@ -926,7 +934,13 @@ export struct SftpPanel {
             .layoutWeight(1).height('100%').enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
         }
         this.remotePane()
-      }.width('100%').height('100%').enabled(!this.analysis).onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
+      }.width('100%').height('100%').enabled(!this.analysis && !this.syncMode).onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
+      if (this.syncMode) {
+        SftpSyncPreview({ channel: this.channel, folder: this.folder, server: this.server,
+          onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
+          onExit: () => { if (!this.busy) this.syncMode = false; } })
+          .width('100%').height('100%')
+      }
       if (this.analysis) {
         SftpAnalysis({ channel: this.channel, folder: this.folder,
           onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
