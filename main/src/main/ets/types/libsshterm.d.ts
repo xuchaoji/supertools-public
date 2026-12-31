@@ -13,5 +13,6 @@ export const sftp: (id: number, op: string, path: string, fd: number) => boolean
 export const sftpPoll: (id: number) => string;
 export const transferStatus: (id: number) => string;
 export const transferControl: (id: number, command: number) => boolean;
+export const relay: (source: number, target: number, from: string, staging: string, size: number) => boolean;
 export const shell: (id: number, command: string) => boolean;
 export const shellPoll: (id: number) => string;

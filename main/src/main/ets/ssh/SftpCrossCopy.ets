@@ -16,7 +16,7 @@ export struct SftpCrossCopy {
         Button('收起').height(34).fontSize(13).backgroundColor('#20394E').enabled(!this.busy).onClick(() => this.hide())
       }.width('100%')
       Text(`来源 ${this.source} · ${this.name}`).width('100%').fontSize(13).fontColor('#79D5FF').maxLines(3)
-      Text('仅普通文件。先经本机应用私有缓存下载，再上传到所选会话上次打开 SFTP 的目录；不覆盖同名文件，成功或失败后清理缓存。需保持两个会话连接。').fontSize(12).fontColor('#B8CDE1')
+      Text('仅普通文件。经本机内存流式中转，不写本地缓存。目标为另一会话最近打开的目录，同名不覆盖。请保持两边连接。').fontSize(12).fontColor('#B8CDE1')
       if (!this.targets.length) {
         Text('没有可用的其他会话。请先连接另一个服务器并打开一次 SFTP 文件面板，再回来重试。').fontSize(14).fontColor('#E6C687')
       }
@@ -29,7 +29,9 @@ export struct SftpCrossCopy {
         }, (label: string, index: number) => `${index}:${label}`)
       }.width('100%').layoutWeight(1)
       if (this.status) { Text(this.status).fontSize(13).fontColor('#E4CFA0').width('100%') }
-      if (this.busy) { Text('队列中的取消会中止当前步骤，不能保证已提交文件的去留。').fontSize(12).fontColor('#E6A0A6') }
+      if (this.busy && this.status !== '正在提交目标文件…') {
+        Button('停止传送').height(38).fontSize(14).backgroundColor('#69343B').onClick(() => this.cancel())
+      }
     }.width('100%').height('100%').padding(14).backgroundColor('#0C121B')
   }
 }

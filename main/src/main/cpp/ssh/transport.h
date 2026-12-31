@@ -44,6 +44,7 @@ public:
     std::string sftpPoll();
     std::string transferStatus();
     bool transferControl(int command);
+    bool relay(Connection &target, std::string from, std::string staging, int64_t length);
     bool shell(std::string command);
     std::string shellPoll();
     bool startVia(Connection &gateway, std::string host, int port, bool onlyFiles);
@@ -53,6 +54,7 @@ private:
     struct Request {
         std::string op, path, arg;
         int fd = -1;
+        int64_t length = 0;
         ~Request();
     };
     std::unique_ptr<Request> pending;

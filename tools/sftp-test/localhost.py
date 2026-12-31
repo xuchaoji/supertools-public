@@ -65,7 +65,7 @@ class Server(p.ServerInterface):
 exe = os.path.abspath('check')
 for only in (False, True):
     jumping = bool(os.getenv('TEST_JUMP'))
-    if jumping and only:
+    if (jumping or os.getenv('TEST_RELAY')) and only:
         continue
     inner_key = p.RSAKey.generate(2048)
     inner_hash = 'SHA256:' + base64.b64encode(hashlib.sha256(inner_key.asbytes()).digest()).decode().rstrip('=')
@@ -95,6 +95,15 @@ for only in (False, True):
         t.add_server_key(key)
         server = Server()
         t.start_server(server=server)
+        if os.getenv('TEST_RELAY'):
+            peer = p.Transport(sock.accept()[0])
+            peer.add_server_key(inner_key)
+            peer.start_server(server=Server())
+            assert client.wait(timeout=50) == 0
+            peer.close(); t.close(); sock.close()
+            assert pathlib.Path('input').read_bytes() == pathlib.Path('.sftp-u12345678901234567890123456789012.part').read_bytes()
+            print('Two-session streaming relay, source mismatch, cancellation and bytes verified')
+            continue
         if jumping:
             terminal = t.accept(12)
             direct = t.accept(12)

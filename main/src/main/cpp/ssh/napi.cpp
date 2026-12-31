@@ -127,7 +127,7 @@ void start(Sessions &registry, int64_t id, std::string host, int port, bool file
     registry.takeClosed(id);
 }
 
-enum class Op { Start, StartFiles, StartProxy, StartJump, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control, Shell, ShellPoll };
+enum class Op { Start, StartFiles, StartProxy, StartJump, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control, Shell, ShellPoll, Relay };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -191,6 +191,15 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
         } else if constexpr (op == Op::ShellPoll) {
             auto reply = conn ? conn->shellPoll() : std::string();
             if (napi_create_string_utf8(env, reply.data(), reply.size(), &result) != napi_ok) throw "无法读取命令结果";
+            return result;
+        } else if constexpr (op == Op::Relay) {
+            auto dst = sessions.find(number(env, args[1], 0, 9007199254740991.0));
+            Buffer from, path;
+            read(env, args[2], from, 4096);
+            read(env, args[3], path, 4096);
+            bool ok = conn && dst != sessions.end() && conn->relay(*dst->second, from.data(), path.data(),
+                number(env, args[4], 0, 9007199254740991.0));
+            if (napi_get_boolean(env, ok, &result) != napi_ok) throw "无法启动流式传送";
             return result;
         } else if constexpr (op == Op::Progress) {
             auto reply = conn ? conn->transferStatus() : std::string();
@@ -267,6 +276,7 @@ napi_value init(napi_env env, napi_value exports)
         {"sftpPoll", nullptr, invoke<Op::SftpPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"transferStatus", nullptr, invoke<Op::Progress, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"transferControl", nullptr, invoke<Op::Control, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"relay", nullptr, invoke<Op::Relay, 5>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"shell", nullptr, invoke<Op::Shell, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"shellPoll", nullptr, invoke<Op::ShellPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
     };

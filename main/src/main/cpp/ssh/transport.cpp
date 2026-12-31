@@ -261,6 +261,37 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     return true;
 }
 
+bool Connection::relay(Connection &target, std::string from, std::string staging, int64_t length)
+{
+    if (&target == this || !validPath(from) || !validPath(staging) || length < 0 || length > 9007199254740991LL) return false;
+    const auto name = staging.substr(staging.rfind('/') + 1);
+    if (name.size() != 44 || name.substr(0,7) != ".sftp-u" || name.substr(39) != ".part" ||
+        name.substr(7,32).find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    std::scoped_lock lock(mutex, target.mutex);
+    for (auto *c : {this, &target}) {
+        if (c->stop || c->phase != Phase::Ready || c->transferring || c->commandQueued || c->jumpActive || !c->result.empty()) return false;
+    }
+    auto src = std::make_unique<Request>(), dst = std::make_unique<Request>();
+    src->op = "relayRead";
+    dst->op = "relayWrite";
+    src->path = std::move(from);
+    dst->path = std::move(staging);
+    src->length = dst->length = length;
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair)) return false;
+    src->fd = pair[0];
+    dst->fd = pair[1];
+    pending = std::move(src);
+    target.pending = std::move(dst);
+    for (auto *c : {this, &target}) {
+        c->control = 0;
+        c->totalBytes = length;
+        c->completedBytes = 0;
+        c->transferring = c->streaming = true;
+    }
+    return true;
+}
+
 bool Connection::transferControl(int command)
 {
     std::lock_guard<std::mutex> lock(mutex);
@@ -1086,6 +1117,44 @@ private:
         }
     }
 
+    void relayTransfer(const Connection::Request &req)
+    {
+        const bool reading = req.op == "relayRead";
+        transferEnd = Deadline::max();
+        transferCheckpoint();
+        Attr initial{};
+        if (reading) {
+            initial = statPath(req.path);
+            if (!LIBSSH2_SFTP_S_ISREG(initial.permissions) || (initial.flags & FULL_ATTR) != FULL_ATTR ||
+                initial.filesize != static_cast<uint64_t>(req.length)) throw FileError{"来源文件已变化"};
+            openRemote(req.path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+            if (!sameVersion(initial, statOpen())) throw FileError{"来源文件已变化"};
+        } else openRemote(req.path, LIBSSH2_SFTP_OPENFILE, NEW_FILE);
+        std::vector<char> data(32768);
+        for (int64_t pos = 0; pos < req.length;) {
+            transferCheckpoint();
+            const size_t count = std::min<int64_t>(data.size(), req.length - pos);
+            const ssize_t n = reading ? fileCall([&] { return libssh2_sftp_read(handle, data.data(), count); },
+                "来源读取失败") : static_cast<ssize_t>(count);
+            if (n <= 0) throw FileError{"来源提前结束"};
+            for (ssize_t i = 0; i < n;) {
+                auto rc = reading ? ::send(req.fd, data.data()+i, n-i, MSG_NOSIGNAL) : ::recv(req.fd, data.data()+i, n-i, 0);
+                if (rc > 0) { i += rc; continue; }
+                if (rc == 0 || (errno != EAGAIN && errno != EINTR && errno != EWOULDBLOCK)) throw FileError{"另一端传输已停止"};
+                transferCheckpoint();
+                pollfd p{req.fd, static_cast<short>(reading ? POLLOUT : POLLIN), 0};
+                ::poll(&p, 1, 50);
+            }
+            if (!reading) writeRemote(data.data(), n);
+            pos += n;
+            owner.completedBytes = pos;
+        }
+        const auto actual = statOpen();
+        if (!(actual.flags & LIBSSH2_SFTP_ATTR_SIZE) || actual.filesize != static_cast<uint64_t>(req.length) ||
+            (reading && (!sameVersion(initial, actual) || !sameVersion(initial, statPath(req.path)))))
+            throw FileError{"跨会话文件核验失败"};
+    }
+
     void transfer(const Connection::Request &request)
     {
         static_assert(sizeof(off_t) >= 8, "SFTP streaming requires 64-bit file offsets");
@@ -1351,6 +1420,7 @@ private:
             }, unavailable);
             if (!files) throw FileError{unavailable};
             if (request->op == "digest") compareDigest(*request, out);
+            else if (request->op == "relayRead" || request->op == "relayWrite") relayTransfer(*request);
             else if (request->op == "list") out.entries = listFiles(path, out.skipped);
             else if (request->op == "mkdir") {
                 fileCall([&] { return libssh2_sftp_mkdir(files, path.c_str(), 0700); }, "创建失败，目录可能已存在或无权限");

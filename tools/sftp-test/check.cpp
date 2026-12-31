@@ -33,6 +33,43 @@ int main(int argc, char **argv) {
     auth->password.bytes.push_back(0);
     assert(c.authenticate(move(auth)));
     event("ready");
+    if (getenv("TEST_RELAY")) {
+        Connection other;
+        other.start("127.0.0.1", atoi(argv[1]), true);
+        bool ready = false;
+        for (int i=0; i<1200 && !ready; ++i) {
+            auto msg = other.pollEvent();
+            if (msg.find("\"type\":\"fingerprint\"") != string::npos) {
+                assert(msg.find(getenv("JUMP_FINGERPRINT")) != string::npos);
+                auto auth2 = make_unique<Credentials>();
+                auth2->user.bytes = {'t',0};
+                auth2->password.bytes.assign(pw.begin(),pw.end());
+                auth2->password.bytes.push_back(0);
+                assert(other.authenticate(std::move(auth2)));
+            }
+            ready = msg.find("\"type\":\"ready\"") != string::npos;
+            usleep(10000);
+        }
+        assert(ready);
+        string root=argv[3], input=root+"/input", dest=root+"/.sftp-u12345678901234567890123456789012.part";
+        assert(!c.relay(c,input,dest,2097163));
+        assert(!c.relay(other,input,root+"/unsafe",2097163));
+        for(int pass=0; pass<3; pass++) {
+            string file=dest;file[root.size()+8]=static_cast<char>('1'+pass);
+            assert(c.relay(other,input,file,pass==1 ? 42 : 2097163));
+            if(pass==2) assert(other.transferControl(2));
+            string a,b;
+            for(int i=0;i<3000 && (a.empty()||b.empty());++i){
+                if(a.empty()) a=c.sftpPoll();
+                if(b.empty()) b=other.sftpPoll();
+                usleep(10000);
+            }
+            assert(!a.empty() && !b.empty());
+            bool success = a.find("\"error\":\"\"")!=string::npos && b.find("\"error\":\"\"")!=string::npos;
+            assert(success == (pass==0));
+        }
+        c.cancel();other.cancel();return 0;
+    }
     if (!only && getenv("TEST_JUMP")) {
         Connection nested;
         assert(nested.startVia(c, "fixture.invalid", 22, true));
