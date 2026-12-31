@@ -20,6 +20,14 @@ interface TransferProgress {
   control: number;
 }
 
+export interface TransferSession {
+  id: number;
+  state: string;
+  message: string;
+  read(): void;
+  close(): void;
+}
+
 @ObservedV2
 export class TransferItem {
   readonly remote: string;
@@ -50,6 +58,52 @@ export class TransferItem {
 // One consumer of native sftpPoll per session. The queue survives closing the browser.
 @ObservedV2
 export class SftpQueue {
+  @Trace dedicated: boolean = false;
+  @Trace isolated: boolean = false;
+  @Trace canIsolate: boolean = false;
+  private factory: (() => Promise<TransferSession>) | null = null;
+  private secondary: TransferSession | null = null;
+  private poller: number = -1;
+  private transferId: number = 0;
+
+  allowIndependent(factory: () => Promise<TransferSession>): void {
+    this.factory = factory;
+    this.canIsolate = true;
+  }
+
+  private releaseSecondary(): void {
+    if (this.poller !== -1) clearInterval(this.poller);
+    this.poller = -1;
+    if (this.secondary) {
+      this.channel.close();
+      this.secondary.close();
+      this.secondary = null;
+      this.channel = new BrowserChannel(this.id);
+    }
+    this.transferId = this.id;
+    this.isolated = false;
+  }
+
+  private async openSecondary(): Promise<void> {
+    if (!this.factory || this.closed || this.cancelAll) throw new Error('独立传输不可用');
+    const session = await this.factory();
+    if (this.closed || this.cancelAll) { session.close(); throw new Error('已取消'); }
+    this.secondary = session;
+    const until = Date.now() + 45000;
+    while (session.state !== 'ready') {
+      if (this.closed || this.cancelAll || Date.now() > until) throw new Error('独立传输连接已停止或超时');
+      if (session.state === 'closed') throw new Error(session.message || '独立传输已断开');
+      if (session.state === 'challenge' || session.state === 'verify') throw new Error('需要交互认证，请关闭独立传输');
+      await new Promise<void>((resolve) => { setTimeout(() => resolve(), 100); });
+      if (this.closed || this.cancelAll) throw new Error('已取消');
+      session.read();
+    }
+    this.channel.close();
+    this.channel = new BrowserChannel(session.id);
+    this.transferId = session.id;
+    this.isolated = true;
+    this.poller = setInterval(() => { if (session.state !== 'closed') session.read(); }, 250);
+  }
   private baselineKey: string = '';
   private baseline?: SyncBaseline;
 
@@ -73,6 +127,7 @@ export class SftpQueue {
   private started: boolean = false;
   constructor(id: number) {
     this.id = id;
+    this.transferId = id;
     this.channel = new BrowserChannel(id);
   }
 
@@ -177,6 +232,7 @@ export class SftpQueue {
     this.persist();
     if (SftpQueue.writers.get(this.scope) === this.id) SftpQueue.writers.delete(this.scope);
     this.closed = true;
+    this.releaseSecondary();
     this.channel.close();
     this.clearTimer();
     this.items = [];
@@ -192,7 +248,7 @@ export class SftpQueue {
     if (command === 2) this.cancelAll = true;
     const item = this.items[this.current];
     try {
-      if (this.started && ssh.transferControl(this.id, command)) {
+      if (this.started && ssh.transferControl(this.transferId, command)) {
         item.state = command === 2 ? '取消中' : command === 1 ? '已暂停' : '传输中';
         item.speed = 0;
       }
@@ -204,7 +260,7 @@ export class SftpQueue {
     let bytes = 0;
     this.timer = setInterval(() => {
       try {
-        const raw: string = ssh.transferStatus(this.id);
+        const raw: string = ssh.transferStatus(this.transferId);
         if (!raw) return;
         const progress = JSON.parse(raw) as TransferProgress;
         item.done = progress.done;
@@ -330,24 +386,51 @@ export class SftpQueue {
     this.summary = '';
     let done = 0;
     try {
+      if (this.dedicated && this.factory && batch.every((t: TransferItem) => !t.tree && !t.overwrite && !t.directory)) {
+        this.current = 0;
+        batch[0].state = '独立连接中';
+        try { await this.openSecondary(); }
+        catch (e) {
+          for (const task of batch) {
+            task.state = this.cancelAll ? '已取消' : '失败';
+            task.error = (e as Error).message || '无法打开独立连接，请核对主机';
+          }
+          return;
+        }
+      }
       for (let i = 0; i < batch.length; i++) {
         if (this.closed) return;
         const item = batch[i];
         if (this.cancelAll) { item.state = '已取消'; continue; }
         this.current = i;
         try {
-          await this.execute(item);
+          try { await this.execute(item); }
+          catch (failure) {
+            if (!this.isolated || !this.secondary || this.closed || this.cancelAll || item.state !== '传输中') {
+              throw new Error((failure as Error).message || '操作失败');
+            }
+            this.secondary.read();
+            if (this.secondary.state !== 'closed' || !/连接中断|连接已关闭|操作超时|连接断开/.test(this.secondary.message)) {
+              throw new Error((failure as Error).message || '操作失败');
+            }
+            this.releaseSecondary();
+            item.state = '重新连接中';
+            try { await this.openSecondary(); }
+            catch (e) { this.cancelAll = true; throw new Error((e as Error).message || '重连失败'); }
+            await this.execute(item);
+          }
           done++;
           this.persist();
         } catch (e) {
           item.state = this.cancelAll ? '已取消' : '失败';
           // A failed parent must never fall through into an existing directory.
-          if (item.tree) this.cancelAll = true;
+          if (item.tree || this.secondary?.state === 'closed') this.cancelAll = true;
           item.error = ((e as Error).message || '本地文件不可用') +
             (!item.download && (!item.tree || item.directory) ? ` · 临时位置 ${item.staging}` : '');
         }
       }
     } finally {
+      this.releaseSecondary();
       this.current = -1;
       this.summary = `已完成 ${done} / ${batch.length}`;
       this.running = false;

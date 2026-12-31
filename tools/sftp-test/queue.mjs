@@ -58,3 +58,12 @@ for(const modify of [obj=>obj.at=1,obj=>obj.items[0].staging='/different/path',o
  const obj=JSON.parse(raw);modify(obj);store.set(key,JSON.stringify(obj));assert(!new SftpQueue(5).restorePersisted('host1:trusted'));
 }
 console.log('Persisted recovery: restart, host isolation, expiry, path validation and forget passed');
+const independent=new SftpQueue(11);let attempts=0,released=0;
+independent.allowIndependent(async()=>({id:200+attempts++,state:'ready',message:'SSH 连接中断',read(){if(attempts===1)this.state='closed'},close(){released++}}));
+independent.dedicated=true;
+const isolatedJob=independent.run(items().slice(0,1));await tick();assert(independent.isolated);
+complete(false);await tick();assert.equal(attempts,2);assert.equal(events.at(-1)[2],'resume');complete(true);await isolatedJob;
+assert.equal(released,2);assert.equal(independent.items[0].state,'已完成');assert(!independent.isolated);
+independent.allowIndependent(async()=>({id:301,state:'verify',message:'',read(){},close(){released++}}));
+const before=events.length;await independent.run(items().slice(0,1));assert.equal(events.length,before);assert.equal(independent.items[0].state,'失败');
+independent.close();console.log('Independent queue: transient disconnect, one resume, no silent auth fallback and cleanup passed');

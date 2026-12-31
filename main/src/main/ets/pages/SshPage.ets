@@ -132,6 +132,21 @@ struct SshPage {
       }
     }
     if (before !== 'ready' && s.state === 'ready' && s.target.hostId) {
+      if (!s.target.proxyKind) {
+        this.queues.get(s.id)?.allowIndependent(async (): Promise<SshSession> => {
+          const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+          const store = await SshStore.open(ctx);
+          const row = (await store.list()).find((host) => host.id === s.target.hostId && host.host === s.target.host &&
+            host.user === s.target.user && host.port === s.target.port);
+          if (!row || !row.parts || !s.fingerprint) throw new Error('独立传输需要已保存凭据的主机');
+          const config = await store.savedConnection(row);
+          if (s.state !== 'ready' || config.host !== s.target.host || config.port !== s.target.port || config.user !== s.target.user) {
+            throw new Error('主机或会话状态变化');
+          }
+          config.filesOnly = true;
+          return new SshSession(config, preferences.getPreferencesSync(ctx, { name: 'ssh_known_hosts_v1' }), s.fingerprint);
+        });
+      }
       SshStore.markConnected(this.getUIContext().getHostContext() as common.UIAbilityContext, s.target);
     }
   }

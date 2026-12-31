@@ -132,7 +132,13 @@ export struct SftpPanel {
   @Monitor('queue.running')
   queueChanged(): void {
     if (!this.active || this.queue.running) return;
+    if (this.busy || this.analysis || this.syncMode || this.sheet) return;
     this.browse(this.folder || locations(this.hostKey).last || '.');
+  }
+
+  @Monitor('queue.isolated')
+  independentReady(): void {
+    if (this.active && this.queue.isolated && !this.folder && !this.busy) this.browse(locations(this.hostKey).last || '.');
   }
 
   private ensure(): void {
@@ -285,6 +291,7 @@ export struct SftpPanel {
   }
 
   private menu(item: FileEntry): void {
+    if (this.queue.running) { this.notice('独立传输期间仅可浏览目录'); return; }
     if (this.busy) return;
     if (this.selecting) { this.select(item.name); return; }
     this.current = item;
@@ -293,6 +300,7 @@ export struct SftpPanel {
   }
 
   private tap(item: FileEntry): void {
+    if (this.queue.running && (!item.dir || isLink(item))) { this.notice('独立传输期间仅可浏览目录'); return; }
     if (this.busy) return;
     if (this.selecting) this.select(item.name);
     else if (isLink(item)) this.details(item);
@@ -653,8 +661,18 @@ export struct SftpPanel {
     Scroll() {
       Row({ space: 6 }) {
         this.fileKey(this.showLocal ? '收起本机' : '本机文件', () => { this.showLocal = !this.showLocal; }, !!this.folder, BLUE)
-        this.fileKey('目录同步', () => { this.syncMode = true; }, !!this.folder && this.folder !== '/', BLUE)
+        this.fileKey('目录同步', () => { this.syncMode = true; }, !!this.folder && this.folder !== '/' && !this.queue.running, BLUE)
         this.fileKey('搜索与空间', () => { this.analysis = true; }, !!this.folder, BLUE)
+        if (this.queue.canIsolate) {
+          this.fileKey(this.queue.dedicated ? '独立传输 · 开' : '独立传输 · 关', () => {
+            if (this.queue.dedicated) { this.queue.dedicated = false; return; }
+            this.getUIContext().showAlertDialog({ title: '为普通文件传输单独登录？',
+              message: '仅本会话。需已保存的登录凭据，每批额外建立一条 SFTP 连接，同一指纹下网络中断可自动重试一次。目录、覆盖、跨主机任务仍使用原连接。',
+              primaryButton: { value: '取消', action: () => {} },
+              secondaryButton: { value: '开启', action: () => { if (this.active && !this.queue.running) this.queue.dedicated = true; } }
+            });
+          }, !this.queue.running, BLUE)
+        }
         this.fileKey('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
         this.fileKey('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
         this.fileKey('上级', () => this.browse(parentPath(this.folder)), !!this.folder && this.folder !== '/')
@@ -1095,14 +1113,14 @@ export struct SftpPanel {
       Column({ space: 8 }) {
         if (this.queue.items.length) {
           Row() {
-            Text(this.queue.running ? '传输中 · 可返回终端或主机列表' : this.queue.summary)
+            Text(this.queue.running ? (this.queue.isolated ? '独立传输中 · 可以浏览目录' : '传输中 · 可返回终端或主机列表') : this.queue.summary)
               .fontColor(BLUE).fontSize(13).layoutWeight(1)
             this.fileKey('传输中心', () => { this.showQueue = true; })
           }.width('100%')
         }
         Column({ space: 7 }) {
           this.nav()
-        }.width('100%').enabled(!this.busy && !this.queue.running)
+        }.width('100%').enabled(!this.busy && (!this.queue.running || this.queue.isolated))
         if (this.busy || this.message) {
           Row({ space: 8 }) {
             if (this.busy) { LoadingProgress().width(18).height(18).color(BLUE) }
@@ -1120,7 +1138,7 @@ export struct SftpPanel {
             ForEach(this.visibleItems, (item: FileEntry) => {
               ListItem() { this.entry(item) }
             }, (item: FileEntry) => this.folder + ':' + JSON.stringify(item))
-          }.width('100%').height('100%').enabled(!this.busy && !this.queue.running).divider({ strokeWidth: 1, color: '#1B2B3E' })
+          }.width('100%').height('100%').enabled(!this.busy && (!this.queue.running || this.queue.isolated)).divider({ strokeWidth: 1, color: '#1B2B3E' })
           if (!this.visibleItems.length && !this.busy) {
             Text(this.query ? '没有匹配项' : this.items.length ? '仅有隐藏文件' : this.folder ? '空目录' : '无法打开目录，请重试或指定路径')
               .fontSize(14).fontColor(MUTED)

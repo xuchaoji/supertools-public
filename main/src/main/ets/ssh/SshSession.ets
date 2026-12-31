@@ -31,7 +31,10 @@ export class SshSession {
   @Trace prompt: string = '';
   @Trace echo: boolean = false;
 
-  constructor(config: SshConnect, pins: preferences.Preferences) {
+  private expectedPin: string = '';
+
+  constructor(config: SshConnect, pins: preferences.Preferences, expectedPin: string = '') {
+    this.expectedPin = expectedPin;
     this.pins = pins;
     this.pinKey = `[${config.host.toLowerCase()}]:${config.port}`;
     this.filesOnly = config.filesOnly === true;
@@ -103,6 +106,10 @@ export class SshSession {
           if (!/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(ev.data)) throw new Error('Invalid fingerprint');
           this.fingerprint = ev.data;
           this.previous = this.pin();
+          if (this.expectedPin && (ev.data !== this.expectedPin || this.previous !== this.expectedPin)) {
+            this.close('独立传输主机指纹变化，已阻止认证');
+            return;
+          }
           if (this.previous === ev.data) {
             this.authenticate();
           } else {
