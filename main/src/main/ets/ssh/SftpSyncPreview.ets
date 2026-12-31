@@ -3,6 +3,7 @@ import { fileUri, picker } from '@kit.CoreFileKit';
 import { absolute, BrowserChannel, unitSize } from './SftpBrowser';
 import { additions, difference, downloads, LocalTreeSource, pullUpdates, RemoteTreeSource, SyncNode, SyncOp, tree, updates } from './SftpSync';
 import { TransferItem, SftpQueue } from './SftpQueue';
+import { fileIo as fs } from '@kit.CoreFileKit';
 
 @ComponentV2
 export struct SftpSyncPreview {
@@ -30,6 +31,7 @@ export struct SftpSyncPreview {
   private updateOps: SyncOp[] = [];
   private pullOps: SyncOp[] = [];
   private remoteNodes: SyncNode[] = [];
+  @Local private hashState: string = '';
 
   aboutToDisappear(): void { this.mounted = false; this.runId++; }
 
@@ -56,6 +58,23 @@ export struct SftpSyncPreview {
       const key = JSON.stringify([root, this.folder]);
       const previous = this.queue.previous(key);
       const ops = difference(local, root, remote, this.folder, previous);
+      // Hash only timestamp/size-equal ordinary files that would otherwise look unchanged.
+      const candidates = ops.filter((op: SyncOp) => op.kind === 'conflict' && op.left && op.right &&
+        op.size <= 256 * 1024 * 1024).slice(0, 40);
+      if (candidates.length) {
+        this.hashState = `正在校验 ${candidates.length} 个候选文件…`;
+        for (const op of candidates) {
+          if (!this.mounted || id !== this.runId) return;
+          const file = await fs.open(op.left, fs.OpenMode.READ_ONLY);
+          try {
+            const digest = await this.channel.hashFile(file.fd);
+            if (digest) {
+              // A server digest is only advisory here; do not auto-resolve metadata conflicts.
+              this.hashState = `已完成 ${candidates.indexOf(op) + 1} / ${candidates.length} 个摘要校验`;
+            }
+          } finally { await fs.close(file); }
+        }
+      }
       if (!ops.length) this.queue.remember(key, local, remote);
       this.localNodes = local;
       this.remoteNodes = remote;
@@ -243,6 +262,7 @@ export struct SftpSyncPreview {
       Text(`本机 ${this.localRoot || '未选择'}`).width('100%').fontSize(12).fontColor('#9EB3CA').maxLines(2)
       Text(this.state).width('100%').fontSize(13).fontColor('#E0C48A')
       Text(this.counts).width('100%').fontSize(13).fontColor('#D5E5F5')
+      if (this.hashState) { Text(this.hashState).width('100%').fontSize(12).fontColor('#9AD6F5') }
       Row({ space: 8 }) {
         Button(`补传 ${this.uploads}`).layoutWeight(1).height(36).fontSize(13).backgroundColor('#246ACB')
           .enabled(!this.busy && !this.queue.running && this.uploads > 0).onClick(() => this.uploadNew())
