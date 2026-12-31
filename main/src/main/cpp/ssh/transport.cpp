@@ -235,8 +235,29 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     request->arg = std::move(arg);
     if (transfer && (request->fd = fcntl(fd, F_DUPFD_CLOEXEC, 0)) < 0) return false;
     pending = std::move(request);
+    streaming = pending->op == "upload" || pending->op == "download";
+    control = 0;
+    completedBytes = 0;
+    totalBytes = 0;
     transferring = true;
     return true;
+}
+
+bool Connection::transferControl(int command)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!streaming || !transferring || control == 2 || command < 0 || command > 2) return false;
+    control = command;
+    changed.notify_one();
+    return true;
+}
+
+std::string Connection::transferStatus()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!streaming || !transferring) return {};
+    return "{\"done\":" + std::to_string(completedBytes.load()) + ",\"total\":" +
+        std::to_string(totalBytes.load()) + ",\"control\":" + std::to_string(control.load()) + "}";
 }
 
 std::string Connection::sftpPoll()
@@ -841,16 +862,37 @@ private:
         }
     }
 
+    Boundary boundary;
+    Deadline nextPing{};
+
+    // Yield only between completed SFTP calls, never while libssh2 owns a pending write.
+    void transferCheckpoint()
+    {
+        for (;;) {
+            if (owner.stop) throw Cancelled{};
+            if (owner.control == 2) throw FileError{"已取消，目标可能保留部分内容"};
+            if (channel) terminalTurn(false);
+            keepAlive();
+            if (owner.control == 0) break;
+            std::unique_lock<std::mutex> lock(owner.mutex);
+            owner.changed.wait_for(lock, 50ms, [&] { return owner.stop || owner.control != 1; });
+        }
+    }
+
     void transfer(const Connection::Request &request)
     {
+        static_assert(sizeof(off_t) >= 8, "SFTP streaming requires 64-bit file offsets");
+        transferEnd = Deadline::max(); // inactivity bounded by fileCall, not by file size
+        transferCheckpoint();
         int local = request.fd;
         bool upload = request.op == "upload";
         struct stat info{};
         int mode = fcntl(local, F_GETFL);
         if (mode < 0 || fstat(local, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 ||
             (mode & O_ACCMODE) == (upload ? O_WRONLY : O_RDONLY)) throw FileError{"无法访问本地文件"};
-        if (!upload && info.st_size) throw FileError{"本地文件非空，已取消以避免覆盖"};
-        if (info.st_size > FILE_LIMIT) throw FileError{"单文件不能超过 128 MiB"};
+        if (!upload && (info.st_size || (mode & O_APPEND))) throw FileError{"需要空白本地文件，已取消以避免覆盖"};
+        constexpr int64_t safeSize = 9007199254740991LL;
+        if (info.st_size > safeSize) throw FileError{"文件超过安全偏移范围"};
         const auto &path = request.path;
         off_t expected = info.st_size;
         if (upload) {
@@ -860,13 +902,14 @@ private:
             fileCall([&] { return libssh2_sftp_lstat(files, path.c_str(), &attr); }, "无法读取远程文件属性");
             if (!(attr.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) || !LIBSSH2_SFTP_S_ISREG(attr.permissions) ||
                 !(attr.flags & LIBSSH2_SFTP_ATTR_SIZE)) throw FileError{"仅支持下载普通文件"};
-            if (attr.filesize > FILE_LIMIT) throw FileError{"单文件不能超过 128 MiB"};
+            if (attr.filesize > safeSize) throw FileError{"文件超过安全偏移范围"};
             expected = static_cast<off_t>(attr.filesize);
             openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
         }
+        owner.totalBytes = expected;
         std::vector<char> block(32768);
         for (off_t pos = 0; pos < expected;) {
-            check(transferEnd);
+            transferCheckpoint();
             size_t length = static_cast<size_t>(std::min<off_t>(expected - pos, block.size()));
             ssize_t n = upload ? pread(local, block.data(), length, pos) :
                 fileCall([&] { return libssh2_sftp_read(handle, block.data(), length); }, "远程文件读取失败");
@@ -884,7 +927,15 @@ private:
                 i += written;
             }
             pos += n;
+            owner.completedBytes = pos;
         }
+        struct stat after{};
+        if (fstat(local, &after) || after.st_size != expected || (upload &&
+            (after.st_mtim.tv_sec != info.st_mtim.tv_sec || after.st_mtim.tv_nsec != info.st_mtim.tv_nsec)))
+            throw FileError{"传输期间本地文件已改变，请核对"};
+        const auto finalAttr = statOpen();
+        if (!(finalAttr.flags & LIBSSH2_SFTP_ATTR_SIZE) || finalAttr.filesize != static_cast<uint64_t>(expected))
+            throw FileError{"远端文件大小校验失败"};
         if (!upload && fsync(local)) throw FileError{"保存本地文件失败"};
     }
 
@@ -1058,24 +1109,20 @@ private:
         owner.transferring = false;
     }
 
+    void keepAlive()
+    {
+        if (Clock::now() < nextPing) return;
+        int seconds = 0;
+        retry([&] { return libssh2_keepalive_send(session, &seconds); }, "SSH 保活失败", true);
+        nextPing = Clock::now() + std::chrono::seconds(std::clamp(seconds, 1, KEEPALIVE_SECONDS));
+    }
+
     void pump()
     {
-        auto nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
-        Boundary boundary;
-        char buffer[16384];
+        nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
         while (!owner.stop) {
             processFiles();
-            auto target = size();
-            if (channel && target != current) {
-                retry([&] { return libssh2_channel_request_pty_size(channel, target.first, target.second); },
-                    "SSH 终端尺寸调整失败", true);
-                current = target;
-            }
-            if (Clock::now() >= nextPing) {
-                int seconds = 0;
-                retry([&] { return libssh2_keepalive_send(session, &seconds); }, "SSH 保活失败", true);
-                nextPing = Clock::now() + std::chrono::seconds(std::clamp(seconds, 1, KEEPALIVE_SECONDS));
-            }
+            keepAlive();
             if (owner.filesOnly) {
                 // Drive keepalive replies and channel close without consuming SFTP frames.
                 LIBSSH2_POLLFD event{};
@@ -1086,6 +1133,19 @@ private:
                     libssh2_channel_eof(event.fd.channel)) throw "SFTP 连接中断";
                 if (event.revents & LIBSSH2_POLLFD_POLLIN) waitSocket(25);
                 continue;
+            }
+            if (!terminalTurn(true)) return;
+        }
+    }
+
+    bool terminalTurn(bool idle)
+    {
+            char buffer[16384];
+            auto target = size();
+            if (target != current) {
+                retry([&] { return libssh2_channel_request_pty_size(channel, target.first, target.second); },
+                    "SSH 终端尺寸调整失败", true);
+                current = target;
             }
             bool sent = writeInput();
             auto n = libssh2_channel_read(channel, buffer, sizeof(buffer));
@@ -1099,12 +1159,12 @@ private:
                     owner.emit("data", encode(buffer + pos, static_cast<int>(n) - pos));
                     for (; pos < n; ++pos) boundary.accept(buffer[pos]);
                 }
-                continue;
+                return true;
             }
-            if (libssh2_channel_eof(channel)) return;
+            if (libssh2_channel_eof(channel)) return false;
             if (n < 0 && n != AGAIN) throw "SSH 连接中断";
-            if (!sent) waitSocket(25);
-        }
+            if (idle && !sent) waitSocket(25);
+            return true;
     }
 };
 

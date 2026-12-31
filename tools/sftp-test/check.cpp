@@ -53,6 +53,39 @@ int main(int argc, char **argv) {
     op("list", ".");
     op("mkdir", path);
     op("list", dir);
+    // Pause before accepting bytes, then check that the terminal remains interactive.
+    int paused = open("input", O_RDONLY);
+    assert(c.sftp("upload", path + "/paused", paused));
+    close(paused);
+    assert(c.transferControl(1));
+    usleep(150000);
+    assert(c.transferStatus().find("\"control\":1") != string::npos);
+    if (!only) {
+        auto echo = make_unique<Buffer>();
+        echo->bytes = {'p', 0};
+        assert(c.enqueue(move(echo)));
+        event("data");
+    }
+    assert(c.transferControl(0));
+    string finished;
+    for (int i = 0; i < 2500 && finished.empty(); ++i) {
+        usleep(10000);
+        finished = c.sftpPoll();
+    }
+    assert(finished.find("\"error\":\"\"") != string::npos);
+    assert(c.transferStatus().empty());
+    assert(!unlink((path + "/paused").c_str()));
+    paused = open("input", O_RDONLY);
+    assert(c.sftp("upload", path + "/cancel", paused));
+    close(paused);
+    assert(c.transferControl(2));
+    finished.clear();
+    for (int i = 0; i < 1000 && finished.empty(); ++i) {
+        usleep(10000);
+        finished = c.sftpPoll();
+    }
+    assert(finished.find("已取消") != string::npos);
+    assert(access((path + "/cancel").c_str(), F_OK) != 0);
     op("upload", file, open("input", O_RDONLY));
     op("upload", file, open("input", O_RDONLY), false);
     assert(op("list", path).find("文件 %.bin") != string::npos);

@@ -1,0 +1,27 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { strict as assert } from 'node:assert';
+const src = readFileSync(new URL('../../main/src/main/ets/ssh/SftpQueue.ets',import.meta.url),'utf8');
+const code = stripTypeScriptTypes(src.replace(/^import .*$/gm,'').replace(/@ObservedV2|@Trace /g,''));
+const opened=[], closed=[], controls=[], events=[];
+let complete;
+globalThis.queueMocks = {
+  fs:{OpenMode:{WRITE_ONLY:1,READ_ONLY:0},open:async uri=>{opened.push(uri);return {fd:opened.length}},closeSync:f=>closed.push(f.fd)},
+  ssh:{transferStatus:()=>JSON.stringify({done:100,total:1000,control:0}),transferControl:(id,cmd)=>{controls.push(cmd);return true}},
+  BrowserChannel:class {
+    request(op,path,arg,fd){events.push([op,path,fd]);return new Promise((resolve,reject)=>{complete=ok=>ok?resolve({}):reject(Error('模拟失败'))})}
+    close(){}
+  }
+};
+const {TransferItem,SftpQueue} = await import('data:text/javascript;base64,'+Buffer.from('const {fs,ssh,BrowserChannel}=globalThis.queueMocks;'+code).toString('base64'));
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const items=()=>['a','b','c'].map((n,i)=>new TransferItem('/'+n,n,i===1));
+const q=new SftpQueue(1);
+const a=items(); const p=q.run(a);await tick();assert(q.running);assert.deepEqual(closed,[1]);
+await q.run(items()); assert.equal(opened.length,1);
+q.control(1);assert.equal(a[0].state,'已暂停');q.control(0);complete(true);await tick();
+assert.equal(q.current,1);complete(false);await tick();assert.equal(q.current,2);complete(true);await p;
+assert.equal(a[1].state,'失败');assert.equal(q.summary,'已完成 2 / 3');assert.deepEqual(closed,[1,2,3]);
+const b=items();const next=q.run(b);await tick();q.control(2); complete(false);await next;
+assert.deepEqual(controls,[1,0,2]);assert.equal(opened.length,4);assert.equal(b[2].state,'已取消');
+q.close();assert.equal(q.items.length,0);console.log('Queue serialization, pause, cancel, error isolation and descriptor release passed');

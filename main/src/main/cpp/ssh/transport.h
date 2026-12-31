@@ -42,6 +42,8 @@ public:
     bool sftp(std::string op, std::string path, int fd);
     bool sftpEx(std::string op, std::string path, std::string arg, int fd);
     std::string sftpPoll();
+    std::string transferStatus();
+    bool transferControl(int command);
 
 private:
     friend class Worker;
@@ -52,6 +54,9 @@ private:
     };
     std::unique_ptr<Request> pending;
     bool transferring = false;
+    bool streaming = false;
+    std::atomic<int> control{0}; // 0 run, 1 pause, 2 cancel
+    std::atomic<int64_t> completedBytes{0}, totalBytes{0};
     bool filesOnly = false;
     std::string result;
     enum class Phase { Connecting, AwaitApproval, Authenticating, Challenge, Ready, Closed };

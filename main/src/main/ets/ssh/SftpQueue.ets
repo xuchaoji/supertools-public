@@ -1,0 +1,141 @@
+import { fileIo as fs } from '@kit.CoreFileKit';
+import ssh from 'libsshterm.so';
+import { BrowserChannel, FileReply } from './SftpBrowser';
+
+interface TransferProgress {
+  done: number;
+  total: number;
+  control: number;
+}
+
+@ObservedV2
+export class TransferItem {
+  readonly remote: string;
+  readonly uri: string;
+  readonly download: boolean;
+  @Trace state: string = '等待中';
+  @Trace error: string = '';
+  @Trace done: number = 0;
+  @Trace total: number = 0;
+  @Trace speed: number = 0;
+  constructor(remote: string, uri: string, download: boolean) {
+    this.remote = remote;
+    this.uri = uri;
+    this.download = download;
+  }
+}
+
+// One consumer of native sftpPoll per session. The queue survives closing the browser.
+@ObservedV2
+export class SftpQueue {
+  @Trace items: TransferItem[] = [];
+  @Trace running: boolean = false;
+  @Trace current: number = -1;
+  @Trace summary: string = '';
+  private id: number;
+  private channel: BrowserChannel;
+  private closed: boolean = false;
+  private cancelAll: boolean = false;
+  private timer: number = -1;
+  private started: boolean = false;
+  constructor(id: number) {
+    this.id = id;
+    this.channel = new BrowserChannel(id);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.channel.close();
+    this.clearTimer();
+    this.items = [];
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== -1) clearInterval(this.timer);
+    this.timer = -1;
+  }
+
+  control(command: number): void {
+    if (this.closed || !this.running || this.current < 0) return;
+    if (command === 2) this.cancelAll = true;
+    const item = this.items[this.current];
+    try {
+      if (this.started && ssh.transferControl(this.id, command)) {
+        item.state = command === 2 ? '取消中' : command === 1 ? '已暂停' : '传输中';
+        item.speed = 0;
+      }
+    } catch (_) { item.error = '控制失败，请核对连接'; }
+  }
+
+  private monitor(item: TransferItem): void {
+    let last = Date.now();
+    let bytes = 0;
+    this.timer = setInterval(() => {
+      try {
+        const raw: string = ssh.transferStatus(this.id);
+        if (!raw) return;
+        const progress = JSON.parse(raw) as TransferProgress;
+        item.done = progress.done;
+        item.total = progress.total;
+        const now = Date.now();
+        if (now - last >= 800 || progress.control !== 0) {
+          item.speed = progress.control === 0 ? Math.max(0, (item.done - bytes) * 1000 / (now - last)) : 0;
+          last = now;
+          bytes = item.done;
+        }
+      } catch (_) { /* The completion poll reports disconnection. */ }
+    }, 300);
+  }
+
+  private async execute(item: TransferItem): Promise<void> {
+    item.state = '准备中';
+    const file = await fs.open(item.uri, item.download ? fs.OpenMode.WRITE_ONLY : fs.OpenMode.READ_ONLY);
+    let request: Promise<FileReply>;
+    try {
+      if (this.closed || this.cancelAll) throw new Error('已取消');
+      request = this.channel.request(item.download ? 'download' : 'upload', item.remote, '', file.fd);
+    } finally {
+      try { fs.closeSync(file); } catch (_) { /* Native owns a duplicate. */ }
+    }
+    this.started = true;
+    item.state = '传输中';
+    this.monitor(item);
+    try {
+      await request;
+      item.done = item.total;
+      item.state = '已完成';
+    } finally {
+      this.clearTimer();
+      this.started = false;
+      item.speed = 0;
+    }
+  }
+
+  async run(batch: TransferItem[]): Promise<void> {
+    if (this.closed || this.running || !batch.length) return;
+    this.items = batch;
+    this.cancelAll = false;
+    this.running = true;
+    this.summary = '';
+    let done = 0;
+    try {
+      for (let i = 0; i < batch.length; i++) {
+        if (this.closed) return;
+        const item = batch[i];
+        if (this.cancelAll) { item.state = '已取消'; continue; }
+        this.current = i;
+        try {
+          await this.execute(item);
+          done++;
+        } catch (e) {
+          item.state = this.cancelAll ? '已取消' : '失败';
+          item.error = (e as Error).message || '本地文件不可用';
+        }
+      }
+    } finally {
+      this.current = -1;
+      this.summary = `已完成 ${done} / ${batch.length}`;
+      this.running = false;
+    }
+  }
+}

@@ -15,6 +15,7 @@ import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
 import { SftpPanel } from '../ssh/SftpPanel';
+import { SftpQueue } from '../ssh/SftpQueue';
 import { RemoteEditor } from '../ssh/RemoteEditor';
 
 const TERM_BG: string = '#0C121B';
@@ -74,9 +75,17 @@ struct SshPage {
   private owner: number = ++windowSequence;
   private transferring: boolean = false;
 
+  private queues: Map<number, SftpQueue> = new Map<number, SftpQueue>();
+
+  private releaseQueue(id: number): void {
+    this.queues.get(id)?.close();
+    this.queues.delete(id);
+  }
+
   private drain(s: SshSession): void {
     const before = s.state;
     s.read();
+    if (before !== 'closed' && s.state === 'closed') this.releaseQueue(s.id);
     if (before !== 'ready' && s.state === 'ready' && s.target.hostId) {
       SshStore.markConnected(this.getUIContext().getHostContext() as common.UIAbilityContext, s.target);
     }
@@ -137,7 +146,10 @@ struct SshPage {
 
   private shutdown(): void {
     this.stopPolling();
-    this.sessions.forEach((s: SshSession) => s.close());
+    this.sessions.forEach((s: SshSession) => {
+      this.releaseQueue(s.id);
+      s.close();
+    });
     this.sessions = [];
     this.updateTransfer();
   }
@@ -278,6 +290,7 @@ struct SshPage {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const pins = preferences.getPreferencesSync(ctx, { name: 'ssh_known_hosts_v1' });
       const item = new SshSession(config, pins);
+      this.queues.set(item.id, new SftpQueue(item.id));
       this.sessions = this.sessions.concat([item]);
       this.openSession(item);
     } catch (e) {
@@ -286,6 +299,7 @@ struct SshPage {
   }
 
   private remove(s: SshSession, retry: boolean = false): void {
+    this.releaseQueue(s.id);
     s.close();
     this.sessions = this.sessions.filter((other: SshSession) => other.id !== s.id);
     this.updateTransfer();
@@ -459,7 +473,7 @@ struct SshPage {
               this.remove(s);
             } else {
               this.getUIContext().showAlertDialog({ title: '断开当前会话？',
-                message: this.filesBusy ? '文件传输将中断，可能留下不完整的文件。' : '远端前台任务可能中止。',
+                message: this.filesBusy || this.queues.get(s.id)?.running ? '文件传输将中断，可能留下不完整的文件。' : '远端前台任务可能中止。',
                 primaryButton: { value: '取消', action: () => {} },
                 secondaryButton: { value: '断开', action: () => this.remove(s) } });
             }
@@ -477,7 +491,7 @@ struct SshPage {
               .width('100%').height('100%').visibility(this.filesId === s.id ? Visibility.Hidden : Visibility.Visible)
           }
           if (s.filesOnly || this.filesId === s.id) {
-            SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken,
+            SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken, queue: this.queues.get(s.id)!,
               hostKey: s.target.hostId ? JSON.stringify([s.target.hostId, s.target.host.toLowerCase(),
                 s.target.port.toString(), s.target.user, s.fingerprint]) : '',
               bindBack: (handler: (() => boolean) | null) => { this.filesBack = handler; },
