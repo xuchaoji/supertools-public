@@ -3,6 +3,7 @@ import ssh from 'libsshterm.so';
 import { util } from '@kit.ArkTS';
 import { BrowserChannel, FileReply } from './SftpBrowser';
 import { SyncBaseline, SyncNode } from './SftpSync';
+import { PreferencesUtil } from '@pura/harmony-utils';
 
 interface TransferProgress {
   done: number;
@@ -66,6 +67,40 @@ export class SftpQueue {
     this.channel = new BrowserChannel(id);
   }
 
+  private storageKey(): string { return `ssh.transfer.snapshot.v2.${this.id}`; }
+
+  persist(): void {
+    const pending = this.snapshot().slice(0, 100).map((item: TransferItem) => ({
+      remote: item.remote, uri: item.uri, download: item.download, staging: item.staging,
+      resumable: item.resumable, directory: item.directory, tree: item.tree, localStaging: item.localStaging
+    }));
+    try { PreferencesUtil.putSync(this.storageKey(), JSON.stringify({ at: Date.now(), items: pending })); } catch (_) {}
+  }
+
+  restorePersisted(): void {
+    try {
+      const raw: string = PreferencesUtil.getStringSync(this.storageKey(), '');
+      if (!raw || raw.length > 128 * 1024) return;
+      const saved = JSON.parse(raw) as { at: number, items: Array<Record<string, Object>> };
+      if (!Number.isSafeInteger(saved.at) || Date.now() - saved.at > 7 * 86400000 || !Array.isArray(saved.items)) return;
+      const items: TransferItem[] = [];
+      for (const row of saved.items.slice(0, 100)) {
+        if (typeof row.remote !== 'string' || typeof row.uri !== 'string' || typeof row.download !== 'boolean' ||
+          typeof row.staging !== 'string' || row.remote.length > 4096 || row.uri.length > 8192) continue;
+        const item = new TransferItem(row.remote, row.uri, row.download, row.staging);
+        item.resumable = row.resumable === true;
+        item.directory = row.directory === true;
+        item.tree = row.tree === true;
+        item.localStaging = typeof row.localStaging === 'string' ? row.localStaging : '';
+        item.state = '等待手动恢复';
+        items.push(item);
+      }
+      this.restore(items);
+    } catch (_) {}
+  }
+
+  clearPersisted(): void { try { PreferencesUtil.putSync(this.storageKey(), ''); } catch (_) {} }
+
   // Never restart automatically. Keep partial files and picker grants in memory only.
   snapshot(): TransferItem[] {
     return this.items.filter((t: TransferItem) => !t.overwrite && t.state !== '已完成').map((item: TransferItem) => {
@@ -86,6 +121,7 @@ export class SftpQueue {
   }
 
   close(): void {
+    this.persist();
     this.closed = true;
     this.channel.close();
     this.clearTimer();
@@ -229,6 +265,7 @@ export class SftpQueue {
   async run(batch: TransferItem[]): Promise<void> {
     if (this.closed || this.running || !batch.length) return;
     this.items = batch;
+    this.persist();
     this.cancelAll = false;
     this.running = true;
     this.summary = '';
@@ -242,6 +279,7 @@ export class SftpQueue {
         try {
           await this.execute(item);
           done++;
+          this.persist();
         } catch (e) {
           item.state = this.cancelAll ? '已取消' : '失败';
           // A failed parent must never fall through into an existing directory.
@@ -254,6 +292,7 @@ export class SftpQueue {
       this.current = -1;
       this.summary = `已完成 ${done} / ${batch.length}`;
       this.running = false;
+      this.persist();
     }
   }
 }

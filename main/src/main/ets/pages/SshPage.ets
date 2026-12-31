@@ -338,7 +338,9 @@ struct SshPage {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const pins = preferences.getPreferencesSync(ctx, { name: 'ssh_known_hosts_v1' });
       const item = new SshSession(config, pins);
-      this.queues.set(item.id, new SftpQueue(item.id));
+      const queue = new SftpQueue(item.id);
+      queue.restorePersisted();
+      this.queues.set(item.id, queue);
       this.sessions = this.sessions.concat([item]);
       this.openSession(item);
     } catch (e) {
