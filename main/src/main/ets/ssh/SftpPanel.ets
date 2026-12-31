@@ -4,6 +4,7 @@ import { fileUri, picker } from '@kit.CoreFileKit';
 import { SftpTree } from './SftpTree';
 import { SftpPreview } from './SftpPreview';
 import { SftpImage } from './SftpImage';
+import { PickedDocument, SftpLocal } from './SftpLocal';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
   filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
@@ -28,6 +29,10 @@ export struct SftpPanel {
   @Param hostKey: string = '';
   @Param filesOnly: boolean = false;
   @Param activePage: boolean = true;
+  @Param server: string = '';
+  @Local private showLocal: boolean = false;
+  @Local private paired: boolean = false;
+  @Local private picked: PickedDocument[] = [];
   @Event insertPath: (path: string) => void = () => {};
   @Local private preview: string = '';
   @Local private imagePath: string = '';
@@ -130,6 +135,7 @@ export struct SftpPanel {
     if (this.preview) { this.preview = ''; return true; }
     if (this.imagePath) { this.imagePath = ''; return true; }
     if (this.showQueue) { this.showQueue = false; return true; }
+    if (this.showLocal && !this.sheet) { this.showLocal = false; return true; }
     if (this.sheet) this.closeSheet();
     else if (this.selecting) this.endSelection();
     else if (this.searching) this.toggleSearch();
@@ -547,6 +553,7 @@ export struct SftpPanel {
     }.width('100%').padding({ right: 4, left: 2 }).backgroundColor('#121F2E').borderRadius(12)
     Scroll() {
       Row({ space: 6 }) {
+        this.key(this.showLocal ? '收起本机' : '本机文件', () => { this.showLocal = !this.showLocal; }, !!this.folder, BLUE)
         this.key('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
         this.key('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
         this.key('上级', () => this.browse(parentPath(this.folder)), !!this.folder && this.folder !== '/')
@@ -853,8 +860,8 @@ export struct SftpPanel {
     }.width('100%').height('100%').padding(14).backgroundColor(BG)
   }
 
-  build() {
-    Stack({ alignContent: Alignment.Bottom }) {
+  @Builder
+  private remotePane() {
       Column({ space: 8 }) {
         if (this.queue.items.length) {
           Row() {
@@ -892,8 +899,29 @@ export struct SftpPanel {
         Column() {
           this.toolbar()
         }.padding({ top: 5, bottom: 3 }).width('100%').enabled(!!this.folder && !this.busy && !this.queue.running)
-      }.width('100%').height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
+      }.layoutWeight(1).height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
         .enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
+        .visibility(this.showLocal && !this.paired ? Visibility.None : Visibility.Visible)
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row() {
+        if (this.showLocal) {
+          SftpLocal({ folder: this.folder, server: this.server, files: this.picked,
+            disabled: this.busy || this.queue.running || !!this.sheet || !this.folder,
+            change: (files: PickedDocument[]) => { this.picked = files; },
+            close: () => { this.showLocal = false; },
+            submit: (batch: TransferItem[]) => {
+              if (!this.active || this.queue.running || this.busy || this.sheet) return;
+              this.showLocal = false;
+              this.showQueue = true;
+              this.queue.run(batch);
+            } })
+            .layoutWeight(1).height('100%').enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
+        }
+        this.remotePane()
+      }.width('100%').height('100%').onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
       if (this.sheet) { this.overlay() }
       if (this.showQueue) { this.transferCenter() }
       if (this.imagePath) {

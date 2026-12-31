@@ -542,6 +542,7 @@ struct SshPage {
           }
           if (s.filesOnly || this.filesId === s.id) {
             SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken, queue: this.queues.get(s.id)!,
+              server: `${s.target.user}@${s.target.host}:${s.target.port}`,
               activePage: this.foreground && !this.editPath,
               insertPath: (path: string) => {
                 if (s.filesOnly || /[\x00-\x1f\x7f-\x9f]/.test(path)) return;

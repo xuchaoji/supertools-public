@@ -13,6 +13,13 @@ async function load(name) {
 }
 globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSync:key=>store.get(key) };
 const browser = await load('SftpBrowser');
+globalThis.validName = browser.validName;
+const local = await load('SftpLocal');
+assert.equal(local.documents(['file://docs/a%20%23.txt'])[0].name,'a #.txt');
+assert.throws(()=>local.documents(['file://docs/%2e%2e']));
+assert.throws(()=>local.documents(['file://docs/dir%2Fbad']));
+assert.throws(()=>local.documents(['file://docs/a','file://docs/b/a']));
+delete globalThis.validName;
 const text = await load('RemoteEditText');
 const preview = await load('SftpPreview');
 const raster = await load('SftpImage');
