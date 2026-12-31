@@ -17,12 +17,17 @@ import { SshTerminal } from '../ssh/SshTerminal';
 import { SftpPanel } from '../ssh/SftpPanel';
 import { SftpQueue, TransferItem } from '../ssh/SftpQueue';
 import { EditorTab, RemoteEditor } from '../ssh/RemoteEditor';
+import { SftpCrossCopy } from '../ssh/SftpCrossCopy';
+import { fileIo as fs } from '@kit.CoreFileKit';
 
 const TERM_BG: string = '#0C121B';
 const TERM_INK: string = '#E3EDF8';
 const TERM_SUB: string = '#8FA3B9';
 const TERM_ACCENT: string = '#7DD3FC';
 let windowSequence: number = 0;
+function pauseCross(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+}
 
 @ComponentV2
 struct SshChallenge {
@@ -78,7 +83,14 @@ struct SshPage {
   private transferring: boolean = false;
 
   private queues: Map<number, SftpQueue> = new Map<number, SftpQueue>();
+  private folders: Map<number, string> = new Map<number, string>();
+  private crossSerial: number = 0;
   private interrupted: Map<string, TransferItem[]> = new Map<string, TransferItem[]>();
+  @Local private crossSource: number = -1;
+  @Local private crossPath: string = '';
+  @Local private crossName: string = '';
+  @Local private crossStatus: string = '';
+  @Local private crossBusy: boolean = false;
 
   private transferKey(s: SshSession): string {
     return JSON.stringify([s.target.host.toLowerCase(), s.target.port.toString(), s.target.user, s.fingerprint]);
@@ -267,6 +279,11 @@ struct SshPage {
   }
 
   private back(): void {
+    if (this.crossSource !== -1) {
+      if (this.crossBusy) Toast.show('跨会话传送进行中，请等待结束');
+      else this.crossSource = -1;
+      return;
+    }
     if (this.editPath) {
       if (this.editorBack) this.editorBack();
       return;
@@ -335,6 +352,7 @@ struct SshPage {
       return;
     }
     this.releaseQueue(s.id);
+    this.folders.delete(s.id);
     s.close();
     this.sessions = this.sessions.filter((other: SshSession) => other.id !== s.id);
     this.updateTransfer();
@@ -357,6 +375,79 @@ struct SshPage {
     if (s.state === 'ready') return '#5EEAD4';
     if (s.state === 'closed') return '#8193A8';
     return '#FBBF24';
+  }
+
+  private crossTargets(): SshSession[] {
+    return this.sessions.filter((s: SshSession) => s.id !== this.crossSource && s.state === 'ready' &&
+      !this.queues.get(s.id)?.running && !!this.folders.get(s.id));
+  }
+
+  private async awaitItem(queue: SftpQueue, item: TransferItem, session: SshSession): Promise<void> {
+    while (true) {
+      if (session.state !== 'ready' || !this.queues.has(session.id)) throw new Error('会话已断开，传送中止');
+      if (item.state === '已完成') return;
+      if (item.state === '失败' || item.state === '已取消') throw new Error(item.error || '传送中止');
+      if (!queue.running && item.state !== '已完成') throw new Error(item.error || '传送中止');
+      await pauseCross(250);
+    }
+  }
+
+  private async runCross(source: SshSession, target: SshSession, destFolder: string): Promise<void> {
+    const local = `${(this.getUIContext().getHostContext() as common.UIAbilityContext).cacheDir}/sftp-cross-${Date.now()}-${++this.crossSerial}.bin`;
+    const sourceQueue = this.queues.get(source.id);
+    const targetQueue = this.queues.get(target.id);
+    if (!sourceQueue || !targetQueue) throw new Error('会话队列不可用');
+    let fd = -1;
+    let remoteStaging = '';
+    try {
+      this.crossStatus = '创建加密缓存文件…';
+      const empty = await fs.open(local, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
+      fd = empty.fd;
+      await fs.close(empty);
+      fd = -1;
+      const download = new TransferItem(this.crossPath, local, true);
+      sourceQueue.run([download]);
+      this.crossStatus = '步骤 1 / 2 · 从来源会话下载到本机缓存…';
+      await this.awaitItem(sourceQueue, download, source);
+      const upload = new TransferItem(destFolder + '/' + this.crossName, local, false);
+      remoteStaging = upload.staging;
+      targetQueue.run([upload]);
+      this.crossStatus = '步骤 2 / 2 · 上传至目标会话（不覆盖同名文件）…';
+      await this.awaitItem(targetQueue, upload, target);
+      this.crossStatus = `已完成：${target.target.user}@${target.target.host}:${destFolder}/${this.crossName}`;
+      Toast.show('跨会话传送完成');
+    } catch (e) {
+      this.crossStatus = ((e as Error).message || '传送失败') +
+        (remoteStaging ? ` · 源位置 ${this.crossPath}，请检查目标目录是否有残留临时文件` : '');
+    } finally {
+      if (fd !== -1) { try { await fs.close(fd); } catch (_) {} }
+      try { await fs.unlink(local); } catch (_) {}
+      this.crossBusy = false;
+    }
+  }
+
+  private confirmCross(index: number): void {
+    if (this.crossBusy) return;
+    const source = this.sessions.find((s: SshSession) => s.id === this.crossSource);
+    const target = this.crossTargets()[index];
+    if (!source || !target || source.state !== 'ready' || target.state !== 'ready' ||
+      this.queues.get(source.id)?.running || this.queues.get(target.id)?.running) {
+      Toast.show('会话状态已变化，请重新选择'); return;
+    }
+    const destFolder = this.folders.get(target.id) || '';
+    if (!destFolder) return;
+    this.getUIContext().showAlertDialog({ title: '跨会话传送这个文件？',
+      message: `来源：${source.target.user}@${source.target.host}:${this.crossPath}\n目标：${target.target.user}@${target.target.host}:${destFolder}/${this.crossName}\n会短暂存入应用缓存，不覆盖同名文件；需保持两边连接并占用各自传输队列。`,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '开始传送', action: () => {
+        if (this.crossBusy || !this.crossSource) return;
+        if (source.state !== 'ready' || target.state !== 'ready' || this.queues.get(source.id)?.running ||
+          this.queues.get(target.id)?.running) return;
+        this.crossStatus = '';
+        this.crossBusy = true;
+        this.runCross(source, target, destFolder);
+      } }
+    });
   }
 
   private stateText(s: SshSession): string {
@@ -543,6 +634,15 @@ struct SshPage {
           if (s.filesOnly || this.filesId === s.id) {
             SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken, queue: this.queues.get(s.id)!,
               server: `${s.target.user}@${s.target.host}:${s.target.port}`,
+              onFolder: (folder: string) => { this.folders.set(s.id, folder); },
+              crossCopy: (path: string, name: string, size: number) => {
+                if (s.id !== this.active || this.filesBusy || this.queues.get(s.id)?.running) return;
+                if (size < 0 || size > 256 * 1024 * 1024) { Toast.show('跨会话传送暂限 256 MiB 以内普通文件'); return; }
+                this.crossSource = s.id;
+                this.crossPath = path;
+                this.crossName = name;
+                this.crossStatus = '';
+              },
               activePage: this.foreground && !this.editPath,
               insertPath: (path: string) => {
                 if (s.filesOnly || /[\x00-\x1f\x7f-\x9f]/.test(path)) return;
@@ -620,6 +720,16 @@ struct SshPage {
           }, (s: SshSession) => s.id.toString())
         }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })
         .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
+      }
+      if (this.crossSource !== -1) {
+        SftpCrossCopy({ source: this.sessions.find((s: SshSession) => s.id === this.crossSource)?.target.host || '',
+          name: this.crossName || this.crossPath, busy: this.crossBusy, status: this.crossStatus,
+          targets: this.crossTargets().map((s: SshSession) =>
+            `${s.target.user}@${s.target.host}:${s.target.port}\n${this.folders.get(s.id) || ''}`),
+          choose: (index: number) => this.confirmCross(index),
+          cancel: () => { this.crossSource = -1; },
+          hide: () => { if (!this.crossBusy) this.crossSource = -1; } })
+          .width('100%').height('100%')
       }
     }.width('100%').height('100%').backgroundColor(this.active === -1 ? Color.Transparent : TERM_BG)
       .onAreaChange((_old, area) => { this.wide = Number(area.width) >= 800; })

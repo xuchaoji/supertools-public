@@ -47,6 +47,8 @@ export struct SftpPanel {
   @Event onBusy: (busy: boolean) => void = () => {};
   @Event onEdit: (path: string) => void = () => {};
   @Event bindBack: (handler: (() => boolean) | null) => void = () => {};
+  @Event onFolder: (folder: string) => void = () => {};
+  @Event crossCopy: (path: string, name: string, size: number) => void = () => {};
 
   @Local private folder: string = '';
   @Local private items: FileEntry[] = [];
@@ -240,6 +242,7 @@ export struct SftpPanel {
       this.cursor = this.history.length - 1;
     }
     this.folder = resolved;
+    if (this.active) this.onFolder(resolved);
     this.items = items;
     if (changed) {
       this.searching = false;
@@ -679,6 +682,11 @@ export struct SftpPanel {
         this.key('复制', () => this.prepareMove(false))
       }.width('100%')
       Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
+      this.option('跨会话传送到另一服务器…', () => {
+        const path = joinPath(this.folder, this.current.name);
+        this.closeSheet();
+        this.crossCopy(path, this.current.name, this.current.size);
+      })
       this.option('历史版本（手动快照）…', () => {
         this.historyPath = joinPath(this.folder, this.current.name);
         this.closeSheet();
