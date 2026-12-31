@@ -99,6 +99,8 @@ export struct SftpPanel {
   @Monitor('refreshToken')
   editorClosed(): void {
     if (!this.active) return;
+    this.preview = '';
+    this.closeSheet();
     if (this.busy) this.pendingRefresh = true;
     else this.browse(this.folder || '.');
   }

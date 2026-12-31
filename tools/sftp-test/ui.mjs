@@ -15,6 +15,12 @@ globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSyn
 const browser = await load('SftpBrowser');
 const text = await load('RemoteEditText');
 const preview = await load('SftpPreview');
+const {compareText} = await load('SftpDiff');
+assert.deepEqual(compareText('a\nb\nc','a\nB\nc'),[{sign:'-',line:2,text:'b'},{sign:'+',line:2,text:'B'}]);
+assert.deepEqual(compareText('a','a\n'),[{sign:'+',line:2,text:''}]);
+assert.deepEqual(compareText('a\na','a'),[{sign:'-',line:2,text:'a'}]);
+assert.deepEqual(compareText('',''),[]);
+assert.throws(()=>compareText('x\n'.repeat(1000),'y\n'.repeat(1000)));
 assert.equal(preview.hexDump(new Uint8Array([0,255,16]), 65536).trim(),'00010000  00 ff 10');
 assert.deepEqual(preview.previewLines('a\r\nERRor 1\nwarning','error',true),['ERRor 1']);
 const many = Array.from({length:900},(_,i)=>String(i)).join('\n');

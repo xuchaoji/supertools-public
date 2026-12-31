@@ -16,7 +16,7 @@ import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
 import { SftpPanel } from '../ssh/SftpPanel';
 import { SftpQueue, TransferItem } from '../ssh/SftpQueue';
-import { RemoteEditor } from '../ssh/RemoteEditor';
+import { EditorTab, RemoteEditor } from '../ssh/RemoteEditor';
 
 const TERM_BG: string = '#0C121B';
 const TERM_INK: string = '#E3EDF8';
@@ -63,10 +63,12 @@ struct SshPage {
   @Local sessions: SshSession[] = [];
   @Local active: number = -1;
   @Local private filesId: number = -1;
-  private filesBusy: boolean = false;
+  @Local private filesBusy: boolean = false;
   private filesBack: (() => boolean) | null = null;
   private editorBack: (() => void) | null = null;
   @Local private editPath: string = '';
+  @Local private tabs: EditorTab[] = [];
+  @Local private wide: boolean = false;
   @Local private refreshToken: number = 0;
   @Local reconnect: SshConnect | null = null;
   private hostsBack: (() => boolean) | null = null;
@@ -270,6 +272,10 @@ struct SshPage {
       return;
     }
     if (this.filesBack && this.filesBack()) return;
+    if (this.tabs.length) {
+      Toast.show('请先打开暂存标签，保存或关闭后再离开');
+      return;
+    }
     if (this.filesId !== -1 || this.sessions.some((s: SshSession) => s.id === this.active && s.filesOnly && s.state === 'ready')) {
       if (this.filesBusy) {
         Toast.show('请等待 SFTP 操作完成');
@@ -324,6 +330,10 @@ struct SshPage {
   }
 
   private remove(s: SshSession, retry: boolean = false): void {
+    if (this.tabs.length || this.editPath) {
+      Toast.show('请先导出或关闭编辑标签');
+      return;
+    }
     this.releaseQueue(s.id);
     s.close();
     this.sessions = this.sessions.filter((other: SshSession) => other.id !== s.id);
@@ -494,7 +504,9 @@ struct SshPage {
           .fontColor(TERM_INK).backgroundColor('#1A293B')
           .border({ width: 1, color: '#2A3D53' }).borderRadius(11)
           .onClick(() => {
-            if (s.state !== 'ready') {
+            if (this.tabs.length) {
+              Toast.show('请先处理暂存标签');
+            } else if (s.state !== 'ready') {
               this.remove(s);
             } else {
               this.getUIContext().showAlertDialog({ title: '断开当前会话？',
@@ -504,16 +516,29 @@ struct SshPage {
             }
           })
       }.width('100%').height(52).padding({ left: 8, right: 10 })
-      if (this.sessions.length > 1 && this.filesId === -1 && !s.filesOnly) {
+      if (this.tabs.length) {
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.tabs, (tab: EditorTab) => {
+              Button((tab.draft === tab.doc.text ? '' : '● ') + tab.path.slice(tab.path.lastIndexOf('/') + 1))
+                .height(32).fontSize(13).backgroundColor('#173A52').fontColor(TERM_ACCENT)
+                .enabled(!this.filesBusy && !this.queues.get(s.id)?.running)
+                .onClick(() => { this.editPath = tab.path; })
+            }, (tab: EditorTab) => tab.path)
+          }.padding({ left: 10, right: 10 })
+        }.scrollable(ScrollDirection.Horizontal).width('100%').height(38)
+      }
+      if (!this.tabs.length && this.sessions.length > 1 && this.filesId === -1 && !s.filesOnly) {
         this.sessionChips()
       }
       if (s.state === 'ready') {
-        Stack() {
+        Row() {
           if (!s.filesOnly) {
-            SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground && this.filesId !== s.id,
-              onInput: (text: string) => { if (this.filesId !== s.id) s.send(text); },
+            SshTerminal({ sessionId: s.id, output: s.output,
+              foreground: this.foreground && !this.editPath && (this.wide || this.filesId !== s.id),
+              onInput: (text: string) => { if (!this.editPath && (this.wide || this.filesId !== s.id)) s.send(text); },
               onResize: (cols: number, rows: number) => s.resize(cols, rows) })
-              .width('100%').height('100%').visibility(this.filesId === s.id ? Visibility.Hidden : Visibility.Visible)
+              .layoutWeight(1).height('100%').visibility(!this.wide && this.filesId === s.id ? Visibility.None : Visibility.Visible)
           }
           if (s.filesOnly || this.filesId === s.id) {
             SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken, queue: this.queues.get(s.id)!,
@@ -526,7 +551,7 @@ struct SshPage {
                   primaryButton: { value: '取消', action: () => {} },
                   secondaryButton: { value: '插入路径', action: () => {
                     if (s.state === 'ready' && this.active === s.id && this.filesId === s.id && !this.filesBusy) {
-                      this.filesId = -1;
+                      if (!this.wide && !this.tabs.length) this.filesId = -1;
                       s.send(quoted);
                     }
                   } }
@@ -540,7 +565,7 @@ struct SshPage {
               },
               onBusy: (busy: boolean) => { if (this.active === s.id) this.filesBusy = busy; },
               onExit: () => { if (this.active === s.id) this.back(); } })
-              .width('100%').height('100%')
+              .layoutWeight(1).height('100%')
           }
         }.width('100%').layoutWeight(1)
       } else {
@@ -573,9 +598,17 @@ struct SshPage {
                 Column() { this.session(s) }
                   .width('100%').height('100%').visibility(this.editPath ? Visibility.Hidden : Visibility.Visible)
                 if (this.editPath) {
-                  RemoteEditor({ sessionId: s.id, path: this.editPath, connected: s.state === 'ready',
+                  RemoteEditor({ sessionId: s.id, path: this.editPath, connected: s.state === 'ready', tabs: this.tabs,
+                    onPark: (tab: EditorTab) => {
+                      const remaining = this.tabs.filter((t: EditorTab) => t.path !== this.editPath);
+                      if (remaining.length >= 4) { Toast.show('最多暂存四个标签'); return; }
+                      this.tabs = remaining.concat([tab]);
+                      this.editPath = '';
+                      this.refreshToken++;
+                    },
                     bindBack: (handler: (() => void) | null) => { this.editorBack = handler; },
                     onExit: () => {
+                      this.tabs = this.tabs.filter((t: EditorTab) => t.path !== this.editPath);
                       this.editPath = '';
                       this.refreshToken++;
                     } })
@@ -588,5 +621,6 @@ struct SshPage {
         .padding({ top: `${AppUtil.getStatusBarHeight()}px`, bottom: SafeArea.bottom() })
       }
     }.width('100%').height('100%').backgroundColor(this.active === -1 ? Color.Transparent : TERM_BG)
+      .onAreaChange((_old, area) => { this.wide = Number(area.width) >= 800; })
   }
 }

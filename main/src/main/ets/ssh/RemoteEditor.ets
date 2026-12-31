@@ -3,10 +3,18 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
+import { compareText, DiffLine } from './SftpDiff';
 import { EDIT_LIMIT, EditText, parseEdit, editBytes, editDigest, openEditFile, readEditBytes, writeEditBytes } from './RemoteEditText';
 
 const PAGE: string = 'resource://rawfile/ssh/editor/index.html';
 const CHUNK: number = 32768;
+
+export interface EditorTab {
+  path: string;
+  doc: EditText;
+  draft: string;
+  digest: string;
+}
 
 interface EditReply {
   error: string;
@@ -43,6 +51,8 @@ export struct RemoteEditor {
   @Param path: string = '';
   @Param connected: boolean = false;
   @Event onExit: () => void = () => {};
+  @Param tabs: EditorTab[] = [];
+  @Event onPark: (tab: EditorTab) => void = () => {};
   @Event bindBack: (handler: (() => void) | null) => void = () => {};
   @Local private current: string = '';
   @Local private changed: boolean = false;
@@ -53,6 +63,8 @@ export struct RemoteEditor {
   @Local private note: string = '正在加载编辑器…';
   @Local private failed: boolean = false;
   @Local private format: string = '';
+  @Local private diff: DiffLine[] = [];
+  @Local private againstRemote: boolean = false;
   private id: number = -1;
   private mounted: boolean = false;
   private pageReady: boolean = false;
@@ -84,6 +96,7 @@ export struct RemoteEditor {
 
   private back(): void {
     if (!this.mounted || this.busy) return;
+    if (this.diff.length) { this.diff = []; return; }
     if (this.copying) {
       this.copying = false;
       return;
@@ -174,6 +187,24 @@ export struct RemoteEditor {
     this.busy = true;
     this.status('正在读取远程文件…');
     try {
+      const tab = this.tabs.find((t: EditorTab) => t.path === this.current);
+      if (tab) {
+        this.doc = tab.doc;
+        this.digest = tab.digest;
+        await this.putDocument(tab.draft);
+        this.changed = tab.draft !== this.doc.text;
+        if (this.changed) {
+          await this.run(`window.__editOriginal='';true`);
+          for (let at = 0; at < this.doc.text.length; at += CHUNK) {
+            await this.run(`(window.__editOriginal+=${literal(this.doc.text.slice(at, at + CHUNK))}).length`);
+          }
+          await this.run('window.markClean(window.__editOriginal);delete window.__editOriginal;true');
+        }
+        this.loaded = true;
+        this.setFormat();
+        this.status('已恢复内存标签 · 保存时重新核对远端');
+        return;
+      }
       const file = await openEditFile(this.context().cacheDir);
       try {
         const reply = await this.request('readEdit', this.current, file.fd);
@@ -204,6 +235,27 @@ export struct RemoteEditor {
     }
   }
 
+  private async park(): Promise<void> {
+    if (this.busy || !this.loaded || !this.connected) return;
+    if (this.tabs.length >= 4 && !this.tabs.some((t: EditorTab) => t.path === this.path)) {
+      this.status('最多暂存四个标签，请先保存或关闭一个', true);
+      return;
+    }
+    this.busy = true;
+    try {
+      await this.run('window.setEditing(false);true');
+      const draft = await this.snapshot();
+      const tab: EditorTab = { path: this.current, doc: this.doc, digest: this.digest, draft: draft };
+      if (this.connected && this.mounted) this.onPark(tab);
+    } catch (_) { this.status('无法暂存，请先导出草稿', true); }
+    finally {
+      if (this.mounted) {
+        this.busy = false;
+        this.run('delete window.__editCache;window.setEditing(true);true').catch(() => {});
+      }
+    }
+  }
+
   private setFormat(): void {
     const line = this.doc.mixed ? '混合换行' : this.doc.ending === '\r\n' ? 'CRLF' : this.doc.ending === '\r' ? 'CR' : 'LF';
     this.format = (this.doc.bom ? 'UTF-8 BOM' : 'UTF-8') + ' · ' + line;
@@ -218,11 +270,39 @@ export struct RemoteEditor {
     this.copying = true;
   }
 
+  private async compare(remote: boolean): Promise<void> {
+    if (!this.loaded || this.busy || !this.mounted) return;
+    this.busy = true;
+    try {
+      let baseline = this.doc.text;
+      if (remote) {
+        const f = await openEditFile(this.context().cacheDir);
+        try {
+          const result = await this.request('readEdit', this.current, f.fd);
+          if (result.error) throw new Error(result.error);
+          const bytes = await readEditBytes(f.fd);
+          if (await editDigest(bytes) !== result.digest) throw new Error('远端校验失败');
+          baseline = parseEdit(bytes).text;
+        } finally { await fs.close(f); }
+      }
+      const snapshot = await this.snapshot();
+      this.diff = compareText(baseline, snapshot);
+      this.againstRemote = remote;
+      this.status(this.diff.length ? '仅列出变化行 · 对比不会修改文件' : '文本一致（已忽略换行格式和 BOM）');
+    } catch (e) { this.status((e as Error).message || '对比失败', true); }
+    finally {
+      if (this.mounted) {
+        this.busy = false;
+        this.run('delete window.__editCache;true').catch(() => {});
+      }
+    }
+  }
+
   private conflict(): void {
     this.status('远端已变更，未覆盖。请另存为或导出草稿。', true);
     this.getUIContext().showAlertDialog({ title: '远端文件已变化',
       message: '已停止覆盖。可将当前草稿保存为新的远端文件，或返回后导出到本机。',
-      primaryButton: { value: '保留草稿', action: () => {} },
+      primaryButton: { value: '对比远端', action: () => { this.compare(true); } },
       secondaryButton: { value: '另存为', action: () => { if (this.mounted) this.showCopy(); } }
     });
   }
@@ -243,6 +323,10 @@ export struct RemoteEditor {
   private async saveTo(path: string, local: boolean, normalize: boolean = false): Promise<void> {
     if (!this.mounted || !this.loaded || this.busy || (!local && !this.connected)) return;
     const copy = !local && path !== this.current;
+    if (copy && this.tabs.some((tab: EditorTab) => tab.path === path)) {
+      this.status('该路径已有编辑标签，请更换另存位置', true);
+      return;
+    }
     if (!local && (!validTarget(path) || (this.copying && !copy))) {
       this.status('请填写不同于原文件的有效绝对路径', true);
       return;
@@ -331,7 +415,21 @@ export struct RemoteEditor {
 
   build() {
     Column() {
-      this.toolbar()
+      Column() { this.toolbar() }.enabled(!this.diff.length)
+      Row({ space: 8 }) {
+        Button('暂存标签').height(28).fontSize(12).backgroundColor('#23354A')
+          .enabled(this.loaded && this.connected && !this.busy).onClick(() => { this.park(); })
+        Button(this.diff.length ? '返回编辑' : '查看修改').height(28).fontSize(12).backgroundColor('#23354A')
+          .enabled(this.loaded && !this.busy).onClick(() => {
+            if (this.diff.length) this.diff = [];
+            else this.compare(false);
+          })
+        Button('对比远端').height(28).fontSize(12).backgroundColor('#23354A')
+          .enabled(this.loaded && !this.busy && this.connected).onClick(() => this.compare(true))
+        if (this.diff.length) {
+          Text(this.againstRemote ? '远端 → 草稿' : '原文 → 草稿').fontColor('#AABBD0').fontSize(12)
+        }
+      }.width('100%').padding({ left: 8, bottom: 4 })
       if (this.copying && this.connected) {
         Row({ space: 6 }) {
           TextInput({ text: this.destination, placeholder: '新文件绝对路径，不覆盖已有文件' })
@@ -352,8 +450,20 @@ export struct RemoteEditor {
           .layoutWeight(1).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.format).fontColor('#94A7C0').fontSize(11)
       }.width('100%').padding({ left: 10, right: 10, bottom: 6 })
+      if (this.diff.length) {
+        List() {
+          ForEach(this.diff, (row: DiffLine) => {
+            ListItem() {
+              Text(`${row.sign} ${row.line}  ${row.text}`).width('100%').fontFamily('monospace').fontSize(13)
+                .fontColor(row.sign === '+' ? '#A6F3C7' : '#FFB2AD').padding(5).copyOption(CopyOptions.LocalDevice)
+                .backgroundColor(row.sign === '+' ? '#10352D' : '#401D25')
+            }
+          }, (row: DiffLine) => `${row.sign}${row.line}:${row.text}`)
+        }.width('100%').layoutWeight(1)
+      }
       Web({ src: PAGE, controller: this.controller })
         .width('100%').layoutWeight(1).backgroundColor('#0C121B')
+        .visibility(this.diff.length ? Visibility.None : Visibility.Visible)
         .blockNetwork(true).fileAccess(false).domStorageAccess(false).javaScriptAccess(true)
         .multiWindowAccess(false).zoomAccess(false).enabled(this.loaded)
         .onLoadIntercept((event) => {
