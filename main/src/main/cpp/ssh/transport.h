@@ -30,7 +30,7 @@ struct Credentials {
 // until completion (or environment teardown); cancel never joins on the UI.
 class Connection {
 public:
-    void start(std::string host, int port, bool filesOnly = false);
+    void start(std::string host, int port, bool filesOnly = false, std::string proxy = {}, int proxyPort = 0, int kind = 0);
     ~Connection();
     void cancel();
     bool finished() const { return done.load(); }
@@ -60,6 +60,8 @@ private:
     std::atomic<int> control{0}; // 0 run, 1 pause, 2 cancel
     std::atomic<int64_t> completedBytes{0}, totalBytes{0};
     bool filesOnly = false;
+    std::string proxyHost;
+    int proxyPort = 0, proxyKind = 0;
     std::string result;
     std::string pendingCommand, commandResult;
     bool commandQueued = false;

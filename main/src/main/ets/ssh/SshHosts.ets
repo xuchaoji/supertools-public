@@ -23,6 +23,9 @@ export struct SshHosts {
   @Local loadFailed: boolean = false;
   @Local editing: boolean = false;
   @Local filesOnly: boolean = false;
+  @Local proxyKind: number = 0;
+  @Local proxyHost: string = '';
+  @Local proxyPort: string = '';
   @Local original: SshHost | null = null;
   @Local nickname: string = '';
   @Local address: string = '';
@@ -68,6 +71,9 @@ export struct SshHosts {
       this.portText = target.port.toString();
       this.username = target.user;
     }
+    this.proxyKind = target.proxyKind || 0;
+    this.proxyHost = target.proxyHost || '';
+    this.proxyPort = target.proxyPort ? target.proxyPort.toString() : '';
   }
 
   aboutToDisappear(): void {
@@ -144,6 +150,9 @@ export struct SshHosts {
 
   private edit(row: SshHost | null, filesOnly: boolean = false): void {
     this.filesOnly = filesOnly;
+    this.proxyKind = 0;
+    this.proxyHost = '';
+    this.proxyPort = '';
     this.identityMode = false;
     this.clearCredentials();
     this.groupName = row ? row.group || '' : this.groupFilter;
@@ -168,7 +177,7 @@ export struct SshHosts {
     this.scroller.scrollEdge(Edge.Top);
   }
 
-  private async connectRow(row: SshHost, filesOnly: boolean = false): Promise<void> {
+  private async connectRow(row: SshHost, filesOnly: boolean = false, via?: SshConnect): Promise<void> {
     if (this.busy || !this.store) return;
     if (!row.parts) {
       this.edit(row, filesOnly);
@@ -179,9 +188,15 @@ export struct SshHosts {
     try {
       config = await this.store.savedConnection(row);
       config.filesOnly = filesOnly;
+      config.proxyKind = via?.proxyKind;
+      config.proxyHost = via?.proxyHost;
+      config.proxyPort = via?.proxyPort;
     } catch (_) {
       if (this.active) {
         this.edit(row, filesOnly);
+        this.proxyKind = via?.proxyKind || 0;
+        this.proxyHost = via?.proxyHost || '';
+        this.proxyPort = via?.proxyPort ? via.proxyPort.toString() : '';
         this.clearCredentials();
         Toast.show('无法读取凭据，请解锁设备或重新输入');
       }
@@ -311,6 +326,17 @@ export struct SshHosts {
     const config: SshConnect = { host: host, port: port, user: user, password: this.password,
       key: key, label: this.nickname.trim() };
     if (!save) config.filesOnly = this.filesOnly;
+    if (!save && this.proxyKind) {
+      const proxy = this.proxyHost.trim();
+      const viaPort = Number(this.proxyPort);
+      if (!/^[A-Za-z0-9._:-]{1,253}$/.test(proxy) || !/^\d{1,5}$/.test(this.proxyPort) || viaPort < 1 || viaPort > 65535) {
+        Toast.show('请输入有效的代理地址和端口');
+        return;
+      }
+      config.proxyKind = this.proxyKind;
+      config.proxyHost = proxy;
+      config.proxyPort = viaPort;
+    }
     const old = this.original;
     if (old && old.host === host && old.port === port && old.user === user) config.hostId = old.id;
     const identity = this.identity;
@@ -330,7 +356,7 @@ export struct SshHosts {
     if (!this.active || this.busy || this.identity !== identity) return;
     if (!save) {
       if (this.keep && this.original) {
-        await this.connectRow(this.original, config.filesOnly === true);
+        await this.connectRow(this.original, config.filesOnly === true, config);
       } else {
         if (identity && this.store) {
           this.busy = true;
@@ -508,6 +534,22 @@ export struct SshHosts {
         }.width('100%')
         if (this.filesOnly) {
           this.hint('本次不打开终端，适用于只允许 SFTP 的账户。')
+        }
+        Row({ space: 6 }) {
+          ForEach(['直连', 'SOCKS5', 'HTTP CONNECT'], (name: string, i: number) => {
+            Button(name).height(34).fontSize(12).layoutWeight(i === 2 ? 1.6 : 1).padding(0)
+              .backgroundColor(this.proxyKind === i ? '#2265BB' : '#405166')
+              .onClick(() => { this.proxyKind = i; })
+          }, (name: string) => name)
+        }.width('100%')
+        if (this.proxyKind) {
+          Row({ space: 8 }) {
+            TextInput({ text: this.proxyHost, placeholder: '代理 IP 或域名' }).layoutWeight(1).maxLength(253)
+              .onChange((v: string) => { this.proxyHost = v; })
+            TextInput({ text: this.proxyPort, placeholder: '端口' }).width(96).type(InputType.Number).maxLength(5)
+              .onChange((v: string) => { this.proxyPort = v; })
+          }.width('100%')
+          this.hint('仅本次连接使用免认证代理，失败不回退直连。代理能看到目标地址；保存主机不保存代理。')
         }
         TextInput({ text: this.nickname, placeholder: '主机名称（选填）' }).maxLength(64)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())

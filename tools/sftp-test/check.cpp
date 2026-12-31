@@ -11,7 +11,9 @@ int main(int argc, char **argv) {
     if (argc < 4 || !getenv("TEST_SFTP_PW")) return 2;
     bool only = argc > 4;
     Connection c;
-    c.start("127.0.0.1", atoi(argv[1]), only);
+    const int kind = getenv("TEST_PROXY") ? atoi(getenv("TEST_PROXY")) : 0;
+    if (kind) c.start("fixture.invalid", 22, only, "127.0.0.1", atoi(argv[1]), kind);
+    else c.start("127.0.0.1", atoi(argv[1]), only);
     auto event = [&](string type) {
         for (int i = 0; i < 1000; i++) {
             string s = c.pollEvent();

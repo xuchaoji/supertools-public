@@ -36,10 +36,13 @@ export class SshSession {
     this.pinKey = `[${config.host.toLowerCase()}]:${config.port}`;
     this.filesOnly = config.filesOnly === true;
     this.target = { hostId: config.hostId, host: config.host, port: config.port, user: config.user,
-      label: config.label, key: '', password: '', filesOnly: this.filesOnly };
+      label: config.label, key: '', password: '', filesOnly: this.filesOnly,
+      proxyKind: config.proxyKind, proxyHost: config.proxyHost, proxyPort: config.proxyPort };
     this.pending = config;
     try {
-      if (this.filesOnly) ssh.startFiles(this.id, config.host, config.port);
+      if (config.proxyKind) ssh.startProxy(this.id, config.host, config.port, this.filesOnly ? 1 : 0,
+        config.proxyHost || '', config.proxyPort || 0, config.proxyKind);
+      else if (this.filesOnly) ssh.startFiles(this.id, config.host, config.port);
       else ssh.start(this.id, config.host, config.port);
     } catch (e) {
       this.close('无法建立连接，请检查地址和端口');

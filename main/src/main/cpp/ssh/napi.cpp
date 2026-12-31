@@ -94,7 +94,8 @@ void read(napi_env env, napi_value value, Buffer &out, size_t limit, bool allowN
         (!allowNul && std::memchr(out.data(), 0, n))) throw "SSH 字符串参数无效";
 }
 
-void start(Sessions &registry, int64_t id, std::string host, int port, bool filesOnly)
+void start(Sessions &registry, int64_t id, std::string host, int port, bool filesOnly,
+    std::string proxy = {}, int proxyPort = 0, int kind = 0)
 {
     auto &sessions = registry.active;
     if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
@@ -117,12 +118,12 @@ void start(Sessions &registry, int64_t id, std::string host, int port, bool file
     if (sessions.size() + registry.pending >= MAX_SESSIONS) throw "SSH 连接数达到上限";
     if (!registry.reaper.joinable()) registry.reaper = std::thread(&Sessions::reap, &registry);
     auto connection = std::make_unique<Connection>();
-    connection->start(std::move(host), port, filesOnly);
+    connection->start(std::move(host), port, filesOnly, std::move(proxy), proxyPort, kind);
     sessions.emplace(id, std::move(connection));
     registry.takeClosed(id);
 }
 
-enum class Op { Start, StartFiles, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control, Shell, ShellPoll };
+enum class Op { Start, StartFiles, StartProxy, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control, Shell, ShellPoll };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -143,6 +144,13 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
             Buffer host;
             read(env, args[1], host, 1024);
             start(registry, id, host.data(), static_cast<int>(number(env, args[2], 1, 65535)), op == Op::StartFiles);
+        } else if constexpr (op == Op::StartProxy) {
+            Buffer host, proxy;
+            read(env, args[1], host, 253);
+            read(env, args[4], proxy, 253);
+            start(registry, id, host.data(), static_cast<int>(number(env,args[2],1,65535)),
+                number(env,args[3],0,1) == 1, proxy.data(), static_cast<int>(number(env,args[5],1,65535)),
+                static_cast<int>(number(env,args[6],1,2)));
         } else if constexpr (op == Op::Close) {
             registry.close(id);
         } else if constexpr (op == Op::Poll) {
@@ -237,6 +245,7 @@ napi_value init(napi_env env, napi_value exports)
     napi_property_descriptor properties[] = {
         {"start", nullptr, invoke<Op::Start, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"startFiles", nullptr, invoke<Op::StartFiles, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"startProxy", nullptr, invoke<Op::StartProxy, 7>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"auth", nullptr, invoke<Op::Auth, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"answer", nullptr, invoke<Op::Answer, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"write", nullptr, invoke<Op::Write, 2>, nullptr, nullptr, nullptr, napi_default, sessions},

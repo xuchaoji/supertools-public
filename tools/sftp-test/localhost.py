@@ -66,9 +66,22 @@ for only in (False, True):
         sock.bind(('127.0.0.1', 0))
         sock.listen(1)
         sock.settimeout(8)
+        kind = (1 if only else 2) if os.getenv('TEST_PROXIES') else 0
         client = subprocess.Popen([exe, str(sock.getsockname()[1]), fingerprint, d] + (['only'] if only else []),
-                                  env=dict(os.environ, TEST_SFTP_PW=pw))
-        t = p.Transport(sock.accept()[0])
+                                  env=dict(os.environ, TEST_SFTP_PW=pw, TEST_PROXY=str(kind)))
+        conn = sock.accept()[0]
+        conn.settimeout(8)
+        if kind == 1:
+            assert conn.recv(3, socket.MSG_WAITALL) == b'\x05\x01\x00'
+            conn.sendall(b'\x05\x00')
+            expected = b'\x05\x01\x00\x03\x0ffixture.invalid\x00\x16'
+            assert conn.recv(len(expected), socket.MSG_WAITALL) == expected
+            conn.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x16')
+        elif kind == 2:
+            expected = b'CONNECT fixture.invalid:22 HTTP/1.1\r\nHost: fixture.invalid:22\r\n\r\n'
+            assert conn.recv(len(expected), socket.MSG_WAITALL) == expected
+            conn.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
+        t = p.Transport(conn)
         t.add_server_key(key)
         t.start_server(server=Server())
         assert client.wait(timeout=90) == 0

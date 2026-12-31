@@ -1,6 +1,7 @@
 #include "transport.h"
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -302,8 +303,11 @@ std::string Connection::sftpPoll()
     return {};
 }
 
-void Connection::start(std::string host, int port, bool onlyFiles)
+void Connection::start(std::string host, int port, bool onlyFiles, std::string proxy, int viaPort, int kind)
 {
+    proxyHost = std::move(proxy);
+    proxyPort = viaPort;
+    proxyKind = kind;
     filesOnly = onlyFiles;
     thread = std::thread(&Connection::run, this, std::move(host), port);
 }
@@ -448,7 +452,12 @@ public:
         if (init || !(session = libssh2_session_init_ex(nullptr, nullptr, nullptr, this))) throw "SSH 初始化失败";
         libssh2_session_flag(session, LIBSSH2_FLAG_SIGPIPE, 0);
         libssh2_session_set_blocking(session, 0);
-        connectTo(host, port);
+        if (owner.proxyKind) {
+            if (owner.proxyHost.empty() || owner.proxyPort <= 0 || owner.proxyPort > 65535 ||
+                (owner.proxyKind != 1 && owner.proxyKind != 2)) throw "代理设置无效";
+            connectTo(owner.proxyHost, owner.proxyPort);
+            negotiate(host, port);
+        } else connectTo(host, port);
         retry([&] { return libssh2_session_handshake(session, fd); }, "SSH 握手失败");
         const char *hash = libssh2_hostkey_hash(session, LIBSSH2_HOSTKEY_HASH_SHA256);
         if (!hash) throw "无法读取 SSH 主机指纹";
@@ -488,6 +497,68 @@ private:
     {
         if (owner.stop) throw Cancelled{};
         if (Clock::now() >= end) throw "SSH 操作超时";
+    }
+
+    void negotiate(const std::string &host, int port)
+    {
+        // No proxy credentials, no implicit direct fallback. Read exactly the proxy reply, not the SSH banner.
+        if (host.empty() || host.size() > 253 || host.find_first_not_of(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:") != std::string::npos)
+            throw "代理目标需为 ASCII 域名或 IP";
+        unsigned char ip[16]{};
+        const bool v6 = inet_pton(AF_INET6, host.c_str(), ip) == 1;
+        if (!v6 && host.find(':') != std::string::npos) throw "代理目标 IPv6 格式错误";
+        const auto end = Clock::now() + 15s;
+        auto exchange = [&](std::string data, bool sendBytes) {
+            for (size_t at = 0; at < data.size();) {
+                check(end);
+                pollfd p{fd, static_cast<short>(sendBytes ? POLLOUT : POLLIN), 0};
+                auto rc = ::poll(&p, 1, 50);
+                if (!rc || (rc < 0 && errno == EINTR)) continue;
+                if (rc < 0) throw "代理连接失败";
+                auto n = sendBytes ? ::send(fd, data.data()+at, data.size()-at, MSG_NOSIGNAL) :
+                    ::recv(fd, data.data()+at, data.size()-at, 0);
+                if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+                if (n <= 0) throw "代理已断开";
+                at += static_cast<size_t>(n);
+            }
+            return data;
+        };
+        auto receive = [&](size_t n) { return exchange(std::string(n, '\0'), false); };
+        if (owner.proxyKind == 2) {
+            const auto name = (v6 ? "[" + host + "]" : host) + ":" + std::to_string(port);
+            exchange("CONNECT " + name + " HTTP/1.1\r\nHost: " + name + "\r\n\r\n", true);
+            std::string headers;
+            while (headers.size() < 16384) {
+                headers += receive(1);
+                if (headers.size() >= 4 && headers.compare(headers.size()-4,4,"\r\n\r\n") == 0) {
+                    if ((headers.rfind("HTTP/1.1 200 ",0) && headers.rfind("HTTP/1.0 200 ",0)))
+                        throw "HTTP CONNECT 代理拒绝连接（不支持认证）";
+                    return;
+                }
+            }
+            throw "HTTP CONNECT 响应过长";
+        }
+        exchange(std::string("\x05\x01\x00",3), true);
+        if (receive(2) != std::string("\x05\x00",2)) throw "SOCKS5 代理未允许免认证连接";
+        std::string request("\x05\x01\x00",3);
+        if (v6 || inet_pton(AF_INET, host.c_str(), ip) == 1) {
+            request += static_cast<char>(v6 ? 4 : 1);
+            request.append(reinterpret_cast<char *>(ip), v6 ? 16 : 4);
+        } else {
+            request += '\x03';
+            request += static_cast<char>(host.size());
+            request += host;
+        }
+        request += static_cast<char>(port >> 8);
+        request += static_cast<char>(port & 255);
+        exchange(request, true);
+        auto reply = receive(4);
+        if (reply[0] != 5 || reply[1] || reply[2]) throw "SOCKS5 目标连接失败";
+        size_t count = reply[3] == 1 ? 4 : reply[3] == 4 ? 16 : reply[3] == 3 ?
+            static_cast<unsigned char>(receive(1)[0]) : 0;
+        if (!count) throw "SOCKS5 地址格式无效";
+        receive(count + 2);
     }
 
     void connectTo(const std::string &host, int port)
