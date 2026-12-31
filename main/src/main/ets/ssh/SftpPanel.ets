@@ -6,6 +6,7 @@ import { SftpPreview } from './SftpPreview';
 import { SftpImage } from './SftpImage';
 import { SftpAnalysis } from './SftpAnalysis';
 import { SftpSyncPreview } from './SftpSyncPreview';
+import { SftpHistory } from './SftpHistory';
 import { PickedDocument, SftpLocal } from './SftpLocal';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
@@ -40,6 +41,7 @@ export struct SftpPanel {
   @Local private imagePath: string = '';
   @Local private analysis: boolean = false;
   @Local private syncMode: boolean = false;
+  @Local private historyPath: string = '';
   @Param refreshToken: number = 0;
   @Event onExit: () => void = () => {};
   @Event onBusy: (busy: boolean) => void = () => {};
@@ -114,6 +116,7 @@ export struct SftpPanel {
     this.imagePath = '';
     this.analysis = false;
     this.syncMode = false;
+    this.historyPath = '';
     this.closeSheet();
     if (this.busy) this.pendingRefresh = true;
     else this.browse(this.folder || '.');
@@ -142,6 +145,7 @@ export struct SftpPanel {
     if (this.imagePath) { this.imagePath = ''; return true; }
     if (this.analysis) { this.analysis = false; return true; }
     if (this.syncMode) { this.syncMode = false; return true; }
+    if (this.historyPath) { this.historyPath = ''; return true; }
     if (this.showQueue) { this.showQueue = false; return true; }
     if (this.showLocal && !this.sheet) { this.showLocal = false; return true; }
     if (this.sheet) this.closeSheet();
@@ -675,6 +679,10 @@ export struct SftpPanel {
         this.key('复制', () => this.prepareMove(false))
       }.width('100%')
       Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
+      this.option('历史版本（手动快照）…', () => {
+        this.historyPath = joinPath(this.folder, this.current.name);
+        this.closeSheet();
+      })
       if (/\.(png|jpe?g|webp)$/i.test(this.current.name) && this.current.size <= 4194304) {
         this.option('查看图片', () => {
           this.imagePath = joinPath(this.folder, this.current.name);
@@ -934,7 +942,13 @@ export struct SftpPanel {
             .layoutWeight(1).height('100%').enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
         }
         this.remotePane()
-      }.width('100%').height('100%').enabled(!this.analysis && !this.syncMode).onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
+      }.width('100%').height('100%').enabled(!this.analysis && !this.syncMode && !this.historyPath).onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
+      if (this.historyPath) {
+        SftpHistory({ channel: this.channel, path: this.historyPath,
+          onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
+          onExit: () => { if (!this.busy) { this.historyPath = ''; this.browse(this.folder || '.'); } } })
+          .width('100%').height('100%')
+      }
       if (this.syncMode) {
         SftpSyncPreview({ channel: this.channel, folder: this.folder, server: this.server, queue: this.queue,
           onStarted: () => { this.syncMode = false; this.showQueue = true; },
