@@ -15,7 +15,7 @@ import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
 import { SftpPanel } from '../ssh/SftpPanel';
-import { SftpQueue } from '../ssh/SftpQueue';
+import { SftpQueue, TransferItem } from '../ssh/SftpQueue';
 import { RemoteEditor } from '../ssh/RemoteEditor';
 
 const TERM_BG: string = '#0C121B';
@@ -76,6 +76,11 @@ struct SshPage {
   private transferring: boolean = false;
 
   private queues: Map<number, SftpQueue> = new Map<number, SftpQueue>();
+  private interrupted: Map<string, TransferItem[]> = new Map<string, TransferItem[]>();
+
+  private transferKey(s: SshSession): string {
+    return JSON.stringify([s.target.host.toLowerCase(), s.target.port.toString(), s.target.user, s.fingerprint]);
+  }
 
   private releaseQueue(id: number): void {
     this.queues.get(id)?.close();
@@ -85,7 +90,26 @@ struct SshPage {
   private drain(s: SshSession): void {
     const before = s.state;
     s.read();
+    if (before === 'ready' && s.state === 'closed' && s.fingerprint) {
+      const pending = this.queues.get(s.id)?.snapshot();
+      if (pending && pending.length) {
+        const key = this.transferKey(s);
+        if (this.interrupted.size >= 4 && !this.interrupted.has(key)) {
+          this.interrupted.delete(Array.from(this.interrupted.keys())[0]);
+        }
+        this.interrupted.set(key, pending);
+      }
+    }
     if (before !== 'closed' && s.state === 'closed') this.releaseQueue(s.id);
+    if (before !== 'ready' && s.state === 'ready' && s.fingerprint) {
+      const key = this.transferKey(s);
+      const pending = this.interrupted.get(key);
+      if (pending) {
+        this.queues.get(s.id)?.restore(pending);
+        this.interrupted.delete(key);
+        Toast.show('有中断的文件任务，请在 SFTP 传输中心核对后继续');
+      }
+    }
     if (before !== 'ready' && s.state === 'ready' && s.target.hostId) {
       SshStore.markConnected(this.getUIContext().getHostContext() as common.UIAbilityContext, s.target);
     }
@@ -146,6 +170,7 @@ struct SshPage {
 
   private shutdown(): void {
     this.stopPolling();
+    this.interrupted.clear();
     this.sessions.forEach((s: SshSession) => {
       this.releaseQueue(s.id);
       s.close();

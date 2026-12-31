@@ -27,4 +27,8 @@ const b=items();const next=q.run(b);await tick();q.control(2); complete(false);a
 assert.deepEqual(controls,[1,0,2]);assert.equal(opened.length,4);assert.equal(b[2].state,'已取消');
 q.retry();await tick();assert.equal(events.at(-1)[2],'resume');complete(true);await tick();
 assert.equal(events.at(-2)[0],'rename');assert.equal(events.at(-1)[2],'');q.control(2);complete(false);await tick();
-q.close();assert.equal(q.items.length,0);console.log('Queue serialization, pause, cancel, resume, staging and descriptor release passed');
+const snapshot=q.snapshot();q.close();assert.equal(q.items.length,0);
+const fresh=new SftpQueue(2);fresh.restore(snapshot);assert.equal(fresh.running,false);
+assert.equal(fresh.items.length,2);assert.equal(fresh.items[1].staging,b[2].staging);
+assert.equal(fresh.items[0].state,'连接中断');fresh.close();
+console.log('Queue serialization, pause, cancel, resume, staging, reconnect and descriptor release passed');

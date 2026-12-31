@@ -16,17 +16,19 @@ export class TransferItem {
   readonly download: boolean;
   readonly staging: string;
   resumable: boolean = false;
+  directory: boolean = false;
+  tree: boolean = false;
   @Trace state: string = '等待中';
   @Trace error: string = '';
   @Trace done: number = 0;
   @Trace total: number = 0;
   @Trace speed: number = 0;
-  constructor(remote: string, uri: string, download: boolean) {
+  constructor(remote: string, uri: string, download: boolean, previous: string = '') {
     this.remote = remote;
     this.uri = uri;
     this.download = download;
-    this.staging = download ? remote : remote.slice(0, remote.lastIndexOf('/') + 1) + '.sftp-u' +
-      util.generateRandomUUID(true).replace(/-/g, '').toLowerCase() + '.part';
+    this.staging = previous || (download ? remote : remote.slice(0, remote.lastIndexOf('/') + 1) + '.sftp-u' +
+      util.generateRandomUUID(true).replace(/-/g, '').toLowerCase() + '.part');
   }
 }
 
@@ -46,6 +48,25 @@ export class SftpQueue {
   constructor(id: number) {
     this.id = id;
     this.channel = new BrowserChannel(id);
+  }
+
+  // Never restart automatically. Keep partial files and picker grants in memory only.
+  snapshot(): TransferItem[] {
+    return this.items.filter((t: TransferItem) => t.state !== '已完成').map((item: TransferItem) => {
+      const pending = new TransferItem(item.remote, item.uri, item.download, item.staging);
+      pending.directory = item.directory;
+      pending.tree = item.tree;
+      pending.resumable = item.resumable;
+      pending.state = '连接中断';
+      return pending;
+    });
+  }
+
+  restore(pending: TransferItem[]): void {
+    if (!this.running && !this.items.length && pending.length) {
+      this.items = pending;
+      this.summary = `有 ${pending.length} 项等待手动恢复`;
+    }
   }
 
   close(): void {
@@ -94,8 +115,23 @@ export class SftpQueue {
 
   private async execute(item: TransferItem): Promise<void> {
     item.state = '准备中';
-    const file = await fs.open(item.uri, item.download ?
-      (item.resumable ? fs.OpenMode.READ_WRITE : fs.OpenMode.WRITE_ONLY) : fs.OpenMode.READ_ONLY);
+    if (item.directory) {
+      if (item.download) await fs.mkdir(item.uri, false);
+      else await this.channel.request('mkdir', item.remote);
+      item.state = '已完成';
+      return;
+    }
+    let mode = item.download ? (item.resumable ? fs.OpenMode.READ_WRITE : fs.OpenMode.WRITE_ONLY) : fs.OpenMode.READ_ONLY;
+    if (item.tree) {
+      mode |= fs.OpenMode.NOFOLLOW;
+      if (item.download && !item.resumable) {
+        if (await fs.access(item.uri)) throw new Error('本地目标已存在，未覆盖');
+        mode |= fs.OpenMode.CREATE;
+      }
+      else if (!(await fs.lstat(item.uri)).isFile()) throw new Error('本地文件类型已改变');
+      if (this.closed || this.cancelAll) throw new Error('已取消');
+    }
+    const file = await fs.open(item.uri, mode);
     let request: Promise<FileReply>;
     try {
       if (this.closed || this.cancelAll) throw new Error('已取消');
@@ -158,6 +194,8 @@ export class SftpQueue {
           done++;
         } catch (e) {
           item.state = this.cancelAll ? '已取消' : '失败';
+          // A failed parent must never fall through into an existing directory.
+          if (item.tree) this.cancelAll = true;
           item.error = ((e as Error).message || '本地文件不可用') +
             (!item.download && item.resumable ? ` · 临时位置 ${item.staging}` : '');
         }

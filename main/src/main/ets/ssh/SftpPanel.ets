@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { picker } from '@kit.CoreFileKit';
+import { fileUri, picker } from '@kit.CoreFileKit';
+import { SftpTree } from './SftpTree';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
   filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
@@ -21,6 +22,7 @@ export struct SftpPanel {
   @Param sessionId: number = 0;
   @Require @Param queue: SftpQueue;
   @Local private showQueue: boolean = false;
+  @Local private treePlan: SftpTree | null = null;
   @Param hostKey: string = '';
   @Param filesOnly: boolean = false;
   @Param refreshToken: number = 0;
@@ -83,6 +85,7 @@ export struct SftpPanel {
 
   aboutToDisappear(): void {
     this.active = false;
+    if (this.treePlan) this.treePlan.stopped = true;
     this.bindBack(null);
     if (this.plan) this.plan.stopped = true;
     this.channel.close();
@@ -407,6 +410,52 @@ export struct SftpPanel {
     });
   }
 
+  private folderTransfer(download: boolean): void {
+    if (this.busy || !this.folder || this.queue.running) return;
+    const name = this.current.name;
+    this.closeSheet();
+    if (!canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+      this.notice('本机不支持目录授权，请使用多选文件传输', true);
+      return;
+    }
+    this.run('请选择本地目录…', async () => {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const options = new picker.DocumentSelectOptions();
+      options.selectMode = picker.DocumentSelectMode.FOLDER;
+      options.maxSelectNumber = 1;
+      const locations = await new picker.DocumentViewPicker(ctx).select(options);
+      this.ensure();
+      if (!locations || locations.length !== 1) { this.notice('已取消'); return; }
+      const local = new fileUri.FileUri(locations[0]).path.replace(/\/+$/, '');
+      if (!local || absolute(local) !== local) throw new Error('无法安全访问所选目录');
+      const child = download ? name : local.substring(local.lastIndexOf('/') + 1);
+      if (!validName(child) || (download && (/[:*?"<>|]/.test(child) || child.endsWith('.')))) throw new Error('目录名称无效');
+      const dest = joinPath(this.folder, child);
+      const plan = new SftpTree(this.channel);
+      this.treePlan = plan;
+      this.notice('扫描目录及隐藏文件，尚未写入…');
+      try {
+        if (download) await plan.download(dest, joinPath(local, child));
+        else await plan.upload(local, dest);
+        this.ensure();
+        if (plan.stopped) throw new Error('已取消');
+        const target = download ? joinPath(local, child) : dest;
+        const folder = this.folder;
+        this.notice('');
+        this.getUIContext().showAlertDialog({ title: download ? '下载整个目录？' : '上传整个目录？',
+          message: `${plan.folders} 个目录、${plan.tasks.length - plan.folders} 个文件（含隐藏项），共 ${unitSize(plan.bytes)}。目标：${target}。仅新建，不合并；遇错停止。`,
+          primaryButton: { value: '取消', action: () => {} },
+          secondaryButton: { value: '开始', action: () => {
+            if (this.active && this.folder === folder && !this.busy && !this.queue.running) {
+              this.showQueue = true;
+              this.queue.run(plan.tasks);
+            }
+          } }
+        });
+      } finally { this.treePlan = null; }
+    });
+  }
+
   private transfer(files: FileEntry[] = []): void {
     if (this.busy || !this.folder) return;
     this.closeSheet();
@@ -564,7 +613,8 @@ export struct SftpPanel {
         this.key('多选', () => { this.selecting = true; }, this.visibleItems.length > 0)
         this.key('新建', () => this.prompt('新建', ''), !!this.folder)
         Blank()
-        this.key('上传文件', () => this.transfer(), !!this.folder, BLUE)
+        this.key('传目录', () => this.folderTransfer(false), !!this.folder)
+        this.key('上传', () => this.transfer(), !!this.folder, BLUE)
       }.width('100%')
     }
   }
@@ -581,6 +631,9 @@ export struct SftpPanel {
   @Builder
   private actions() {
     Text(this.current.name).width('100%').fontSize(15).fontColor(BLUE).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+    if (this.current.dir && !isLink(this.current)) {
+      this.option('下载整个目录', () => this.folderTransfer(true), BLUE)
+    }
     if (plain(this.current)) {
       Row({ space: 6 }) {
         this.key('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
@@ -789,6 +842,9 @@ export struct SftpPanel {
             Text(this.message).layoutWeight(1).fontSize(13).fontColor(this.failed ? RED : MUTED).maxLines(3)
             if (this.busy && this.plan) {
               this.key('停止', () => { if (this.plan) this.plan.stopped = true; }, true, RED)
+            }
+            if (this.busy && this.treePlan) {
+              this.key('取消扫描', () => { if (this.treePlan) this.treePlan.stopped = true; }, true, RED)
             }
           }.width('100%')
         }
