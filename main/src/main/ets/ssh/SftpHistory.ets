@@ -42,7 +42,10 @@ export struct SftpHistory {
   }
 
   private async refresh(): Promise<void> {
-    await this.work('读取版本列表…', async () => {
+    await this.work('读取版本列表…', () => this.readVersions());
+  }
+
+  private async readVersions(): Promise<void> {
       let meta = (await this.channel.request('stat', this.historyDir)).meta;
       if (isLink(meta) || (meta.mode & 0xf000) !== 0x4000) throw new Error('历史路径不是普通目录');
       const listing = await this.channel.request('list', this.historyDir);
@@ -55,7 +58,6 @@ export struct SftpHistory {
       if (!this.mounted) return;
       this.rows = rows;
       this.note = rows.length ? `仅保存本目录下手动快照（${rows.length} 份）` : '暂无快照，可点击创建当前版本';
-    });
   }
 
   private async ensureDir(): Promise<void> {
@@ -81,7 +83,7 @@ export struct SftpHistory {
   private create(): void {
     this.work('正在复制当前文件为快照…', async () => {
       await this.snapshot();
-      await this.refresh();
+      await this.readVersions();
     });
   }
 
@@ -102,7 +104,7 @@ export struct SftpHistory {
         await this.channel.request('copy', source, temp);
         await this.channel.request('chmod', temp, octal(current.mode));
         await this.channel.request('replace', temp, this.path);
-        await this.refresh();
+        await this.readVersions();
         if (this.mounted) this.note = '已恢复所选快照；原当前内容已保留为快照';
       }); } }
     });
@@ -113,7 +115,7 @@ export struct SftpHistory {
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: { value: '删除', action: () => { this.work('删除快照…', async () => {
         await this.channel.request('unlink', joinPath(this.historyDir, item.name));
-        await this.refresh();
+        await this.readVersions();
       }); } }
     });
   }

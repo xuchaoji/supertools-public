@@ -54,7 +54,7 @@ export struct SftpAnalysis {
       const hits: ScanRow[] = [];
       let read = 0;
       for (const row of candidates) {
-        if (!this.mounted) return;
+        if (!this.mounted || this.scan.stopped) break;
         this.contentMessage = `搜索文件内容 ${read + 1} / ${candidates.length}…`;
         let text = '';
         try {
@@ -63,7 +63,8 @@ export struct SftpAnalysis {
           // Never follow a path that changed type after the scan.
           if ((part.meta.mode & 0xf000) !== 0x8000 || part.offset !== 0 ||
             part.meta.size !== row.size || part.meta.mtime !== row.mtime) continue;
-          text = bytes.length ? util.TextDecoder.create('utf-8').decodeWithStream(bytes) : '';
+          text = bytes.length ? util.TextDecoder.create('utf-8', { fatal: true }).decodeWithStream(bytes) : '';
+          if (text.includes('\x00')) continue;
         } catch (_) { continue; }
         read++;
         if (text.toLowerCase().includes(term)) hits.push(row);
@@ -71,9 +72,8 @@ export struct SftpAnalysis {
       this.contentRows = hits;
       this.contentMode = true;
       this.contentMessage = `已读取 ${read} / ${candidates.length} 个不大于 64 KiB 的文件，${hits.length} 个命中（仅前 80 个候选）`;
-      this.filter(0);
     } finally {
-      if (this.mounted) { this.running = false; this.onReading(false); }
+      if (this.mounted) { this.running = false; this.onReading(false); this.filter(0); }
     }
   }
 

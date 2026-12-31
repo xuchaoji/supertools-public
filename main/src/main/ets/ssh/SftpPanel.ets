@@ -14,6 +14,7 @@ import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, F
   unitSize, validName } from './SftpBrowser';
 import { DeletePlan, Removal } from './SftpBrowserDelete';
 import ssh from 'libsshterm.so';
+import { util } from '@kit.ArkTS';
 
 interface CommandReply { ok: boolean; exit: number; error: string; output: string; }
 
@@ -316,7 +317,7 @@ export struct SftpPanel {
     this.closeSheet();
     if (this.busy || isLink(item) || !this.folder || item.name.length > 247) return;
     const target = joinPath(this.folder, item.name + '.tar.gz');
-    const temp = joinPath(this.folder, '.sftp-archive-' + Date.now() + '.tar.gz');
+    const temp = joinPath(this.folder, '.sftp-archive-' + util.generateRandomUUID(true) + '.tar.gz');
     this.run(`正在压缩 ${item.name}…`, async () => {
       try {
         await this.channel.request('stat', target);
@@ -324,7 +325,7 @@ export struct SftpPanel {
       } catch (e) {
         if ((e as Error).message === '归档目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
-      const command = `tar -czf ${this.quoteShell(temp)} -C ${this.quoteShell(this.folder)} -- ${this.quoteShell(item.name)}`;
+      const command = `umask 077; set -C; tar -czf - -C ${this.quoteShell(this.folder)} -- ${this.quoteShell(item.name)} > ${this.quoteShell(temp)}`;
       if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
@@ -353,7 +354,7 @@ export struct SftpPanel {
     if (this.busy || !plain(item) || !item.name.endsWith('.gz') || item.name.length < 4 || item.name.length > 251) return;
     const source = joinPath(this.folder, item.name);
     const target = joinPath(this.folder, item.name.slice(0, -3));
-    const temp = joinPath(this.folder, '.sftp-gunzip-' + Date.now() + '.tmp');
+    const temp = joinPath(this.folder, '.sftp-gunzip-' + util.generateRandomUUID(true) + '.tmp');
     this.run(`正在解压 ${item.name}…`, async () => {
       try {
         await this.channel.request('stat', target);
@@ -361,7 +362,7 @@ export struct SftpPanel {
       } catch (e) {
         if ((e as Error).message === '解压目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
-      const command = `gzip -dc -- ${this.quoteShell(source)} > ${this.quoteShell(temp)}`;
+      const command = `umask 077; set -C; gzip -dc -- ${this.quoteShell(source)} > ${this.quoteShell(temp)}`;
       if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
@@ -956,7 +957,7 @@ export struct SftpPanel {
           ListItem() { this.transferRow(item) }
         }, (item: TransferItem, index: number) => `${index}:${item.remote}`)
       }.width('100%').layoutWeight(1).divider({ strokeWidth: 1, color: SURFACE })
-      if (!this.queue.running && this.queue.items.some((item: TransferItem) => item.state !== '已完成')) {
+      if (!this.queue.running && this.queue.items.some((item: TransferItem) => !item.overwrite && item.state !== '已完成')) {
         Text('续传将逐字节核对已有内容。请勿更换源文件或本地保存位置。').fontColor(GOLD).fontSize(12)
         this.fileKey('校验并重试未完成项', () => { if (!this.busy) this.queue.retry(); }, !this.busy, BLUE)
       }

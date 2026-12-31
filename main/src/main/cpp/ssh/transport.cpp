@@ -244,7 +244,7 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     if (op == "chmod" && (arg.size() < 3 || arg.size() > 4 || arg.find_first_not_of("01234567") != std::string::npos)) return false;
     if (op == "saveEdit" && (arg.size() != 64 || arg.find_first_not_of("0123456789abcdef") != std::string::npos)) return false;
     std::lock_guard<std::mutex> lock(mutex);
-    if (stop || phase != Phase::Ready || transferring || !result.empty()) return false;
+    if (stop || phase != Phase::Ready || transferring || commandQueued || !result.empty()) return false;
     auto request = std::make_unique<Request>();
     request->op = std::move(op);
     request->path = std::move(path);
@@ -272,7 +272,7 @@ bool Connection::shell(std::string command)
 {
     if (command.empty() || command.size() > 4096 || command.find('\0') != std::string::npos) return false;
     std::lock_guard<std::mutex> lock(mutex);
-    if (stop || phase != Phase::Ready || transferring || streaming || commandQueued || !commandResult.empty())
+    if (stop || phase != Phase::Ready || transferring || commandQueued || !commandResult.empty())
         return false;
     pendingCommand = std::move(command);
     commandQueued = true;
@@ -1243,7 +1243,6 @@ private:
             std::lock_guard<std::mutex> lock(owner.mutex);
             if (!owner.commandQueued) return;
             command = std::move(owner.pendingCommand);
-            owner.commandQueued = false;
         }
         bool ok = false;
         int exitCode = -1;
@@ -1296,11 +1295,13 @@ private:
             libssh2_channel_close(remote);
             libssh2_channel_free(remote);
         }
+        for (char &ch : output) if (static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) >= 127) ch = ' ';
         std::string reply = "{\"done\":true,\"ok\":" + std::string(ok ? "true" : "false") +
             ",\"exit\":" + std::to_string(exitCode) + ",\"error\":" + quotedText(errorText) +
             ",\"output\":" + quotedText(output) + "}";
         std::lock_guard<std::mutex> lock(owner.mutex);
         owner.commandResult = std::move(reply);
+        owner.commandQueued = false;
     }
 
     void pump()

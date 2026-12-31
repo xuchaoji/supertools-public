@@ -38,6 +38,14 @@ export struct SftpSyncPreview {
     this.busy = true;
     this.onReading(true);
     this.ops = [];
+    this.uploadOps = [];
+    this.downloadOps = [];
+    this.updateOps = [];
+    this.pullOps = [];
+    this.uploads = 0;
+    this.fetched = 0;
+    this.changes = 0;
+    this.pulls = 0;
     this.counts = '';
     this.state = '只读扫描两侧目录，包含隐藏项…';
     try {
@@ -48,7 +56,7 @@ export struct SftpSyncPreview {
       const ops = difference(local, root, remote, this.folder);
       this.localNodes = local;
       this.remoteNodes = remote;
-      // Only additions. Modifications, missing directories and deletions stay preview-only.
+      if (ops.length > 200) throw new Error('差异超过 200 项，请缩小范围，避免未经预览的变更');
       this.uploadOps = additions(local, remote, ops);
       this.uploads = this.uploadOps.length;
       this.downloadOps = downloads(remote, local, ops);

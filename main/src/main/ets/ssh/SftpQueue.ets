@@ -54,7 +54,7 @@ export class SftpQueue {
 
   // Never restart automatically. Keep partial files and picker grants in memory only.
   snapshot(): TransferItem[] {
-    return this.items.filter((t: TransferItem) => t.state !== '已完成').map((item: TransferItem) => {
+    return this.items.filter((t: TransferItem) => !t.overwrite && t.state !== '已完成').map((item: TransferItem) => {
       const pending = new TransferItem(item.remote, item.uri, item.download, item.staging);
       pending.directory = item.directory;
       pending.tree = item.tree;
@@ -141,7 +141,7 @@ export class SftpQueue {
     let request: Promise<FileReply>;
     try {
       if (this.closed || this.cancelAll) throw new Error('已取消');
-      if (item.download && !item.resumable && (await fs.stat(file.fd)).size !== 0) {
+      if (item.download && (!item.resumable || item.overwrite) && (await fs.stat(file.fd)).size !== 0) {
         throw new Error('保存位置已有文件，未覆盖');
       }
       if (this.closed || this.cancelAll) throw new Error('已取消');
@@ -167,7 +167,10 @@ export class SftpQueue {
         }
         await this.channel.request(item.overwrite ? 'replace' : 'rename', item.staging, item.remote);
       }
-      if (item.download && item.overwrite) await fs.rename(destination, item.uri);
+      if (item.download && item.overwrite) {
+        if (this.closed || this.cancelAll || !(await fs.lstat(item.uri)).isFile()) throw new Error('已停止覆盖，请重新对比');
+        await fs.rename(destination, item.uri);
+      }
       item.done = item.total;
       item.state = '已完成';
     } finally {
@@ -185,7 +188,7 @@ export class SftpQueue {
 
   retry(): void {
     if (this.closed || this.running) return;
-    const batch = this.items.filter((item: TransferItem) => item.state !== '已完成');
+    const batch = this.items.filter((item: TransferItem) => !item.overwrite && item.state !== '已完成');
     for (const item of batch) {
       item.error = '';
       item.done = 0;
