@@ -1,0 +1,79 @@
+import { absolute, BrowserChannel, isLink, joinPath, plain, validName } from './SftpBrowser';
+
+export interface SyncNode { path: string; dir: boolean; size: number; mtime: number; link: boolean; }
+export interface SyncOp { kind: string; path: string; size: number; }
+export interface SyncSource { root(path: string): Promise<SyncNode>; list(path: string): Promise<SyncNode[]>; }
+
+export function equalTree(a: SyncNode[], b: SyncNode[]): boolean {
+  return a.length === b.length && a.every((node: SyncNode, i: number) => node.path === b[i].path &&
+    node.dir === b[i].dir && node.size === b[i].size && node.mtime === b[i].mtime && node.link === b[i].link);
+}
+
+export function difference(left: SyncNode[], right: SyncNode[]): SyncOp[] {
+  const l = new Map<string, SyncNode>(), r = new Map<string, SyncNode>();
+  for (const n of left) l.set(n.path, n);
+  for (const n of right) r.set(n.path, n);
+  const ops: SyncOp[] = [];
+  for (const key of Array.from(new Set<string>(Array.from(l.keys()).concat(Array.from(r.keys())))).sort()) {
+    if (ops.length >= 2000) throw new Error('超过 2000 项差异，请缩小同步根目录');
+    const a = l.get(key), b = r.get(key);
+    if (a && b) {
+      if (a.dir !== b.dir || a.link || b.link) throw new Error('同步项类型或链接发生变化，请重选根目录');
+      if (!a.dir && (a.size !== b.size || a.mtime !== b.mtime)) {
+        ops.push({ kind: a.mtime > b.mtime ? 'upload' : 'download', path: key, size: Math.max(a.size, b.size) });
+      }
+    } else if (a) ops.push({ kind: 'rightMissing', path: key, size: a.size });
+    else if (b) ops.push({ kind: 'leftMissing', path: key, size: b.size });
+  }
+  return ops;
+}
+
+// Validate adapter output as well as requests. Never follow links or accept unrooted paths.
+export async function tree(source: SyncSource, root: string): Promise<SyncNode[]> {
+  if (!root || absolute(root) !== root || root === '/') throw new Error('请选用有效且有权限访问的根目录');
+  const base = await source.root(root);
+  if (base.path !== root || !base.dir || base.link) throw new Error('根目录类型无效或为链接');
+  const result: SyncNode[] = [];
+  let chars = 0;
+  const pending: string[] = [root];
+  const seen = new Set<string>([root]);
+  while (pending.length) {
+    const folder = pending.pop()!;
+    for (const item of await source.list(folder)) {
+      if (result.length >= 2000 || chars > 200000) throw new Error('同步项超过 2000 或路径过长');
+      if (!validName(item.path.substring(item.path.lastIndexOf('/') + 1)) ||
+        absolute(item.path) !== item.path || item.path.substring(0, item.path.lastIndexOf('/')) !== (folder === '/' ? '' : folder) ||
+        seen.has(item.path) || !Number.isSafeInteger(item.size) || item.size < 0 || !Number.isFinite(item.mtime)) {
+        throw new Error('扫描返回了不安全的同步项');
+      }
+      if (item.link) throw new Error('目录中有符号链接，请重选同步根目录');
+      if (item.dir && item.path.length > 3800) throw new Error('目录路径过长');
+      if (!item.dir && item.size > 9007199254740991) throw new Error('文件长度超过安全范围');
+      chars += item.path.length;
+      seen.add(item.path);
+      result.push(item);
+      if (item.dir) pending.push(item.path);
+    }
+  }
+  return result;
+}
+
+// Read-only remote adapter. It rejects metadata gaps rather than guessing timestamps or sizes.
+export class RemoteTreeSource implements SyncSource {
+  private channel: BrowserChannel;
+  constructor(channel: BrowserChannel) { this.channel = channel; }
+  async root(path: string): Promise<SyncNode> {
+    const meta = (await this.channel.request('stat', path)).meta;
+    return { path: path, dir: (meta.mode & 0xf000) === 0x4000, size: meta.size, mtime: meta.mtime, link: isLink(meta) };
+  }
+  async list(path: string): Promise<SyncNode[]> {
+    const reply = await this.channel.request('list', path);
+    if (reply.path !== path || reply.skipped || !reply.entries.every((item): boolean => validName(item.name) &&
+      Number.isSafeInteger(item.size) && item.size >= 0 && Number.isFinite(item.mtime) &&
+      (item.dir ? (item.mode & 0xf000) === 0x4000 : (plain(item) || isLink(item))))) {
+      throw new Error('远端目录路径、元数据或类型不完整，无法安全同步');
+    }
+    return reply.entries.map((item): SyncNode => ({ path: joinPath(path, item.name), dir: item.dir, size: item.size,
+        mtime: item.mtime, link: isLink(item) }));
+  }
+}

@@ -152,7 +152,10 @@ export class SftpQueue {
       if (!item.download) {
         this.started = false;
         item.state = '提交中';
-        if (this.closed || this.cancelAll) throw new Error('已停止，保留临时文件');
+        if (this.closed || this.cancelAll) {
+          try { await this.channel.request('unlink', item.staging); } catch (_) { /* Do not delete an unverified name. */ }
+          throw new Error('已停止');
+        }
         await this.channel.request('rename', item.staging, item.remote);
       }
       item.done = item.total;
@@ -197,7 +200,7 @@ export class SftpQueue {
           // A failed parent must never fall through into an existing directory.
           if (item.tree) this.cancelAll = true;
           item.error = ((e as Error).message || '本地文件不可用') +
-            (!item.download && item.resumable ? ` · 临时位置 ${item.staging}` : '');
+            (!item.download && (!item.tree || item.directory) ? ` · 临时位置 ${item.staging}` : '');
         }
       }
     } finally {
