@@ -95,7 +95,8 @@ void read(napi_env env, napi_value value, Buffer &out, size_t limit, bool allowN
 }
 
 void start(Sessions &registry, int64_t id, std::string host, int port, bool filesOnly,
-    std::string proxy = {}, int proxyPort = 0, int kind = 0, int64_t jumpId = -1)
+    std::string proxy = {}, int proxyPort = 0, int kind = 0, int64_t jumpId = -1,
+    std::unique_ptr<Credentials> auth = nullptr)
 {
     auto &sessions = registry.active;
     if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
@@ -122,7 +123,7 @@ void start(Sessions &registry, int64_t id, std::string host, int port, bool file
         auto peer = sessions.find(jumpId);
         if (peer == sessions.end() || !connection->startVia(*peer->second, host, port, filesOnly))
             throw "跳板不可用或正忙";
-    } else connection->start(std::move(host), port, filesOnly, std::move(proxy), proxyPort, kind);
+    } else connection->start(std::move(host), port, filesOnly, std::move(proxy), proxyPort, kind, std::move(auth));
     sessions.emplace(id, std::move(connection));
     registry.takeClosed(id);
 }
@@ -157,9 +158,15 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
             Buffer host, proxy;
             read(env, args[1], host, 253);
             read(env, args[4], proxy, 253);
+            std::unique_ptr<Credentials> auth;
+            if constexpr (count == 9) {
+                auth = std::make_unique<Credentials>();
+                read(env, args[7], auth->user, 255);
+                read(env, args[8], auth->password, 255);
+            }
             start(registry, id, host.data(), static_cast<int>(number(env,args[2],1,65535)),
                 number(env,args[3],0,1) == 1, proxy.data(), static_cast<int>(number(env,args[5],1,65535)),
-                static_cast<int>(number(env,args[6],1,2)));
+                static_cast<int>(number(env,args[6],1,2)), -1, std::move(auth));
         } else if constexpr (op == Op::Close) {
             registry.close(id);
         } else if constexpr (op == Op::Poll) {
@@ -264,6 +271,7 @@ napi_value init(napi_env env, napi_value exports)
         {"start", nullptr, invoke<Op::Start, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"startFiles", nullptr, invoke<Op::StartFiles, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"startProxy", nullptr, invoke<Op::StartProxy, 7>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"startAuthProxy", nullptr, invoke<Op::StartProxy, 9>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"startJump", nullptr, invoke<Op::StartJump, 5>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"auth", nullptr, invoke<Op::Auth, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"answer", nullptr, invoke<Op::Answer, 3>, nullptr, nullptr, nullptr, napi_default, sessions},

@@ -12,7 +12,15 @@ int main(int argc, char **argv) {
     bool only = argc > 4;
     Connection c;
     const int kind = getenv("TEST_PROXY") ? atoi(getenv("TEST_PROXY")) : 0;
-    if (kind) c.start("fixture.invalid", 22, only, "127.0.0.1", atoi(argv[1]), kind);
+    if (kind) {
+        std::unique_ptr<Credentials> proxy;
+        if (getenv("TEST_AUTH_PROXY")) {
+            proxy = make_unique<Credentials>();
+            proxy->user.bytes = {'u',0};
+            proxy->password.bytes = {'a',':','b',0};
+        }
+        c.start("fixture.invalid", 22, only, "127.0.0.1", atoi(argv[1]), kind, std::move(proxy));
+    }
     else c.start("127.0.0.1", atoi(argv[1]), only);
     auto event = [&](string type) {
         for (int i = 0; i < 1000; i++) {

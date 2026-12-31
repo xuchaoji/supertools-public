@@ -41,6 +41,12 @@ export class SshSession {
     this.pending = config;
     try {
       if (config.proxyKind === 3) ssh.startJump(this.id, config.host, config.port, this.filesOnly ? 1 : 0, config.jumpId || 0);
+      else if (config.proxyKind && config.proxyUser) {
+        try {
+          ssh.startAuthProxy(this.id, config.host, config.port, this.filesOnly ? 1 : 0, config.proxyHost || '',
+            config.proxyPort || 0, config.proxyKind, config.proxyUser, config.proxyPassword || '');
+        } finally { config.proxyUser = ''; config.proxyPassword = ''; }
+      }
       else if (config.proxyKind) ssh.startProxy(this.id, config.host, config.port, this.filesOnly ? 1 : 0,
         config.proxyHost || '', config.proxyPort || 0, config.proxyKind);
       else if (this.filesOnly) ssh.startFiles(this.id, config.host, config.port);

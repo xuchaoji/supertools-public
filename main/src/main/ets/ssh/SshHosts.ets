@@ -29,6 +29,8 @@ export struct SshHosts {
   @Local proxyKind: number = 0;
   @Local proxyHost: string = '';
   @Local proxyPort: string = '';
+  @Local proxyUser: string = '';
+  @Local proxyPassword: string = '';
   @Local original: SshHost | null = null;
   @Local nickname: string = '';
   @Local address: string = '';
@@ -81,6 +83,8 @@ export struct SshHosts {
   }
 
   aboutToDisappear(): void {
+    this.proxyPassword = '';
+    this.proxyUser = '';
     this.active = false;
     this.bindBack(null);
     this.clearCredentials();
@@ -158,6 +162,8 @@ export struct SshHosts {
     this.jumpId = -1;
     this.proxyHost = '';
     this.proxyPort = '';
+    this.proxyUser = '';
+    this.proxyPassword = '';
     this.identityMode = false;
     this.clearCredentials();
     this.groupName = row ? row.group || '' : this.groupFilter;
@@ -197,6 +203,8 @@ export struct SshHosts {
       config.jumpId = via?.jumpId;
       config.proxyHost = via?.proxyHost;
       config.proxyPort = via?.proxyPort;
+      config.proxyUser = via?.proxyUser;
+      config.proxyPassword = via?.proxyPassword;
     } catch (_) {
       if (this.active) {
         this.edit(row, filesOnly);
@@ -350,6 +358,14 @@ export struct SshHosts {
       config.proxyKind = this.proxyKind;
       config.proxyHost = proxy;
       config.proxyPort = viaPort;
+      if (this.proxyUser || this.proxyPassword) {
+        if (!this.proxyUser || !this.proxyPassword || /[:\x00-\x1f]/.test(this.proxyUser) || /[\x00-\x1f]/.test(this.proxyPassword)) {
+          Toast.show('代理账号和密码须同时填写，账号不能含冒号');
+          return;
+        }
+        config.proxyUser = this.proxyUser;
+        config.proxyPassword = this.proxyPassword;
+      }
     }
     const old = this.original;
     if (old && old.host === host && old.port === port && old.user === user) config.hostId = old.id;
@@ -553,7 +569,7 @@ export struct SshHosts {
           ForEach(['直连', 'SOCKS5', 'HTTP CONNECT', '跳板'], (name: string, i: number) => {
             Button(name).height(34).fontSize(12).layoutWeight(i === 2 ? 1.6 : 1).padding(0)
               .backgroundColor(this.proxyKind === i ? '#2265BB' : '#405166')
-              .onClick(() => { this.proxyKind = i; })
+              .onClick(() => { if (this.proxyKind !== i) { this.proxyPassword = ''; this.proxyUser = ''; } this.proxyKind = i; })
           }, (name: string) => name)
         }.width('100%')
         if (this.proxyKind === 3) {
@@ -567,11 +583,17 @@ export struct SshHosts {
         } else if (this.proxyKind) {
           Row({ space: 8 }) {
             TextInput({ text: this.proxyHost, placeholder: '代理 IP 或域名' }).layoutWeight(1).maxLength(253)
-              .onChange((v: string) => { this.proxyHost = v; })
+              .onChange((v: string) => { this.proxyHost = v; this.proxyPassword = ''; })
             TextInput({ text: this.proxyPort, placeholder: '端口' }).width(96).type(InputType.Number).maxLength(5)
-              .onChange((v: string) => { this.proxyPort = v; })
+              .onChange((v: string) => { this.proxyPort = v; this.proxyPassword = ''; })
           }.width('100%')
-          this.hint('仅本次连接使用免认证代理，失败不回退直连。代理能看到目标地址；保存主机不保存代理。')
+          Row({ space: 8 }) {
+            TextInput({ text: this.proxyUser, placeholder: '代理账号（选填）' }).layoutWeight(1).maxLength(255)
+              .enableAutoFill(false).onChange((v: string) => { this.proxyUser = v; })
+            TextInput({ text: this.proxyPassword, placeholder: '代理密码' }).layoutWeight(1).type(InputType.Password)
+              .enableAutoFill(false).maxLength(255).onChange((v: string) => { this.proxyPassword = v; })
+          }.width('100%')
+          this.hint('留空免认证。代理认证发生在 SSH 加密之前，账号密码未加密，仅用于可信网络，勿复用 SSH 密码。本次不保存，不回退直连。')
         }
         TextInput({ text: this.nickname, placeholder: '主机名称（选填）' }).maxLength(64)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())

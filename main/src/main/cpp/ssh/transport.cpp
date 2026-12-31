@@ -335,8 +335,10 @@ std::string Connection::sftpPoll()
     return {};
 }
 
-void Connection::start(std::string host, int port, bool onlyFiles, std::string proxy, int viaPort, int kind)
+void Connection::start(std::string host, int port, bool onlyFiles, std::string proxy, int viaPort, int kind,
+    std::unique_ptr<Credentials> auth)
 {
+    proxyAuth = std::move(auth);
     proxyHost = std::move(proxy);
     proxyPort = viaPort;
     proxyKind = kind;
@@ -562,7 +564,10 @@ private:
 
     void negotiate(const std::string &host, int port)
     {
-        // No proxy credentials, no implicit direct fallback. Read exactly the proxy reply, not the SSH banner.
+        auto auth = std::move(owner.proxyAuth);
+        if (auth && (!auth->user.size() || !auth->password.size() || auth->user.size() > 255 ||
+            auth->password.size() > 255 || std::memchr(auth->user.data(), ':', auth->user.size())))
+            throw "代理用户名或密码格式无效";
         if (host.empty() || host.size() > 253 || host.find_first_not_of(
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:") != std::string::npos)
             throw "代理目标需为 ASCII 域名或 IP";
@@ -586,22 +591,58 @@ private:
             return data;
         };
         auto receive = [&](size_t n) { return exchange(std::string(n, '\0'), false); };
+        auto sendSecret = [&](const Buffer &secret) {
+            for (size_t at = 0; at < secret.size();) {
+                check(end);
+                pollfd p{fd, POLLOUT, 0};
+                auto rc = ::poll(&p, 1, 50);
+                if (!rc || (rc < 0 && errno == EINTR)) continue;
+                if (rc < 0) throw "代理认证失败";
+                auto n = ::send(fd, secret.data()+at, secret.size()-at, MSG_NOSIGNAL);
+                if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+                if (n <= 0) throw "代理认证连接中断";
+                at += static_cast<size_t>(n);
+            }
+        };
         if (owner.proxyKind == 2) {
             const auto name = (v6 ? "[" + host + "]" : host) + ":" + std::to_string(port);
-            exchange("CONNECT " + name + " HTTP/1.1\r\nHost: " + name + "\r\n\r\n", true);
+            exchange("CONNECT " + name + " HTTP/1.1\r\nHost: " + name + "\r\n", true);
+            if (auth) {
+                Buffer plain, token;
+                const size_t n = auth->user.size() + 1 + auth->password.size();
+                plain.bytes.resize(n+1);
+                std::memcpy(plain.bytes.data(), auth->user.data(), auth->user.size());
+                plain.bytes[auth->user.size()] = ':';
+                std::memcpy(plain.bytes.data()+auth->user.size()+1, auth->password.data(), auth->password.size());
+                token.bytes.resize(4*((n+2)/3)+1);
+                if (EVP_EncodeBlock(reinterpret_cast<unsigned char *>(token.bytes.data()),
+                    reinterpret_cast<const unsigned char *>(plain.data()), n) != static_cast<int>(token.size()))
+                    throw "无法生成代理认证头";
+                exchange("Proxy-Authorization: Basic ", true);
+                sendSecret(token);
+                exchange("\r\n", true);
+            }
+            exchange("\r\n", true);
             std::string headers;
             while (headers.size() < 16384) {
                 headers += receive(1);
                 if (headers.size() >= 4 && headers.compare(headers.size()-4,4,"\r\n\r\n") == 0) {
                     if ((headers.rfind("HTTP/1.1 200 ",0) && headers.rfind("HTTP/1.0 200 ",0)))
-                        throw "HTTP CONNECT 代理拒绝连接（不支持认证）";
+                        throw "HTTP CONNECT 代理拒绝连接，请核对认证及转发权限";
                     return;
                 }
             }
             throw "HTTP CONNECT 响应过长";
         }
-        exchange(std::string("\x05\x01\x00",3), true);
-        if (receive(2) != std::string("\x05\x00",2)) throw "SOCKS5 代理未允许免认证连接";
+        exchange(std::string(auth ? "\x05\x01\x02" : "\x05\x01\x00",3), true);
+        if (receive(2) != std::string(auth ? "\x05\x02" : "\x05\x00",2)) throw "SOCKS5 代理不接受所选认证方式";
+        if (auth) {
+            exchange(std::string(1, '\x01') + static_cast<char>(auth->user.size()), true);
+            sendSecret(auth->user);
+            exchange(std::string(1, static_cast<char>(auth->password.size())), true);
+            sendSecret(auth->password);
+            if (receive(2) != std::string("\x01\x00",2)) throw "SOCKS5 代理认证失败";
+        }
         std::string request("\x05\x01\x00",3);
         if (v6 || inet_pton(AF_INET, host.c_str(), ip) == 1) {
             request += static_cast<char>(v6 ? 4 : 1);

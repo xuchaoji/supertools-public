@@ -81,15 +81,31 @@ for only in (False, True):
                                   env=dict(os.environ, TEST_SFTP_PW=pw, TEST_PROXY=str(kind), JUMP_FINGERPRINT=inner_hash))
         conn = sock.accept()[0]
         conn.settimeout(8)
+        def receive(count):
+            data = b''
+            while len(data) < count:
+                piece = conn.recv(count - len(data))
+                assert piece
+                data += piece
+            return data
+        auth = bool(os.getenv('TEST_AUTH_PROXY'))
         if kind == 1:
-            assert conn.recv(3, socket.MSG_WAITALL) == b'\x05\x01\x00'
-            conn.sendall(b'\x05\x00')
+            if auth:
+                assert receive(3) == b'\x05\x01\x02'
+                conn.sendall(b'\x05\x02')
+                assert receive(7) == b'\x01\x01u\x03a:b'
+                conn.sendall(b'\x01\x00')
+            else:
+                assert receive(3) == b'\x05\x01\x00'
+                conn.sendall(b'\x05\x00')
             expected = b'\x05\x01\x00\x03\x0ffixture.invalid\x00\x16'
-            assert conn.recv(len(expected), socket.MSG_WAITALL) == expected
+            assert receive(len(expected)) == expected
             conn.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x16')
         elif kind == 2:
             expected = b'CONNECT fixture.invalid:22 HTTP/1.1\r\nHost: fixture.invalid:22\r\n\r\n'
-            assert conn.recv(len(expected), socket.MSG_WAITALL) == expected
+            if auth:
+                expected = expected[:-2] + b'Proxy-Authorization: Basic ' + base64.b64encode(b'u:a:b') + b'\r\n\r\n'
+            assert receive(len(expected)) == expected
             conn.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
         t = p.Transport(conn)
         t.add_server_key(key)
