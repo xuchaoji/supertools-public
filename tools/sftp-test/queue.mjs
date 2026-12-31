@@ -15,7 +15,10 @@ globalThis.queueMocks = {
     close(){}
   }
 };
-const {TransferItem,SftpQueue} = await import('data:text/javascript;base64,'+Buffer.from('const {fs,ssh,util,BrowserChannel}=globalThis.queueMocks;'+code).toString('base64'));
+const store=new Map();globalThis.queueMocks.PreferencesUtil={putSync:(k,v)=>store.set(k,v),getStringSync:k=>store.get(k)||''};
+const paths=readFileSync(new URL('../../main/src/main/ets/ssh/SftpBrowser.ets',import.meta.url),'utf8');
+const helpers=stripTypeScriptTypes(paths.slice(paths.indexOf('export function validName'),paths.indexOf('export function joinPath')));
+const {TransferItem,SftpQueue} = await import('data:text/javascript;base64,'+Buffer.from('const {fs,ssh,util,BrowserChannel,PreferencesUtil}=globalThis.queueMocks;'+helpers+code+'\n//# sourceURL=SftpQueue.js').toString('base64'));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const items=()=>['a','b','c'].map((n,i)=>new TransferItem('/'+n,n,i===1));
 const q=new SftpQueue(1);
@@ -41,3 +44,17 @@ const fresh=new SftpQueue(2);fresh.restore(snapshot);assert.equal(fresh.running,
 assert.equal(fresh.items.length,2);assert.equal(fresh.items[1].staging,b[2].staging);
 assert.equal(fresh.items[0].state,'连接中断');fresh.close();
 console.log('Queue serialization, pause, cancel, resume, staging, reconnect and descriptor release passed');
+const q1=new SftpQueue(100);
+assert(!q1.restorePersisted('host1:trusted'));
+const transfer=q1.run([new TransferItem('/a.txt','file://docs/local/a.txt',false)]);await tick();
+assert(store.size===1);const [key]=store.keys();const raw=store.get(key);
+assert.equal(JSON.parse(raw).items[0].resumable,true);
+complete(false);await transfer;q1.close();
+assert(!new SftpQueue(100).restorePersisted('host1:otherfingerprint'));
+const restored=new SftpQueue(999);assert(restored.restorePersisted('host1:trusted'));
+assert.equal(restored.items[0].remote,'/a.txt');assert.equal(restored.running,false);
+restored.forget();assert(!store.get(key));
+for(const modify of [obj=>obj.at=1,obj=>obj.items[0].staging='/different/path',obj=>obj.items[0].uri='/private/path',obj=>obj.items[0].remote='/a/../b']){
+ const obj=JSON.parse(raw);modify(obj);store.set(key,JSON.stringify(obj));assert(!new SftpQueue(5).restorePersisted('host1:trusted'));
+}
+console.log('Persisted recovery: restart, host isolation, expiry, path validation and forget passed');

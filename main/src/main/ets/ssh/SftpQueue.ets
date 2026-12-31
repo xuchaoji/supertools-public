@@ -1,9 +1,18 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
 import { util } from '@kit.ArkTS';
-import { BrowserChannel, FileReply } from './SftpBrowser';
+import { absolute, BrowserChannel, FileReply } from './SftpBrowser';
 import { SyncBaseline, SyncNode } from './SftpSync';
 import { PreferencesUtil } from '@pura/harmony-utils';
+
+interface SavedTransfer {
+  remote: string;
+  uri: string;
+  download: boolean;
+  staging: string;
+  resumable: boolean;
+}
+interface SavedBatch { at: number; scope: string; items: SavedTransfer[]; }
 
 interface TransferProgress {
   done: number;
@@ -67,41 +76,85 @@ export class SftpQueue {
     this.channel = new BrowserChannel(id);
   }
 
-  private storageKey(): string { return `ssh.transfer.snapshot.v2.${this.id}`; }
+  private scope: string = '';
+  private stamp: number = 0;
+  private static writers: Map<string, number> = new Map<string, number>();
+  @Trace recoveryNotice: string = '';
+
+  private storageKey(): string {
+    let hash = 0;
+    for (let i = 0; i < this.scope.length; i++) hash = (hash * 31 + this.scope.charCodeAt(i)) | 0;
+    return `ssh.transfer.v3.${hash}`;
+  }
+
+  private safeRecord(row: SavedTransfer): boolean {
+    if (typeof row.uri !== 'string' || !/^file:\/\/[^/]+\//.test(row.uri) || row.uri.length > 8192 ||
+      /[?#\\\x00-\x1f]/.test(row.uri) || typeof row.remote !== 'string' || !row.remote || row.remote === '/' ||
+      absolute(row.remote) !== row.remote || typeof row.staging !== 'string' || typeof row.download !== 'boolean' ||
+      typeof row.resumable !== 'boolean') return false;
+    const dir = row.remote.slice(0, row.remote.lastIndexOf('/') + 1);
+    return row.download ? row.staging === row.remote : row.staging.startsWith(dir) &&
+      /^\.sftp-u[0-9a-f]{32}\.part$/.test(row.staging.slice(dir.length));
+  }
 
   persist(): void {
-    const pending = this.snapshot().slice(0, 100).map((item: TransferItem) => ({
-      remote: item.remote, uri: item.uri, download: item.download, staging: item.staging,
-      resumable: item.resumable, directory: item.directory, tree: item.tree, localStaging: item.localStaging
-    }));
-    try { PreferencesUtil.putSync(this.storageKey(), JSON.stringify({ at: Date.now(), items: pending })); } catch (_) {}
+    if (!this.scope || !this.stamp || this.closed || SftpQueue.writers.get(this.scope) !== this.id) return;
+    const pending: SavedTransfer[] = [];
+    for (const item of this.items) {
+      if (item.state === '已完成' || item.state === '已取消' || item.state === '取消中' || item.overwrite || item.tree || item.directory) continue;
+      const row: SavedTransfer = { remote: item.remote, uri: item.uri, download: item.download,
+        staging: item.staging, resumable: item.resumable };
+      if (this.safeRecord(row)) pending.push(row);
+    }
+    const saved: SavedBatch = { at: this.stamp, scope: this.scope, items: pending };
+    try {
+      const raw = JSON.stringify(saved);
+      const oversized = pending.length > 100 || raw.length > 18000;
+      PreferencesUtil.putSync(this.storageKey(), !pending.length || oversized ? '' : raw);
+      this.recoveryNotice = oversized ? '任务信息过大，仅保留在内存' : '';
+    } catch (_) { this.recoveryNotice = '本机任务快照写入失败'; }
   }
 
-  restorePersisted(): void {
+  restorePersisted(scope: string): boolean {
+    if (this.closed || this.running || !scope) return false;
+    this.scope = scope;
+    if (SftpQueue.writers.has(scope)) return false;
+    if (this.items.length) return false;
     try {
       const raw: string = PreferencesUtil.getStringSync(this.storageKey(), '');
-      if (!raw || raw.length > 128 * 1024) return;
-      const saved = JSON.parse(raw) as { at: number, items: Array<Record<string, Object>> };
-      if (!Number.isSafeInteger(saved.at) || Date.now() - saved.at > 7 * 86400000 || !Array.isArray(saved.items)) return;
-      const items: TransferItem[] = [];
-      for (const row of saved.items.slice(0, 100)) {
-        if (typeof row.remote !== 'string' || typeof row.uri !== 'string' || typeof row.download !== 'boolean' ||
-          typeof row.staging !== 'string' || row.remote.length > 4096 || row.uri.length > 8192) continue;
-        const item = new TransferItem(row.remote, row.uri, row.download, row.staging);
-        item.resumable = row.resumable === true;
-        item.directory = row.directory === true;
-        item.tree = row.tree === true;
-        item.localStaging = typeof row.localStaging === 'string' ? row.localStaging : '';
-        item.state = '等待手动恢复';
-        items.push(item);
+      if (!raw || raw.length > 18000) return false;
+      const saved = JSON.parse(raw) as SavedBatch;
+      if (saved.scope !== scope) return false;
+      if (!Number.isSafeInteger(saved.at) || saved.at > Date.now() || Date.now() - saved.at > 7 * 86400000 ||
+        !Array.isArray(saved.items) || !saved.items.length || saved.items.length > 100 ||
+        !saved.items.every((row: SavedTransfer) => this.safeRecord(row))) {
+        PreferencesUtil.putSync(this.storageKey(), '');
+        return false;
       }
+      const items = saved.items.map((row: SavedTransfer): TransferItem => {
+        const item = new TransferItem(row.remote, row.uri, row.download, row.staging);
+        item.resumable = row.resumable;
+        item.state = '等待手动恢复';
+        return item;
+      });
       this.restore(items);
-    } catch (_) {}
+      this.recoveryNotice = '请核对原路径。授权过期时需通过选择器重新授权相同文件。';
+      return true;
+    } catch (_) { return false; }
   }
 
-  clearPersisted(): void { try { PreferencesUtil.putSync(this.storageKey(), ''); } catch (_) {} }
+  forget(): void {
+    if (this.running) return;
+    if (this.scope) {
+      try { PreferencesUtil.putSync(this.storageKey(), ''); }
+      catch (_) { this.recoveryNotice = '清除快照失败'; return; }
+    }
+    this.stamp = 0;
+    this.items = [];
+    this.summary = '';
+    this.recoveryNotice = '';
+  }
 
-  // Never restart automatically. Keep partial files and picker grants in memory only.
   snapshot(): TransferItem[] {
     return this.items.filter((t: TransferItem) => !t.overwrite && t.state !== '已完成').map((item: TransferItem) => {
       const pending = new TransferItem(item.remote, item.uri, item.download, item.staging);
@@ -122,6 +175,7 @@ export class SftpQueue {
 
   close(): void {
     this.persist();
+    if (SftpQueue.writers.get(this.scope) === this.id) SftpQueue.writers.delete(this.scope);
     this.closed = true;
     this.channel.close();
     this.clearTimer();
@@ -210,6 +264,7 @@ export class SftpQueue {
       if (this.closed || this.cancelAll) throw new Error('已取消');
       request = this.channel.request(item.download ? 'download' : 'upload', item.staging, item.resumable ? 'resume' : '', file.fd);
       item.resumable = true;
+      if (!item.tree) this.persist();
     } finally {
       try { fs.closeSync(file); } catch (_) { /* Native owns a duplicate. */ }
     }
@@ -264,6 +319,10 @@ export class SftpQueue {
 
   async run(batch: TransferItem[]): Promise<void> {
     if (this.closed || this.running || !batch.length) return;
+    this.stamp = Date.now();
+    if (this.scope && batch.some((t: TransferItem) => !t.overwrite && !t.tree && t.uri.startsWith('file://'))) {
+      SftpQueue.writers.set(this.scope, this.id);
+    } else if (SftpQueue.writers.get(this.scope) === this.id) SftpQueue.writers.delete(this.scope);
     this.items = batch;
     this.persist();
     this.cancelAll = false;

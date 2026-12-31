@@ -1061,8 +1061,18 @@ export struct SftpPanel {
       }.width('100%').layoutWeight(1).divider({ strokeWidth: 1, color: SURFACE })
       if (!this.queue.running && this.queue.items.some((item: TransferItem) => !item.overwrite && item.state !== '已完成')) {
         Text('续传将逐字节核对已有内容。请勿更换源文件或本地保存位置。').fontColor(GOLD).fontSize(12)
-        this.fileKey('校验并重试未完成项', () => { if (!this.busy) this.queue.retry(); }, !this.busy, BLUE)
+        Row({ space: 8 }) {
+          this.fileKey('校验并重试', () => {
+            this.getUIContext().showAlertDialog({ title: '恢复未完成的任务？',
+              message: `服务器：${this.server}\n将使用列表中的路径，校验已有内容后继续。请先核对原文件与系统授权。`,
+              primaryButton: { value: '取消', action: () => {} },
+              secondaryButton: { value: '继续', action: () => { if (this.active && !this.busy) this.queue.retry(); } }
+            });
+          }, !this.busy, BLUE)
+          this.fileKey('清除记录', () => { this.queue.forget(); if (!this.queue.items.length) this.showQueue = false; }, !this.busy)
+        }
       }
+      if (this.queue.recoveryNotice) { Text(this.queue.recoveryNotice).fontSize(12).fontColor(GOLD) }
       if (this.queue.running && this.queue.current >= 0) {
         Row({ space: 12 }) {
           if (this.queue.items[this.queue.current].state === '已暂停') {

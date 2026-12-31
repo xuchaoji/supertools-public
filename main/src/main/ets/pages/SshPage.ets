@@ -123,6 +123,9 @@ struct SshPage {
         this.interrupted.delete(key);
         Toast.show('有中断的文件任务，请在 SFTP 传输中心核对后继续');
       }
+      if (s.target.hostId && this.queues.get(s.id)?.restorePersisted(JSON.stringify([s.target.hostId, key]))) {
+        Toast.show('有上次未完成的文件任务，请进入传输中心核对');
+      }
     }
     if (before !== 'ready' && s.state === 'ready' && s.target.hostId) {
       SshStore.markConnected(this.getUIContext().getHostContext() as common.UIAbilityContext, s.target);
@@ -339,7 +342,6 @@ struct SshPage {
       const pins = preferences.getPreferencesSync(ctx, { name: 'ssh_known_hosts_v1' });
       const item = new SshSession(config, pins);
       const queue = new SftpQueue(item.id);
-      queue.restorePersisted();
       this.queues.set(item.id, queue);
       this.sessions = this.sessions.concat([item]);
       this.openSession(item);
