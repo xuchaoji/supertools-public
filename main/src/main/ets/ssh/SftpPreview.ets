@@ -35,6 +35,27 @@ export function previewLines(text: string, filter: string, tail: boolean): strin
   return tail ? result.slice(0, 400).reverse() : result;
 }
 
+export function tailRequest(previous: number, size: number, sameTime: boolean): string {
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error('无效的日志长度');
+  if (previous === size && sameTime) return '';
+  if (previous <= 0 || size <= previous || size - previous > 65536 - 128) return 'tail';
+  return String(Math.max(0, previous - 128));
+}
+
+// Verify a short overlap before joining, so a replaced log never silently mixes unrelated windows.
+export function mergeTail(old: Uint8Array, previous: number, incoming: Uint8Array,
+  offset: number, size: number): Uint8Array | null {
+  const overlap = previous - offset;
+  if (overlap < 1 || overlap > old.length || incoming.length < overlap || offset + incoming.length !== size) return null;
+  for (let i = 0; i < overlap; i++) if (old[old.length - overlap + i] !== incoming[i]) return null;
+  const prefix = Math.min(65536 - incoming.length, old.length - overlap);
+  if (prefix < 0) return null;
+  const next = new Uint8Array(prefix + incoming.length);
+  next.set(old.subarray(old.length - overlap - prefix, old.length - overlap));
+  next.set(incoming, prefix);
+  return next;
+}
+
 @ComponentV2
 export struct SftpPreview {
   @Require @Param channel: BrowserChannel;
@@ -67,7 +88,7 @@ export struct SftpPreview {
     this.tail = /\.log$/i.test(this.path);
     this.load(0);
     this.timer = setInterval(() => {
-      if (this.alive && this.activePage && this.tail && !this.paused && !this.reading) this.load(0);
+      if (this.alive && this.activePage && this.tail && !this.paused && !this.reading) this.load(0, false, true);
     }, 2500);
   }
 
@@ -86,27 +107,41 @@ export struct SftpPreview {
     this.scroll.scrollEdge(this.tail && !this.hex ? Edge.Bottom : Edge.Top);
   }
 
-  private async load(position: number, last: boolean = false): Promise<void> {
+  private async load(position: number, last: boolean = false, poll: boolean = false): Promise<void> {
     if (!this.alive || this.reading) return;
     this.reading = true;
     this.onReading(true);
     try {
       // Poll metadata first when following a log. Avoid transferring the same tail window repeatedly.
-      if (this.tail && this.lastTailSize >= 0) {
+      let request = this.tail ? 'tail' : String(position);
+      if (poll && this.tail && this.lastTailSize >= 0) {
         const info = (await this.channel.request('stat', this.path)).meta;
-        if (info.size === this.lastTailSize && info.mtime === this.lastTailTime) {
+        if (!this.alive) return;
+        request = tailRequest(this.lastTailSize, info.size, info.mtime === this.lastTailTime);
+        if (!request) {
           this.tailWaiting = true;
           return;
         }
       }
-      const result = await this.channel.request('range', this.path, this.tail ? 'tail' : String(position));
+      let result = await this.channel.request('range', this.path, request);
       if (!this.alive) return;
       if (typeof result.data !== 'string' || result.data.length > 87384 || typeof result.offset !== 'number') {
         throw new Error('预览数据无效');
       }
       this.error = '';
-      this.bytes = result.data ? new util.Base64Helper().decodeSync(result.data) : new Uint8Array(0);
-      this.fileOffset = result.offset;
+      let data = result.data ? new util.Base64Helper().decodeSync(result.data) : new Uint8Array(0);
+      if (this.tail && request !== 'tail') {
+        const combined = mergeTail(this.bytes, this.lastTailSize, data, result.offset, result.meta.size);
+        if (combined) data = combined;
+        else {
+          result = await this.channel.request('range', this.path, 'tail');
+          if (!this.alive) return;
+          if (typeof result.data !== 'string' || result.data.length > 87384) throw new Error('日志重新读取失败');
+          data = result.data ? new util.Base64Helper().decodeSync(result.data) : new Uint8Array(0);
+        }
+      }
+      this.bytes = data;
+      this.fileOffset = this.tail ? result.meta.size - data.length : position;
       this.fileSize = result.meta.size;
       if (this.tail) {
         this.lastTailSize = result.meta.size;
