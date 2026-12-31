@@ -346,6 +346,45 @@ export struct SftpPanel {
     });
   }
 
+  private gunzip(item: FileEntry): void {
+    this.closeSheet();
+    if (this.busy || !plain(item) || !item.name.endsWith('.gz') || item.name.length < 4 || item.name.length > 251) return;
+    const source = joinPath(this.folder, item.name);
+    const target = joinPath(this.folder, item.name.slice(0, -3));
+    const temp = joinPath(this.folder, '.sftp-gunzip-' + Date.now() + '.tmp');
+    this.run(`正在解压 ${item.name}…`, async () => {
+      try {
+        await this.channel.request('stat', target);
+        throw new Error('解压目标已存在，未覆盖');
+      } catch (e) {
+        if ((e as Error).message === '解压目标已存在，未覆盖') throw e;
+      }
+      const command = `gzip -dc -- ${this.quoteShell(source)} > ${this.quoteShell(temp)}`;
+      if (!ssh.shell(this.id, command)) throw new Error('当前会话正在执行其他操作');
+      const until = Date.now() + 320000;
+      let result = '';
+      while (Date.now() < until && this.active) {
+        const raw: string = ssh.shellPoll(this.id);
+        if (raw) { result = raw; break; }
+        await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
+      }
+      this.ensure();
+      if (result) {
+        const reply = JSON.parse(result) as { ok: boolean, error: string, output: string };
+        if (!reply.ok) {
+          try { await this.channel.request('unlink', temp); } catch (_) {}
+          const clean = reply.output ? ' · ' + reply.output.slice(0, 180) : '';
+          throw new Error((reply.error || 'gzip 解压失败') + clean);
+        }
+        await this.channel.request('rename', temp, target);
+        await this.load(this.folder, -1, `已解压为 ${item.name.slice(0, -3)}`);
+        return;
+      }
+      try { await this.channel.request('unlink', temp); } catch (_) {}
+      throw new Error('解压未确认完成，已尝试清理临时文件');
+    });
+  }
+
   private async copyText(text: string): Promise<void> {
     this.closeSheet();
     try {
@@ -714,6 +753,9 @@ export struct SftpPanel {
     }
     if ((this.current.dir && !isLink(this.current)) || plain(this.current)) {
       this.option('压缩为 tar.gz（服务器 tar）', () => this.compress(this.current))
+    }
+    if (plain(this.current) && this.current.name.endsWith('.gz') && this.current.name.length > 3) {
+      this.option('解压单层 gzip（.gz 去掉后缀）', () => this.gunzip(this.current))
     }
     this.option('当前文件夹与本机目录对比（只读）…', () => {
       this.syncMode = true;
