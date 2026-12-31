@@ -300,11 +300,20 @@ export struct SftpPanel {
       this.imagePath = joinPath(this.folder, item.name);
     }
     else if (editable(item)) this.edit(item);
+    else if (plain(item) && /\.(txt|log|json|xml|yml|yaml|conf|ini|toml|md|csv|sh|py|js|ts|css|html?)$/i.test(item.name)) {
+      this.preview = joinPath(this.folder, item.name);
+      this.notice('大文件已切换为分页只读预览，避免一次性占用过多内存');
+    }
     else this.menu(item);
   }
 
   private edit(item: FileEntry): void {
-    if (this.busy || !plain(item) || item.size > EDIT_LIMIT) return;
+    if (this.busy || !plain(item)) return;
+    if (item.size > EDIT_LIMIT) {
+      this.preview = joinPath(this.folder, item.name);
+      this.notice('超过在线编辑大小限制，改为只读分页预览');
+      return;
+    }
     this.closeSheet();
     this.onEdit(joinPath(this.folder, item.name));
   }

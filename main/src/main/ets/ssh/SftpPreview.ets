@@ -43,6 +43,7 @@ export struct SftpPreview {
   @Event onExit: () => void = () => {};
   @Event onReading: (value: boolean) => void = () => {};
   @Local private tail: boolean = false;
+  @Local private tailWaiting: boolean = false;
   @Local private paused: boolean = false;
   @Local private hex: boolean = false;
   @Local private reading: boolean = false;
@@ -54,6 +55,8 @@ export struct SftpPreview {
   @Local private page: number = 0;
   @Local private more: boolean = false;
   private text: string = '';
+  private lastTailSize: number = -1;
+  private lastTailTime: number = 0;
   private bytes: Uint8Array = new Uint8Array(0);
   private alive: boolean = false;
   private timer: number = -1;
@@ -88,6 +91,14 @@ export struct SftpPreview {
     this.reading = true;
     this.onReading(true);
     try {
+      // Poll metadata first when following a log. Avoid transferring the same tail window repeatedly.
+      if (this.tail && this.lastTailSize >= 0) {
+        const info = (await this.channel.request('stat', this.path)).meta;
+        if (info.size === this.lastTailSize && info.mtime === this.lastTailTime) {
+          this.tailWaiting = true;
+          return;
+        }
+      }
       const result = await this.channel.request('range', this.path, this.tail ? 'tail' : String(position));
       if (!this.alive) return;
       if (typeof result.data !== 'string' || result.data.length > 87384 || typeof result.offset !== 'number') {
@@ -97,6 +108,11 @@ export struct SftpPreview {
       this.bytes = result.data ? new util.Base64Helper().decodeSync(result.data) : new Uint8Array(0);
       this.fileOffset = result.offset;
       this.fileSize = result.meta.size;
+      if (this.tail) {
+        this.lastTailSize = result.meta.size;
+        this.lastTailTime = result.meta.mtime;
+        this.tailWaiting = false;
+      }
       this.text = this.bytes.length ? util.TextDecoder.create('utf-8').decodeWithStream(this.bytes) : '';
       if (this.text.includes('\x00')) { this.hex = true; this.paused = true; }
       this.renderLines(last ? 99999 : 0);
@@ -139,7 +155,7 @@ export struct SftpPreview {
       }.width('100%')
       TextInput({ text: this.query, placeholder: '过滤当前窗口 · 最多显示 400 行' }).height(38).fontColor('#EAF3FF')
         .backgroundColor('#192737').onChange((s: string) => { this.query = s; this.renderLines(); })
-      Text(this.error || `${unitSize(this.fileSize)} · 偏移 ${this.fileOffset} · ${this.tail ? '尾部快照 2.5 秒' : '只读预览'} · ${this.lines.length} 行`)
+      Text(this.error || `${unitSize(this.fileSize)} · 偏移 ${this.fileOffset} · ${this.tail ? (this.tailWaiting ? '等待新内容' : '跟踪末尾') : '只读预览'} · ${this.lines.length} 行`)
         .fontColor(this.error ? '#FFA3AC' : '#9CB0C8').fontSize(12).width('100%')
       List({ scroller: this.scroll }) {
         ForEach(this.lines, (line: string) => {
