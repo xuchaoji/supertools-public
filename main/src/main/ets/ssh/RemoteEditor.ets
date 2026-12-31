@@ -5,6 +5,7 @@ import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
 import { compareText, DiffLine } from './SftpDiff';
 import { EDIT_LIMIT, EditText, parseEdit, editBytes, editDigest, openEditFile, readEditBytes, writeEditBytes } from './RemoteEditText';
+import { PreferencesUtil } from '@pura/harmony-utils';
 
 const PAGE: string = 'resource://rawfile/ssh/editor/index.html';
 const CHUNK: number = 32768;
@@ -73,6 +74,28 @@ export struct RemoteEditor {
   private bridge: EditBridge = new EditBridge();
   private controller: webview.WebviewController = new webview.WebviewController();
 
+  private draftKey(): string { return `ssh.editor.draft.v2.${this.sessionId}.${this.path}`; }
+
+  private persistDraft(text: string): void {
+    if (!this.changed || text.length > EDIT_LIMIT || !this.current) return;
+    try {
+      PreferencesUtil.putSync(this.draftKey(), JSON.stringify({ at: Date.now(), path: this.current, digest: this.digest, text }));
+    } catch (_) {}
+  }
+
+  private readDraft(): string {
+    try {
+      const raw: string = PreferencesUtil.getStringSync(this.draftKey(), '');
+      if (!raw || raw.length > EDIT_LIMIT * 2 || raw === '') return '';
+      const saved = JSON.parse(raw) as { at: number, path: string, digest: string, text: string };
+      if (!Number.isSafeInteger(saved.at) || Date.now() - saved.at > 7 * 86400000 || saved.path !== this.path ||
+        typeof saved.text !== 'string' || saved.text.length > EDIT_LIMIT) return '';
+      return saved.text;
+    } catch (_) { return ''; }
+  }
+
+  private clearDraft(): void { try { PreferencesUtil.putSync(this.draftKey(), ''); } catch (_) {} }
+
   aboutToAppear(): void {
     this.mounted = true;
     this.fileId = this.sessionId;
@@ -87,6 +110,9 @@ export struct RemoteEditor {
   }
 
   aboutToDisappear(): void {
+    if (this.changed && this.loaded) {
+      this.snapshot().then((text: string) => this.persistDraft(text)).catch(() => {});
+    }
     this.mounted = false;
     this.bindBack(null);
     this.bridge.changed = () => {};
@@ -187,6 +213,15 @@ export struct RemoteEditor {
     this.busy = true;
     this.status('正在读取远程文件…');
     try {
+      const savedDraft = this.readDraft();
+      if (savedDraft) {
+        this.status('发现本机草稿，正在载入…');
+        await this.putDocument(savedDraft);
+        this.loaded = true;
+        this.changed = true;
+        this.status('已恢复本机草稿 · 保存前会重新核对远端');
+        return;
+      }
       const tab = this.tabs.find((t: EditorTab) => t.path === this.current);
       if (tab) {
         this.doc = tab.doc;
@@ -383,6 +418,7 @@ export struct RemoteEditor {
       this.setFormat();
       const clean = await this.run(`window.markClean(window.__editCache);Number(window.getDoc()===window.__editCache)`);
       this.changed = Number(clean) !== 1;
+      if (!this.changed) this.clearDraft();
       this.status(this.changed ? '已保存，仍有新修改' : copy ? '已切换到远端副本' : '已保存');
     } catch (e) {
       if ((e as Error).message === 'size') this.status('编辑内容超过 2 MiB', true);
