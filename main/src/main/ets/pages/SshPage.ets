@@ -408,14 +408,23 @@ struct SshPage {
       await fs.close(empty);
       fd = -1;
       const download = new TransferItem(this.crossPath, local, true);
+      download.total = this.crossName.length > 0 ? 0 : 0;
       sourceQueue.run([download]);
       this.crossStatus = '步骤 1 / 2 · 从来源会话下载到本机缓存…';
-      await this.awaitItem(sourceQueue, download, source);
+      while (download.state !== '已完成') {
+        this.crossStatus = `步骤 1 / 2 · 下载到应用私有缓存 · ${download.done > 0 ? `${Math.round(download.done / Math.max(1, download.total) * 100)}%` : '准备中'}`;
+        await this.awaitItem(sourceQueue, download, source);
+        if (download.state !== '已完成') break;
+      }
       const upload = new TransferItem(destFolder + '/' + this.crossName, local, false);
       remoteStaging = upload.staging;
       targetQueue.run([upload]);
       this.crossStatus = '步骤 2 / 2 · 上传至目标会话（不覆盖同名文件）…';
-      await this.awaitItem(targetQueue, upload, target);
+      while (upload.state !== '已完成') {
+        this.crossStatus = `步骤 2 / 2 · 上传到目标服务器 · ${upload.done > 0 ? `${Math.round(upload.done / Math.max(1, upload.total) * 100)}%` : '准备中'}`;
+        await this.awaitItem(targetQueue, upload, target);
+        if (upload.state !== '已完成') break;
+      }
       this.crossStatus = `已完成：${target.target.user}@${target.target.host}:${destFolder}/${this.crossName}`;
       Toast.show('跨会话传送完成');
     } catch (e) {
