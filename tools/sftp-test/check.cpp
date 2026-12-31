@@ -113,6 +113,7 @@ int main(int argc, char **argv) {
         return s.substr(at + 10, 64);
     };
     string name = path + "/脚本.sh";
+    assert(ex("space", path).find("\"capacity\":0,") == string::npos);
     const string tail = ex("range", file, "tail");
     assert(tail.find("\"offset\":2031627") != string::npos);
     assert(tail.size() < 90000);

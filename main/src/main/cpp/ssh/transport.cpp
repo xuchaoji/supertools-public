@@ -117,7 +117,7 @@ std::string attributes(const Attr &attr, const std::string &link = {})
 
 struct FileResult {
     std::string entries, meta, digest, data;
-    uint64_t offset = 0;
+    uint64_t offset = 0, capacity = 0, available = 0;
     bool conflict = false;
     size_t skipped = 0;
 };
@@ -127,6 +127,7 @@ std::string fileReply(const char *error, const std::string &path = {}, const Fil
     return "{\"error\":" + quotedText(error) + ",\"path\":" + quotedText(path) + ",\"entries\":[" + out.entries +
         "],\"meta\":{" + (out.meta.empty() ? attributes({}) : out.meta) + "},\"digest\":" + quotedText(out.digest) +
         ",\"offset\":" + std::to_string(out.offset) + ",\"data\":" + quotedText(out.data) +
+        ",\"capacity\":" + std::to_string(out.capacity) + ",\"available\":" + std::to_string(out.available) +
         ",\"skipped\":" + std::to_string(out.skipped) + ",\"conflict\":" + (out.conflict ? "true}" : "false}");
 }
 
@@ -223,11 +224,11 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     bool transfer = op == "upload" || op == "download" || op == "readEdit" || op == "saveEdit";
     bool target = op == "rename" || op == "copy";
     if (!transfer && !target && op != "list" && op != "mkdir" && op != "touch" && op != "unlink" &&
-        op != "rmdir" && op != "stat" && op != "chmod" && op != "range") return false;
+        op != "rmdir" && op != "stat" && op != "chmod" && op != "range" && op != "space") return false;
     if (op == "range" && arg != "tail" && (arg.empty() || arg.size() > 16 ||
         arg.find_first_not_of("0123456789") != std::string::npos)) return false;
     if (!(op == "list" && path == ".") && !validPath(path)) return false;
-    if (op != "list" && op != "stat" && path == "/") return false;
+    if (op != "list" && op != "stat" && op != "space" && path == "/") return false;
     if (target && (!validPath(arg) || arg == "/" || arg == path)) return false;
     if (op == "upload" && arg == "resume") {
         const auto name = path.substr(path.rfind('/') + 1);
@@ -801,7 +802,16 @@ private:
         bool dir = LIBSSH2_SFTP_S_ISDIR(attr.permissions);
         bool regular = LIBSSH2_SFTP_S_ISREG(attr.permissions);
         if (!link && !dir && !regular) throw FileError{"不支持操作特殊文件"};
-        if (req.op == "range") {
+        if (req.op == "space") {
+            if (!dir) throw FileError{"请指定普通目录"};
+            LIBSSH2_SFTP_STATVFS v{};
+            fileCall([&] { return libssh2_sftp_statvfs(files, path.data(), path.size(), &v); },
+                "服务器不提供磁盘容量信息");
+            if (!v.f_frsize || !v.f_blocks || v.f_bavail > v.f_blocks ||
+                v.f_blocks > 9007199254740991ULL / v.f_frsize) throw FileError{"磁盘容量无法准确表示"};
+            out.capacity = v.f_frsize * v.f_blocks;
+            out.available = v.f_frsize * v.f_bavail;
+        } else if (req.op == "range") {
             if (!regular) throw FileError{"仅支持预览普通文件"};
             openRemote(path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
             auto current = statOpen();

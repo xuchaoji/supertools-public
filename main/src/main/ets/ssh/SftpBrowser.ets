@@ -23,6 +23,8 @@ export interface FileReply {
   skipped?: number;
   data?: string;
   offset?: number;
+  capacity?: number;
+  available?: number;
 }
 
 export interface BookmarkSet {
