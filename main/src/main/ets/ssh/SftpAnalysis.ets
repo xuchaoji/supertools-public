@@ -1,5 +1,6 @@
 import { BrowserChannel, parentPath, unitSize } from './SftpBrowser';
 import { ScanRow, SftpScan } from './SftpScan';
+import { util } from '@kit.ArkTS';
 
 @ComponentV2
 export struct SftpAnalysis {
@@ -16,6 +17,9 @@ export struct SftpAnalysis {
   @Local private query: string = '';
   @Local private filesOnly: boolean = false;
   @Local private byName: boolean = false;
+  @Local private contentMode: boolean = false;
+  @Local private contentMessage: string = '';
+  private contentRows: ScanRow[] = [];
   @Local private total: number = 0;
   private scan: SftpScan | null = null;
   private mounted: boolean = true;
@@ -28,11 +32,48 @@ export struct SftpAnalysis {
 
   private filter(page: number = 0): void {
     if (!this.scan || this.running) return;
-    const hits = this.scan.search(this.query, this.filesOnly, this.byName);
+    const hits = this.contentMode ? this.contentRows :
+      this.scan.search(this.query, this.filesOnly, this.byName);
     this.count = hits.length;
     this.page = page;
     this.visible = hits.slice(page * 80, page * 80 + 80);
     this.scroll.scrollEdge(Edge.Top);
+  }
+
+  private async searchContents(): Promise<void> {
+    if (this.running || !this.mounted || !this.scan) return;
+    const term = this.query.trim().toLowerCase();
+    if (term.length < 2) {
+      this.contentMessage = '请输入至少 2 个字符再搜索内容';
+      return;
+    }
+    this.running = true;
+    this.onReading(true);
+    try {
+      const candidates = this.scan.rows.filter((row: ScanRow) => !row.dir && row.size <= 65536).slice(0, 80);
+      const hits: ScanRow[] = [];
+      let read = 0;
+      for (const row of candidates) {
+        if (!this.mounted) return;
+        this.contentMessage = `搜索文件内容 ${read + 1} / ${candidates.length}…`;
+        let text = '';
+        try {
+          const part = await this.channel.request('range', row.path, '0');
+          const bytes = part.data ? new util.Base64Helper().decodeSync(part.data) : new Uint8Array(0);
+          // Never follow a path that changed type after the scan.
+          if ((part.meta.mode & 0xf000) !== 0x8000 || part.offset !== 0) continue;
+          text = bytes.length ? util.TextDecoder.create('utf-8').decodeWithStream(bytes) : '';
+        } catch (_) { continue; }
+        read++;
+        if (text.toLowerCase().includes(term)) hits.push(row);
+      }
+      this.contentRows = hits;
+      this.contentMode = true;
+      this.contentMessage = `已读取 ${read} / ${candidates.length} 个不大于 64 KiB 的文件，${hits.length} 个命中（仅前 80 个候选）`;
+      this.filter(0);
+    } finally {
+      if (this.mounted) { this.running = false; this.onReading(false); }
+    }
   }
 
   private async start(): Promise<void> {
@@ -42,6 +83,8 @@ export struct SftpAnalysis {
     this.visible = [];
     this.count = 0;
     this.page = 0;
+    this.contentMode = false;
+    this.contentMessage = '';
     this.statement = '读取磁盘信息…';
     const task = new SftpScan(this.channel, (count: number) => {
       if (this.mounted) this.statement = `扫描中 · 已登记 ${count} 项`;
@@ -87,13 +130,17 @@ export struct SftpAnalysis {
       if (this.volume) { Text(this.volume).fontSize(12).fontColor('#A1B4CE').width('100%') }
       Text(this.statement).fontSize(13).fontColor('#E0C48A').width('100%')
       TextInput({ text: this.query, placeholder: '在扫描结果中查找文件名' }).height(36).fontSize(14)
-        .fontColor('#EFF6FF').backgroundColor('#172434').onChange((s: string) => { this.query = s; this.filter(); })
+        .fontColor('#EFF6FF').backgroundColor('#172434').onChange((s: string) => {
+          this.query = s; this.contentMode = false; this.contentMessage = ''; this.filter();
+        })
       Row({ space: 5 }) {
-        this.button(this.filesOnly ? '含目录' : '仅文件', () => { this.filesOnly = !this.filesOnly; this.filter(); })
-        this.button(this.byName ? '按大小' : '按路径', () => { this.byName = !this.byName; this.filter(); })
+        this.button(this.filesOnly ? '含目录' : '仅文件', () => { this.contentMode = false; this.filesOnly = !this.filesOnly; this.filter(); })
+        this.button(this.byName ? '按大小' : '按路径', () => { this.contentMode = false; this.byName = !this.byName; this.filter(); })
+        this.button('搜内容', () => { this.searchContents(); }, !!this.scan && !this.contentMode)
         Blank()
         Text(`${this.count} 项`).fontColor('#9EB3CA').fontSize(13)
       }.width('100%')
+      if (this.contentMessage) { Text(this.contentMessage).fontSize(12).fontColor('#A6CDEA').width('100%') }
       List({ scroller: this.scroll }) {
         ForEach(this.visible, (row: ScanRow) => {
           ListItem() {
