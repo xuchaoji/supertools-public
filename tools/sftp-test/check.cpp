@@ -146,6 +146,21 @@ int main(int argc, char **argv) {
         return s.substr(at + 10, 64);
     };
     string name = path + "/脚本.sh";
+    auto pairHash = ex("digest", file, "sha256", open("input", O_RDONLY));
+    const auto localDigest = digest(pairHash);
+    assert(pairHash.find("\"data\":\"" + localDigest + "\"") != string::npos);
+    {
+        fstream changed("output", ios::in | ios::out | ios::binary);
+        char b;
+        changed.read(&b,1);
+        changed.seekp(0);
+        changed.put(b ^ 1);
+        changed.flush();
+        auto mismatch = ex("digest", file, "sha256", open("output", O_RDONLY));
+        assert(digest(mismatch) != localDigest && mismatch.find(localDigest) != string::npos);
+        changed.seekp(0);
+        changed.put(b);
+    }
     assert(ex("space", path).find("\"capacity\":0,") == string::npos);
     const string tail = ex("range", file, "tail");
     assert(tail.find("\"offset\":2031627") != string::npos);

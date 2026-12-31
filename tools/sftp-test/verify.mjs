@@ -1,0 +1,21 @@
+import {strict as assert} from 'node:assert';
+import {stripTypeScriptTypes} from 'node:module';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../../main/src/main/ets/ssh/SftpVerify.ets',import.meta.url),'utf8');
+let closes=0;
+globalThis.fs={OpenMode:{READ_ONLY:0,NOFOLLOW:8},open:async()=>({fd:10}),close:async()=>{closes++},stat:async()=>({mtime:3,size:4})};
+const {verifyContents}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(src.replace(/^import .*$/gm,''))+'\n//# sourceURL=SftpVerify.js').toString('base64'));
+const files=['equal','mismatch','failed','otherTime'].map(name=>({path:'/left/'+name,mtime:3,size:4,dir:false,link:false}));
+const remote=files.map(row=>({...row,path:row.path.replace('/left/','/right/'),mtime:row.path.endsWith('Time')?1:3}));
+const channel={request:async(op,path,arg,fd)=>{
+ assert.equal(op,'digest');assert.equal(arg,'sha256');assert.equal(fd,10);
+ if(path.endsWith('failed'))throw Error('denied');
+ return {path,digest:'a'.repeat(64),data:(path.endsWith('mismatch')?'b':'a').repeat(64),meta:remote.find(x=>x.path===path)};
+}};
+const ops=[{key:'otherTime',kind:'upload'}];
+const run=(l,r,stop=false)=>verifyContents(channel,l,'/left',r,'/right',ops,()=>{},()=>stop);
+assert.deepEqual(await run(files,remote),{checked:3,failed:1});assert.equal(closes,4);
+assert.deepEqual(ops.map(x=>[x.key,x.kind]),[['mismatch','conflict'],['failed','conflict']]);
+await assert.rejects(run(files,remote,true),/停止/);
+await assert.rejects(run(Array(41).fill(files[0]),remote),/上限/);
+assert.equal(closes,4);console.log('Deep sync: hidden mismatch, metadata-only change, refusal, stop, limits and fd cleanup passed');

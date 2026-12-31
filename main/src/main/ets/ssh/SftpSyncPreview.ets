@@ -3,7 +3,7 @@ import { fileUri, picker } from '@kit.CoreFileKit';
 import { absolute, BrowserChannel, unitSize } from './SftpBrowser';
 import { additions, difference, downloads, LocalTreeSource, pullUpdates, RemoteTreeSource, SyncNode, SyncOp, tree, updates } from './SftpSync';
 import { TransferItem, SftpQueue } from './SftpQueue';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { verifyContents } from './SftpVerify';
 
 @ComponentV2
 export struct SftpSyncPreview {
@@ -32,6 +32,8 @@ export struct SftpSyncPreview {
   private pullOps: SyncOp[] = [];
   private remoteNodes: SyncNode[] = [];
   @Local private hashState: string = '';
+  @Local private deep: boolean = false;
+  private stopHash: boolean = false;
 
   aboutToDisappear(): void { this.mounted = false; this.runId++; }
 
@@ -39,6 +41,8 @@ export struct SftpSyncPreview {
     const id = ++this.runId;
     this.busy = true;
     this.onReading(true);
+    this.stopHash = false;
+    this.hashState = '';
     this.ops = [];
     this.uploadOps = [];
     this.downloadOps = [];
@@ -58,22 +62,11 @@ export struct SftpSyncPreview {
       const key = JSON.stringify([root, this.folder]);
       const previous = this.queue.previous(key);
       const ops = difference(local, root, remote, this.folder, previous);
-      // Hash only timestamp/size-equal ordinary files that would otherwise look unchanged.
-      const candidates = ops.filter((op: SyncOp) => op.kind === 'conflict' && op.left && op.right &&
-        op.size <= 256 * 1024 * 1024).slice(0, 40);
-      if (candidates.length) {
-        this.hashState = `正在校验 ${candidates.length} 个候选文件…`;
-        for (const op of candidates) {
-          if (!this.mounted || id !== this.runId) return;
-          const file = await fs.open(op.left, fs.OpenMode.READ_ONLY);
-          try {
-            const digest = await this.channel.hashFile(file.fd);
-            if (digest) {
-              // A server digest is only advisory here; do not auto-resolve metadata conflicts.
-              this.hashState = `已完成 ${candidates.indexOf(op) + 1} / ${candidates.length} 个摘要校验`;
-            }
-          } finally { await fs.close(file); }
-        }
+      if (this.deep) {
+        const report = await verifyContents(this.channel, local, root, remote, this.folder, ops,
+          (n: number) => { this.hashState = `正在读取并核对第 ${n} 个文件…`; },
+          () => !this.mounted || id !== this.runId || this.stopHash);
+        this.hashState = `SHA-256 已核对 ${report.checked} 个 · 失败 ${report.failed} 个`;
       }
       if (!ops.length) this.queue.remember(key, local, remote);
       this.localNodes = local;
@@ -96,7 +89,7 @@ export struct SftpSyncPreview {
       }
       this.ops = ops.slice(0, 200);
       this.counts = `本机 ${local.length} 项 · 远端 ${remote.length} 项；差异 ${ops.length} 项（修改 ${changed}，单侧缺少 ${missing}），待更新 ${unitSize(bytes)}`;
-      this.state = ops.length ? '仅预览差异，尚未写入或删除任何文件' : '目录结构和文件元数据一致（未比较内容摘要）';
+      this.state = ops.length ? '仅预览差异，尚未写入或删除任何文件' : this.deep ? '目录一致，已核验同大小文件' : '目录结构和文件元数据一致（未比较内容摘要）';
     } catch (e) {
       if (this.mounted && id === this.runId) this.state = (e as Error).message || '对比失败';
     } finally {
@@ -260,6 +253,18 @@ export struct SftpSyncPreview {
       }.width('100%')
       Text(`远端 ${this.server} · ${this.folder}`).width('100%').fontSize(12).fontColor('#79D5FF').maxLines(2)
       Text(`本机 ${this.localRoot || '未选择'}`).width('100%').fontSize(12).fontColor('#9EB3CA').maxLines(2)
+      Row({ space: 6 }) {
+        Text('SHA-256 深度对比 · 最多 40 个同大小文件，合计 256 MiB').layoutWeight(1).fontSize(12).fontColor('#AABBD0')
+        if (this.busy && this.deep) {
+          Button('停止').height(30).fontSize(12).onClick(() => { this.stopHash = true; })
+        } else {
+          Toggle({ type: ToggleType.Switch, isOn: this.deep }).enabled(!this.busy)
+            .onChange((enabled: boolean) => {
+              this.deep = enabled;
+              if (this.localRoot) this.compare(this.localRoot);
+            })
+        }
+      }.width('100%')
       Text(this.state).width('100%').fontSize(13).fontColor('#E0C48A')
       Text(this.counts).width('100%').fontSize(13).fontColor('#D5E5F5')
       if (this.hashState) { Text(this.hashState).width('100%').fontSize(12).fontColor('#9AD6F5') }
@@ -289,7 +294,7 @@ export struct SftpSyncPreview {
           }
         }, (op: SyncOp) => `${op.kind}:${op.key}`)
       }.width('100%').layoutWeight(1)
-      Text('大小与时间一致时记住本会话最近一组基线。冲突不覆盖，不自动删除，不校验内容摘要。').fontSize(12).fontColor('#95AECA')
+      Text('大小与时间一致时记住本会话最近一组基线。冲突不覆盖，不自动删除。深度对比会读取远端文件，消耗流量。').fontSize(12).fontColor('#95AECA')
     }.width('100%').height('100%').padding(12).backgroundColor('#0C121B')
   }
 }

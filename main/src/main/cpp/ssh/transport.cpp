@@ -1289,6 +1289,47 @@ private:
         out.digest = std::move(updated);
     }
 
+    // Hash both descriptors in the worker, never materialize a whole file in ArkTS.
+    void compareDigest(const Connection::Request &req, FileResult &out)
+    {
+        struct stat before{}, after{};
+        if (fstat(req.fd, &before) || !S_ISREG(before.st_mode) || before.st_size < 0 ||
+            before.st_size > 256 * 1024 * 1024) throw FileError{"仅支持 256 MiB 以内普通文件"};
+        const auto remote = statPath(req.path);
+        if ((remote.flags & FULL_ATTR) != FULL_ATTR || !LIBSSH2_SFTP_S_ISREG(remote.permissions) ||
+            remote.filesize != static_cast<uint64_t>(before.st_size)) throw FileError{"文件大小或类型已变更"};
+        openRemote(req.path, LIBSSH2_SFTP_OPENFILE, LIBSSH2_FXF_READ);
+        if (!sameVersion(remote, statOpen())) throw FileError{"远端文件已变化"};
+        using Hash = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
+        Hash local(EVP_MD_CTX_new(), EVP_MD_CTX_free), server(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+        if (!local || !server || EVP_DigestInit_ex(local.get(), EVP_sha256(), nullptr) != 1 ||
+            EVP_DigestInit_ex(server.get(), EVP_sha256(), nullptr) != 1) throw FileError{"无法初始化摘要"};
+        std::vector<char> chunk(32768);
+        for (off_t pos = 0; pos < before.st_size;) {
+            transferCheckpoint();
+            const auto length = std::min<off_t>(before.st_size - pos, chunk.size());
+            auto n = fileCall([&] { return libssh2_sftp_read(handle, chunk.data(), length); }, "读取远端摘要失败");
+            if (!n || EVP_DigestUpdate(server.get(), chunk.data(), n) != 1) throw FileError{"远端文件截断或摘要失败"};
+            for (ssize_t used = 0; used < n;) {
+                auto got = pread(req.fd, chunk.data(), n-used, pos+used);
+                if (got < 0 && errno == EINTR) continue;
+                if (got <= 0 || EVP_DigestUpdate(local.get(), chunk.data(), got) != 1) throw FileError{"本机摘要读取失败"};
+                used += got;
+            }
+            pos += n;
+        }
+        if (fstat(req.fd, &after) || before.st_size != after.st_size || before.st_mtim.tv_sec != after.st_mtim.tv_sec ||
+            before.st_mtim.tv_nsec != after.st_mtim.tv_nsec || !sameVersion(remote, statOpen()) ||
+            !sameVersion(remote, statPath(req.path))) throw FileError{"校验期间文件已变更"};
+        unsigned char a[EVP_MAX_MD_SIZE], b[EVP_MAX_MD_SIZE];
+        unsigned int na = 0, nb = 0;
+        if (EVP_DigestFinal_ex(local.get(),a,&na) != 1 || EVP_DigestFinal_ex(server.get(),b,&nb) != 1 ||
+            na != 32 || nb != 32) throw FileError{"计算摘要失败"};
+        out.meta = attributes(remote);
+        out.digest = hexBytes(a, na);
+        out.data = hexBytes(b, nb);
+    }
+
     void processFiles()
     {
         std::unique_ptr<Connection::Request> request;
@@ -1309,19 +1350,8 @@ private:
                 return files ? 0 : libssh2_session_last_errno(session);
             }, unavailable);
             if (!files) throw FileError{unavailable};
-            if (request->op == "digest") {
-                struct stat info{};
-                if (fstat(request->fd, &info) || !S_ISREG(info.st_mode) || info.st_size > 256 * 1024 * 1024)
-                    throw FileError{"仅支持 256 MiB 以内普通文件"};
-                std::vector<char> bytes(static_cast<size_t>(info.st_size));
-                for (size_t at = 0; at < bytes.size();) {
-                    auto n = pread(request->fd, bytes.data() + at, bytes.size() - at, at);
-                    if (n < 0 && errno == EINTR) continue;
-                    if (n <= 0) throw FileError{"读取本地文件失败"};
-                    at += n;
-                }
-                out.digest = digestOf(bytes);
-            } else if (request->op == "list") out.entries = listFiles(path, out.skipped);
+            if (request->op == "digest") compareDigest(*request, out);
+            else if (request->op == "list") out.entries = listFiles(path, out.skipped);
             else if (request->op == "mkdir") {
                 fileCall([&] { return libssh2_sftp_mkdir(files, path.c_str(), 0700); }, "创建失败，目录可能已存在或无权限");
             } else if (request->op == "upload" || request->op == "download") transfer(*request);

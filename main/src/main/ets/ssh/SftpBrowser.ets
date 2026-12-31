@@ -22,6 +22,7 @@ export interface FileReply {
   meta: FileMeta;
   skipped?: number;
   data?: string;
+  digest?: string;
   offset?: number;
   capacity?: number;
   available?: number;
@@ -163,30 +164,6 @@ export class BrowserChannel {
   close(): void {
     this.closed = true;
     if (this.abort) this.abort();
-  }
-
-  hashFile(fd: number): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
-      if (this.closed || this.abort || !Number.isInteger(fd) || fd < 0) {
-        reject(new Error('连接或文件不可用')); return;
-      }
-      if (!ssh.sftpEx(this.id, 'digest', '', 'sha256', fd)) {
-        reject(new Error('摘要请求未接受')); return;
-      }
-      const timer = setInterval(() => {
-        try {
-          const raw: string = ssh.sftpPoll(this.id);
-          if (!raw) return;
-          clearInterval(timer); this.abort = null;
-          const reply = JSON.parse(raw) as FileReply;
-          if (reply.error || !reply.digest) reject(new Error(reply.error || '文件摘要失败'));
-          else resolve(reply.digest);
-        } catch (_) {
-          clearInterval(timer); this.abort = null; reject(new Error('无法读取文件摘要'));
-        }
-      }, 75);
-      this.abort = () => { clearInterval(timer); this.abort = null; reject(new Error('面板已关闭')); };
-    });
   }
 
   request(op: string, path: string, arg: string = '', fd: number = -1): Promise<FileReply> {
