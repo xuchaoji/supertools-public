@@ -29,6 +29,16 @@ export function difference(left: SyncNode[], right: SyncNode[]): SyncOp[] {
   return ops;
 }
 
+// Addition-only transfer safety: never include existing targets, changed files or links.
+export function additions(local: SyncNode[], remote: SyncNode[], ops: SyncOp[]): SyncOp[] {
+  const l = new Map<string, SyncNode>();
+  for (const node of local) l.set(node.path, node);
+  const r = new Set<string>();
+  for (const node of remote) r.add(node.path);
+  return ops.filter((op: SyncOp) => op.kind === 'rightMissing' && !r.has(op.path) &&
+    !!l.get(op.path) && !l.get(op.path)!.link && l.get(op.path)!.size === op.size);
+}
+
 // Validate adapter output as well as requests. Never follow links or accept unrooted paths.
 export async function tree(source: SyncSource, root: string): Promise<SyncNode[]> {
   if (!root || absolute(root) !== root || root === '/') throw new Error('请选用有效且有权限访问的根目录');

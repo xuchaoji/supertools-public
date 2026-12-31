@@ -936,7 +936,8 @@ export struct SftpPanel {
         this.remotePane()
       }.width('100%').height('100%').enabled(!this.analysis && !this.syncMode).onAreaChange((_old, area) => { this.paired = Number(area.width) >= 740; })
       if (this.syncMode) {
-        SftpSyncPreview({ channel: this.channel, folder: this.folder, server: this.server,
+        SftpSyncPreview({ channel: this.channel, folder: this.folder, server: this.server, queue: this.queue,
+          onStarted: () => { this.syncMode = false; this.showQueue = true; },
           onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
           onExit: () => { if (!this.busy) this.syncMode = false; } })
           .width('100%').height('100%')

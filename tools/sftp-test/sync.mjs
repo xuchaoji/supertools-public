@@ -4,7 +4,7 @@ import {strict as assert} from 'node:assert';
 const src=name=>readFileSync(new URL(`../../main/src/main/ets/ssh/${name}.ets`,import.meta.url),'utf8').replace(/^import .*$/gm,'');
 const code=stripTypeScriptTypes(src('SftpBrowser')+'\n'+src('SftpSync'));
 const mod=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-const {tree,difference,equalTree}=mod;
+const {tree,difference,equalTree,additions}=mod;
 const root={path:'/srv',dir:true,size:0,mtime:0,link:false};
 const children={'/srv':[
   {path:'/srv/a',dir:true,size:0,mtime:1,link:false},
@@ -18,6 +18,7 @@ const right=[{path:'/srv/a',dir:true,size:0,mtime:1,link:false},
   {path:'/srv/b.sh',dir:false,size:3,mtime:4,link:false}];
 assert.deepEqual(difference(treeA,right).map(x=>({kind:x.kind,path:x.path})),[
   {kind:'rightMissing',path:'/srv/a/c'},{kind:'download',path:'/srv/b.sh'}]);
+assert.deepEqual(additions(treeA,right,difference(treeA,right)).map(x=>x.path),['/srv/a/c']);
 // Deletions are visible, never auto-applied.
 const second=[{path:'/srv/a',dir:false,size:5,mtime:2,link:false}];
 await assert.rejects(tree({root:async()=>root,list:async p=>p==='/srv'?[children['/srv'][0]]:[root]},'/srv'),/不安全/);
