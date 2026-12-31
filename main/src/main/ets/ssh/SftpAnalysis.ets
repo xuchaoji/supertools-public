@@ -61,7 +61,8 @@ export struct SftpAnalysis {
           const part = await this.channel.request('range', row.path, '0');
           const bytes = part.data ? new util.Base64Helper().decodeSync(part.data) : new Uint8Array(0);
           // Never follow a path that changed type after the scan.
-          if ((part.meta.mode & 0xf000) !== 0x8000 || part.offset !== 0) continue;
+          if ((part.meta.mode & 0xf000) !== 0x8000 || part.offset !== 0 ||
+            part.meta.size !== row.size || part.meta.mtime !== row.mtime) continue;
           text = bytes.length ? util.TextDecoder.create('utf-8').decodeWithStream(bytes) : '';
         } catch (_) { continue; }
         read++;
