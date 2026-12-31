@@ -8,6 +8,11 @@ fingerprint = 'SHA256:' + base64.b64encode(hashlib.sha256(key.asbytes()).digest(
 pw = secrets.token_hex(24)
 
 class Server(p.ServerInterface):
+    def check_channel_direct_tcpip_request(self, channel_id, origin, dest):
+        if dest == ('fixture.invalid', 22):
+            self.direct = channel_id
+            return p.OPEN_SUCCEEDED
+        return p.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def check_auth_password(self, u, v):
         return p.AUTH_SUCCESSFUL if u == 't' and v == pw else p.AUTH_FAILED
@@ -59,6 +64,11 @@ class Server(p.ServerInterface):
         return True
 exe = os.path.abspath('check')
 for only in (False, True):
+    jumping = bool(os.getenv('TEST_JUMP'))
+    if jumping and only:
+        continue
+    inner_key = p.RSAKey.generate(2048)
+    inner_hash = 'SHA256:' + base64.b64encode(hashlib.sha256(inner_key.asbytes()).digest()).decode().rstrip('=')
     with tempfile.TemporaryDirectory() as d:
         os.chdir(d)
         pathlib.Path('input').write_bytes(os.urandom(2097163))
@@ -68,7 +78,7 @@ for only in (False, True):
         sock.settimeout(8)
         kind = (1 if only else 2) if os.getenv('TEST_PROXIES') else 0
         client = subprocess.Popen([exe, str(sock.getsockname()[1]), fingerprint, d] + (['only'] if only else []),
-                                  env=dict(os.environ, TEST_SFTP_PW=pw, TEST_PROXY=str(kind)))
+                                  env=dict(os.environ, TEST_SFTP_PW=pw, TEST_PROXY=str(kind), JUMP_FINGERPRINT=inner_hash))
         conn = sock.accept()[0]
         conn.settimeout(8)
         if kind == 1:
@@ -83,7 +93,20 @@ for only in (False, True):
             conn.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
         t = p.Transport(conn)
         t.add_server_key(key)
-        t.start_server(server=Server())
+        server = Server()
+        t.start_server(server=server)
+        if jumping:
+            terminal = t.accept(12)
+            direct = t.accept(12)
+            assert direct and direct.chanid == server.direct
+            inner = p.Transport(direct)
+            inner.add_server_key(inner_key)
+            inner.start_server(server=Server())
+            assert client.wait(timeout=28) == 0
+            inner.close()
+            t.close()
+            sock.close()
+            continue
         assert client.wait(timeout=90) == 0
         t.close()
         sock.close()

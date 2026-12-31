@@ -685,7 +685,10 @@ struct SshPage {
             if (this.sessions.length > 0) {
               this.hostChips()
             }
-            SshHosts({ reconnect: this.reconnect, onConnect: (config: SshConnect) => this.connect(config),
+            SshHosts({ reconnect: this.reconnect,
+              gateways: this.sessions.filter((g: SshSession) => g.state === 'ready' && !g.filesOnly && !g.target.jumpId &&
+                !this.queues.get(g.id)?.running && !this.sessions.some((t: SshSession) => t.state !== 'closed' && t.target.jumpId === g.id)),
+              onConnect: (config: SshConnect) => this.connect(config),
               bindBack: (handler: (() => boolean) | null) => { this.hostsBack = handler; } })
               .width('100%').layoutWeight(1)
           }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })

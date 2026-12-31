@@ -1,5 +1,6 @@
 export const start: (id: number, host: string, port: number) => void;
 export const startFiles: (id: number, host: string, port: number) => void;
+export const startJump: (id: number, host: string, port: number, files: number, gateway: number) => void;
 export const startProxy: (id: number, host: string, port: number, files: number, proxy: string, proxyPort: number, kind: number) => void;
 export const sftpEx: (id: number, op: string, path: string, arg: string, fd: number) => boolean;
 export const auth: (id: number, user: string, password: string, key: string) => void;

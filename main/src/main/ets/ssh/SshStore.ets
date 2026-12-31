@@ -17,6 +17,7 @@ export interface SshConnect {
   proxyHost?: string;
   proxyPort?: number;
   proxyKind?: number;
+  jumpId?: number;
 }
 
 interface VaultRef {
@@ -180,7 +181,7 @@ function connection(target: SshConnect, secret: VaultRecord, useKey: boolean): S
     (secret.key.length > 0) !== useKey) throw new Error('mismatch');
   return { host: target.host, port: target.port, user: target.user, hostId: target.hostId,
     label: target.label, key: secret.key, password: secret.password, filesOnly: target.filesOnly,
-    proxyHost: target.proxyHost, proxyPort: target.proxyPort, proxyKind: target.proxyKind };
+    proxyHost: target.proxyHost, proxyPort: target.proxyPort, proxyKind: target.proxyKind, jumpId: target.jumpId };
 }
 
 // Both windows share Preferences. Serialize read-modify-write operations, including ready callbacks.

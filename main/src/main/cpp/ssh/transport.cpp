@@ -245,7 +245,7 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     if (op == "chmod" && (arg.size() < 3 || arg.size() > 4 || arg.find_first_not_of("01234567") != std::string::npos)) return false;
     if (op == "saveEdit" && (arg.size() != 64 || arg.find_first_not_of("0123456789abcdef") != std::string::npos)) return false;
     std::lock_guard<std::mutex> lock(mutex);
-    if (stop || phase != Phase::Ready || transferring || commandQueued || !result.empty()) return false;
+    if (stop || phase != Phase::Ready || transferring || commandQueued || jumpActive || !result.empty()) return false;
     auto request = std::make_unique<Request>();
     request->op = std::move(op);
     request->path = std::move(path);
@@ -273,7 +273,7 @@ bool Connection::shell(std::string command)
 {
     if (command.empty() || command.size() > 4096 || command.find('\0') != std::string::npos) return false;
     std::lock_guard<std::mutex> lock(mutex);
-    if (stop || phase != Phase::Ready || transferring || commandQueued || !commandResult.empty())
+    if (stop || phase != Phase::Ready || transferring || commandQueued || jumpActive || !commandResult.empty())
         return false;
     pendingCommand = std::move(command);
     commandQueued = true;
@@ -312,10 +312,37 @@ void Connection::start(std::string host, int port, bool onlyFiles, std::string p
     thread = std::thread(&Connection::run, this, std::move(host), port);
 }
 
+Connection::Tunnel::~Tunnel()
+{
+    if (fd >= 0) ::close(fd);
+}
+
+bool Connection::startVia(Connection &gateway, std::string host, int port, bool onlyFiles)
+{
+    if (host.empty() || port < 1 || port > 65535 || &gateway == this || thread.joinable()) return false;
+    std::lock_guard<std::mutex> lock(gateway.mutex);
+    if (gateway.stop || gateway.phase != Phase::Ready || gateway.filesOnly || gateway.jumpActive ||
+        gateway.transferring || gateway.commandQueued || gateway.proxyKind == 3) return false;
+    auto link = std::make_unique<Tunnel>();
+    link->host = host;
+    link->port = port;
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair)) return false;
+    link->fd = pair[0];
+    inbound = pair[1];
+    filesOnly = onlyFiles;
+    proxyKind = 3;
+    thread = std::thread(&Connection::run, this, std::move(host), port);
+    gateway.jump = std::move(link);
+    gateway.jumpActive = true;
+    return true;
+}
+
 Connection::~Connection()
 {
     cancel();
     if (thread.joinable()) thread.join();
+    if (inbound >= 0) ::close(inbound);
 }
 
 void Connection::cancel()
@@ -452,7 +479,9 @@ public:
         if (init || !(session = libssh2_session_init_ex(nullptr, nullptr, nullptr, this))) throw "SSH 初始化失败";
         libssh2_session_flag(session, LIBSSH2_FLAG_SIGPIPE, 0);
         libssh2_session_set_blocking(session, 0);
-        if (owner.proxyKind) {
+        if (owner.proxyKind == 3) {
+            fd = std::exchange(owner.inbound, -1);
+        } else if (owner.proxyKind) {
             if (owner.proxyHost.empty() || owner.proxyPort <= 0 || owner.proxyPort > 65535 ||
                 (owner.proxyKind != 1 && owner.proxyKind != 2)) throw "代理设置无效";
             connectTo(owner.proxyHost, owner.proxyPort);
@@ -1375,10 +1404,67 @@ private:
         owner.commandQueued = false;
     }
 
+    std::unique_ptr<Connection::Tunnel> tunnel;
+    LIBSSH2_CHANNEL *forward = nullptr;
+    std::string buffered;
+
+    void endTunnel()
+    {
+        tunnel.reset();
+        buffered.clear();
+        if (forward) {
+            retry([&] { return libssh2_channel_free(forward); }, "跳板关闭失败", true);
+            forward = nullptr;
+        }
+        std::lock_guard<std::mutex> lock(owner.mutex);
+        owner.jumpActive = false;
+    }
+
+    void forwardTurn()
+    {
+        if (!tunnel) {
+            std::lock_guard<std::mutex> lock(owner.mutex);
+            if (!owner.jump) return;
+            tunnel = std::move(owner.jump);
+        }
+        if (!forward) {
+            auto until = Clock::now() + 15s;
+            for (;;) {
+                check(until);
+                forward = libssh2_channel_direct_tcpip(session, tunnel->host.c_str(), tunnel->port);
+                if (forward) break;
+                if (libssh2_session_last_errno(session) != AGAIN) { endTunnel(); return; }
+                waitSocket();
+            }
+        }
+        char bytes[32768];
+        auto n = ::recv(tunnel->fd, bytes, sizeof(bytes), 0);
+        if (!n || (n < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) { endTunnel(); return; }
+        auto until = Clock::now() + 20s;
+        for (ssize_t sent = 0; sent < n;) {
+            check(until);
+            auto count = libssh2_channel_write(forward, bytes + sent, n - sent);
+            if (count > 0) sent += count;
+            else if (!count || count == AGAIN) waitSocket();
+            else { endTunnel(); return; }
+        }
+        if (buffered.empty()) {
+            auto count = libssh2_channel_read(forward, bytes, sizeof(bytes));
+            if (count > 0) buffered.assign(bytes, count);
+            else if (count != AGAIN && (count < 0 || libssh2_channel_eof(forward))) { endTunnel(); return; }
+        }
+        if (!buffered.empty()) {
+            auto count = ::send(tunnel->fd, buffered.data(), buffered.size(), MSG_NOSIGNAL);
+            if (count > 0) buffered.erase(0, count);
+            else if (count < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) endTunnel();
+        }
+    }
+
     void pump()
     {
         nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
         while (!owner.stop) {
+            forwardTurn();
             processFiles();
             processCommand();
             keepAlive();
@@ -1393,7 +1479,11 @@ private:
                 if (event.revents & LIBSSH2_POLLFD_POLLIN) waitSocket(25);
                 continue;
             }
-            if (!terminalTurn(true)) return;
+            if (!terminalTurn(!tunnel)) return;
+            if (tunnel) {
+                pollfd events[2] = {{fd, POLLIN, 0}, {tunnel->fd, static_cast<short>(POLLIN | (buffered.empty() ? 0 : POLLOUT)), 0}};
+                ::poll(events, 2, 5);
+            }
         }
     }
 
@@ -1440,6 +1530,7 @@ void Connection::run(const std::string &host, int port)
     }
     std::lock_guard<std::mutex> lock(mutex);
     phase = Phase::Closed;
+    jump.reset();
     pending.reset();
     if (transferring) result = fileReply(error ? error : "SSH 连接已关闭");
     credentials.reset();

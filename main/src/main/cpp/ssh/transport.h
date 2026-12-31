@@ -46,6 +46,7 @@ public:
     bool transferControl(int command);
     bool shell(std::string command);
     std::string shellPoll();
+    bool startVia(Connection &gateway, std::string host, int port, bool onlyFiles);
 
 private:
     friend class Worker;
@@ -62,6 +63,14 @@ private:
     bool filesOnly = false;
     std::string proxyHost;
     int proxyPort = 0, proxyKind = 0;
+    struct Tunnel {
+        int fd = -1, port = 0;
+        std::string host;
+        ~Tunnel();
+    };
+    int inbound = -1;
+    bool jumpActive = false;
+    std::unique_ptr<Tunnel> jump;
     std::string result;
     std::string pendingCommand, commandResult;
     bool commandQueued = false;

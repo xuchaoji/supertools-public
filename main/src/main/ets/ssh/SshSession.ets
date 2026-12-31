@@ -37,10 +37,11 @@ export class SshSession {
     this.filesOnly = config.filesOnly === true;
     this.target = { hostId: config.hostId, host: config.host, port: config.port, user: config.user,
       label: config.label, key: '', password: '', filesOnly: this.filesOnly,
-      proxyKind: config.proxyKind, proxyHost: config.proxyHost, proxyPort: config.proxyPort };
+      proxyKind: config.proxyKind, proxyHost: config.proxyHost, proxyPort: config.proxyPort, jumpId: config.jumpId };
     this.pending = config;
     try {
-      if (config.proxyKind) ssh.startProxy(this.id, config.host, config.port, this.filesOnly ? 1 : 0,
+      if (config.proxyKind === 3) ssh.startJump(this.id, config.host, config.port, this.filesOnly ? 1 : 0, config.jumpId || 0);
+      else if (config.proxyKind) ssh.startProxy(this.id, config.host, config.port, this.filesOnly ? 1 : 0,
         config.proxyHost || '', config.proxyPort || 0, config.proxyKind);
       else if (this.filesOnly) ssh.startFiles(this.id, config.host, config.port);
       else ssh.start(this.id, config.host, config.port);

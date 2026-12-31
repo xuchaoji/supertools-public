@@ -4,11 +4,14 @@ import { GlassCard } from '../components/GlassCard';
 import { ImmersiveStyles } from '../utils/ImmersiveStyles';
 import { Toast } from '../utils/Toast';
 import { ToolLayout } from '../utils/ToolLayout';
+import { SshSession } from './SshSession';
 import { pickPrivateKey, privateKeyText, SshConnect, SshHost, SshIdentity, SshStore } from './SshStore';
 
 @ComponentV2
 export struct SshHosts {
   @Param reconnect: SshConnect | null = null;
+  @Param gateways: SshSession[] = [];
+  @Local jumpId: number = -1;
   @Event bindBack: (handler: (() => boolean) | null) => void = () => {};
   @Event onConnect: (config: SshConnect) => void = () => {};
   @Local rows: SshHost[] = [];
@@ -72,6 +75,7 @@ export struct SshHosts {
       this.username = target.user;
     }
     this.proxyKind = target.proxyKind || 0;
+    this.jumpId = target.jumpId || -1;
     this.proxyHost = target.proxyHost || '';
     this.proxyPort = target.proxyPort ? target.proxyPort.toString() : '';
   }
@@ -151,6 +155,7 @@ export struct SshHosts {
   private edit(row: SshHost | null, filesOnly: boolean = false): void {
     this.filesOnly = filesOnly;
     this.proxyKind = 0;
+    this.jumpId = -1;
     this.proxyHost = '';
     this.proxyPort = '';
     this.identityMode = false;
@@ -189,12 +194,14 @@ export struct SshHosts {
       config = await this.store.savedConnection(row);
       config.filesOnly = filesOnly;
       config.proxyKind = via?.proxyKind;
+      config.jumpId = via?.jumpId;
       config.proxyHost = via?.proxyHost;
       config.proxyPort = via?.proxyPort;
     } catch (_) {
       if (this.active) {
         this.edit(row, filesOnly);
         this.proxyKind = via?.proxyKind || 0;
+        this.jumpId = via?.jumpId || -1;
         this.proxyHost = via?.proxyHost || '';
         this.proxyPort = via?.proxyPort ? via.proxyPort.toString() : '';
         this.clearCredentials();
@@ -326,7 +333,14 @@ export struct SshHosts {
     const config: SshConnect = { host: host, port: port, user: user, password: this.password,
       key: key, label: this.nickname.trim() };
     if (!save) config.filesOnly = this.filesOnly;
-    if (!save && this.proxyKind) {
+    if (!save && this.proxyKind === 3) {
+      if (!this.gateways.some((g: SshSession) => g.id === this.jumpId && g.state === 'ready')) {
+        Toast.show('请先建立 SSH 终端连接，并选择在线跳板');
+        return;
+      }
+      config.proxyKind = 3;
+      config.jumpId = this.jumpId;
+    } else if (!save && this.proxyKind) {
       const proxy = this.proxyHost.trim();
       const viaPort = Number(this.proxyPort);
       if (!/^[A-Za-z0-9._:-]{1,253}$/.test(proxy) || !/^\d{1,5}$/.test(this.proxyPort) || viaPort < 1 || viaPort > 65535) {
@@ -536,13 +550,21 @@ export struct SshHosts {
           this.hint('本次不打开终端，适用于只允许 SFTP 的账户。')
         }
         Row({ space: 6 }) {
-          ForEach(['直连', 'SOCKS5', 'HTTP CONNECT'], (name: string, i: number) => {
+          ForEach(['直连', 'SOCKS5', 'HTTP CONNECT', '跳板'], (name: string, i: number) => {
             Button(name).height(34).fontSize(12).layoutWeight(i === 2 ? 1.6 : 1).padding(0)
               .backgroundColor(this.proxyKind === i ? '#2265BB' : '#405166')
               .onClick(() => { this.proxyKind = i; })
           }, (name: string) => name)
         }.width('100%')
-        if (this.proxyKind) {
+        if (this.proxyKind === 3) {
+          this.hint('选择同窗口已认证的 SSH 终端。跳板需允许转发，一次限一个目标，转发期间跳板本身暂停文件操作。仅本次连接生效。')
+          if (!this.gateways.length) { this.hint('请先连接跳板服务器并返回主机列表。') }
+          ForEach(this.gateways, (gateway: SshSession) => {
+            Button(`${this.jumpId === gateway.id ? '✓ ' : ''}${gateway.target.user}@${gateway.target.host}:${gateway.target.port}`)
+              .width('100%').fontSize(13).height(36).backgroundColor(this.jumpId === gateway.id ? '#2265BB' : '#405166')
+              .onClick(() => { this.jumpId = gateway.id; })
+          }, (gateway: SshSession) => gateway.id.toString())
+        } else if (this.proxyKind) {
           Row({ space: 8 }) {
             TextInput({ text: this.proxyHost, placeholder: '代理 IP 或域名' }).layoutWeight(1).maxLength(253)
               .onChange((v: string) => { this.proxyHost = v; })

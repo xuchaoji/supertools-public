@@ -33,6 +33,37 @@ int main(int argc, char **argv) {
     auth->password.bytes.push_back(0);
     assert(c.authenticate(move(auth)));
     event("ready");
+    if (!only && getenv("TEST_JUMP")) {
+        Connection nested;
+        assert(nested.startVia(c, "fixture.invalid", 22, true));
+        Connection duplicate;
+        assert(!duplicate.startVia(c, "fixture.invalid", 22, true));
+        bool ready = false;
+        for (int i = 0; i < 1800 && !ready; ++i) {
+            const auto msg = nested.pollEvent();
+            if (msg.find("\"type\":\"fingerprint\"") != string::npos) {
+                assert(msg.find(getenv("JUMP_FINGERPRINT")) != string::npos);
+                auto inner = make_unique<Credentials>();
+                inner->user.bytes = {'t',0};
+                inner->password.bytes.assign(pw.begin(),pw.end());
+                inner->password.bytes.push_back(0);
+                assert(nested.authenticate(std::move(inner)));
+            }
+            if (msg.find("\"type\":\"error\"") != string::npos) cerr << msg << endl;
+            ready = msg.find("\"type\":\"ready\"") != string::npos;
+            usleep(10000);
+        }
+        assert(ready && nested.sftp("list", ".", -1));
+        string response;
+        for (int i=0; i<500 && response.empty(); ++i) {
+            response = nested.sftpPoll(); usleep(10000);
+        }
+        assert(response.find("\"error\":\"\"") != string::npos);
+        nested.cancel();
+        cout << "Jump host inner fingerprint and SFTP OK" << endl;
+        c.cancel();
+        return 0;
+    }
     auto op = [&](string cmd, string path, int fd = -1, bool ok = true) {
         assert(c.sftp(cmd, path, fd));
         if (fd >= 0)
