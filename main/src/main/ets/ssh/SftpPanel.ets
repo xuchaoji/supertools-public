@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { fileUri, picker } from '@kit.CoreFileKit';
 import { SftpTree } from './SftpTree';
+import { SftpPreview } from './SftpPreview';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
   filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
@@ -25,6 +26,9 @@ export struct SftpPanel {
   @Local private treePlan: SftpTree | null = null;
   @Param hostKey: string = '';
   @Param filesOnly: boolean = false;
+  @Param activePage: boolean = true;
+  @Event insertPath: (path: string) => void = () => {};
+  @Local private preview: string = '';
   @Param refreshToken: number = 0;
   @Event onExit: () => void = () => {};
   @Event onBusy: (busy: boolean) => void = () => {};
@@ -118,6 +122,7 @@ export struct SftpPanel {
 
   private intercept(): boolean {
     if (this.busy) return true;
+    if (this.preview) { this.preview = ''; return true; }
     if (this.showQueue) { this.showQueue = false; return true; }
     if (this.sheet) this.closeSheet();
     else if (this.selecting) this.endSelection();
@@ -641,6 +646,10 @@ export struct SftpPanel {
         this.key('复制', () => this.prepareMove(false))
       }.width('100%')
       Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
+      this.option('只读预览 · 日志跟踪 · 十六进制', () => {
+        this.preview = joinPath(this.folder, this.current.name);
+        this.closeSheet();
+      }, BLUE)
     }
     Row({ space: 6 }) {
       this.key('重命名', () => this.prompt('重命名', this.current.name))
@@ -649,6 +658,12 @@ export struct SftpPanel {
     }.width('100%')
     this.option('属性与权限', () => this.details(this.current))
     this.option('复制完整路径', () => this.copyText(joinPath(this.folder, this.current.name)))
+    if (!this.filesOnly) {
+      this.option('把路径插入终端…', () => {
+        this.closeSheet();
+        this.insertPath(joinPath(this.folder, this.current.name));
+      })
+    }
     this.option('复制名称', () => this.copyText(this.current.name))
     this.option(isLink(this.current) ? '删除链接本身' : '删除…', () => this.reviewDelete([this.current]), RED)
   }
@@ -863,9 +878,15 @@ export struct SftpPanel {
           this.toolbar()
         }.padding({ top: 5, bottom: 3 }).width('100%').enabled(!!this.folder && !this.busy && !this.queue.running)
       }.width('100%').height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
-        .enabled(!this.sheet && !this.showQueue)
+        .enabled(!this.sheet && !this.showQueue && !this.preview)
       if (this.sheet) { this.overlay() }
       if (this.showQueue) { this.transferCenter() }
+      if (this.preview) {
+        SftpPreview({ channel: this.channel, path: this.preview, activePage: this.activePage,
+          onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
+          onExit: () => { if (!this.busy) this.preview = ''; } })
+          .width('100%').height('100%')
+      }
     }.width('100%').height('100%').backgroundColor(BG)
   }
 }

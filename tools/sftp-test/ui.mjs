@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const store = new Map();
 async function load(name) {
   const source = readFileSync(new URL(`../../main/src/main/ets/ssh/${name}.ets`, import.meta.url), 'utf8');
-  const code = stripTypeScriptTypes(source.replace(/^import .*$/gm, ''));
+  const code = stripTypeScriptTypes(source.split('@ComponentV2')[0].replace(/^import .*$/gm, ''));
   const mocks = `const PreferencesUtil = globalThis.sftpPrefs;
   const util = {TextDecoder:{create:(name,options)=>({decodeWithStream:b=>new TextDecoder(name,options).decode(b)})},
     TextEncoder:class {encodeInto(text){return new TextEncoder().encode(text)}}};`;
@@ -14,6 +14,14 @@ async function load(name) {
 globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSync:key=>store.get(key) };
 const browser = await load('SftpBrowser');
 const text = await load('RemoteEditText');
+const preview = await load('SftpPreview');
+assert.equal(preview.hexDump(new Uint8Array([0,255,16]), 65536).trim(),'00010000  00 ff 10');
+assert.deepEqual(preview.previewLines('a\r\nERRor 1\nwarning','error',true),['ERRor 1']);
+const many = Array.from({length:900},(_,i)=>String(i)).join('\n');
+assert.equal(preview.previewLines(many,'',false).length,900);
+assert.equal(preview.previewLines(many,'',true)[0],'500');
+const long='a'.repeat(2047)+'🐈'+'b'.repeat(3000);
+assert.equal(preview.previewLines(long,'',true).join(''),long);
 delete globalThis.sftpPrefs;
 for(const input of ['', '\ufeff', '中文\r\n🐈\r\n', 'line\rnext', '\ufeffa\nb\r\nc\r', 'no ending']) {
   const bytes = new TextEncoder().encode(input);

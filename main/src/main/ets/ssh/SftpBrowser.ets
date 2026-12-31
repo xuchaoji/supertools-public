@@ -21,6 +21,8 @@ export interface FileReply {
   entries: FileEntry[];
   meta: FileMeta;
   skipped?: number;
+  data?: string;
+  offset?: number;
 }
 
 export interface BookmarkSet {

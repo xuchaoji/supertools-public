@@ -517,6 +517,21 @@ struct SshPage {
           }
           if (s.filesOnly || this.filesId === s.id) {
             SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken, queue: this.queues.get(s.id)!,
+              activePage: this.foreground && !this.editPath,
+              insertPath: (path: string) => {
+                if (s.filesOnly || /[\x00-\x1f\x7f-\x9f]/.test(path)) return;
+                const quoted = "'" + path.split("'").join("'\\''") + "'";
+                this.getUIContext().showAlertDialog({ title: '将路径发送至终端？',
+                  message: `仅适用于 POSIX Shell 空白提示符。请确认当前未运行交互程序。不会发送回车。\n${quoted}`,
+                  primaryButton: { value: '取消', action: () => {} },
+                  secondaryButton: { value: '插入路径', action: () => {
+                    if (s.state === 'ready' && this.active === s.id && this.filesId === s.id && !this.filesBusy) {
+                      this.filesId = -1;
+                      s.send(quoted);
+                    }
+                  } }
+                });
+              },
               hostKey: s.target.hostId ? JSON.stringify([s.target.hostId, s.target.host.toLowerCase(),
                 s.target.port.toString(), s.target.user, s.fingerprint]) : '',
               bindBack: (handler: (() => boolean) | null) => { this.filesBack = handler; },

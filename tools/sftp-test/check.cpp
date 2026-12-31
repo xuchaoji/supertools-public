@@ -113,6 +113,11 @@ int main(int argc, char **argv) {
         return s.substr(at + 10, 64);
     };
     string name = path + "/脚本.sh";
+    const string tail = ex("range", file, "tail");
+    assert(tail.find("\"offset\":2031627") != string::npos);
+    assert(tail.size() < 90000);
+    assert(ex("range", file, "2097163").find("\"data\":\"\"") != string::npos);
+    assert(!c.sftpEx("range", file, "-1", -1));
     string partial = path + "/.sftp-u0123456789abcdef0123456789abcdef.part";
     auto prefix = [](const string &dest, bool wrong) {
         vector<char> bytes(53001);
