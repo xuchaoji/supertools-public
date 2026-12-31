@@ -1,4 +1,6 @@
 export const start: (id: number, host: string, port: number) => void;
+export const startFiles: (id: number, host: string, port: number) => void;
+export const sftpEx: (id: number, op: string, path: string, arg: string, fd: number) => boolean;
 export const auth: (id: number, user: string, password: string, key: string) => void;
 export const answer: (id: number, challengeId: number, text: string) => void;
 export const write: (id: number, input: string) => void;

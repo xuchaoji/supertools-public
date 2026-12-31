@@ -1,0 +1,41 @@
+// Run on Node 24. Exercise the actual ArkTS helpers without a device.
+import { strict as assert } from 'node:assert';
+import { stripTypeScriptTypes } from 'node:module';
+import { readFileSync } from 'node:fs';
+const store = new Map();
+async function load(name) {
+  const source = readFileSync(new URL(`../../main/src/main/ets/ssh/${name}.ets`, import.meta.url), 'utf8');
+  const code = stripTypeScriptTypes(source.replace(/^import .*$/gm, ''));
+  const mocks = `const PreferencesUtil = globalThis.sftpPrefs;
+  const util = {TextDecoder:{create:(name,options)=>({decodeWithStream:b=>new TextDecoder(name,options).decode(b)})},
+    TextEncoder:class {encodeInto(text){return new TextEncoder().encode(text)}}};`;
+  return import('data:text/javascript;base64,'+Buffer.from(mocks+code).toString('base64'));
+}
+globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSync:key=>store.get(key) };
+const browser = await load('SftpBrowser');
+const text = await load('RemoteEditText');
+delete globalThis.sftpPrefs;
+for(const input of ['', '\ufeff', '中文\r\n🐈\r\n', 'line\rnext', '\ufeffa\nb\r\nc\r', 'no ending']) {
+  const bytes = new TextEncoder().encode(input);
+  const parsed = text.parseEdit(bytes);
+  assert.deepEqual(text.editBytes(parsed,parsed.text,false),bytes);
+}
+for (const invalid of [[0],[0xc0,0x80],[0xff],[0xed,0xa0,0x80]]) {
+  assert.throws(()=>text.parseEdit(new Uint8Array(invalid)));
+}
+const mixed = text.parseEdit(new TextEncoder().encode('a\nb\r\n'));
+assert.throws(()=>text.editBytes(mixed,'a\nb',false));
+assert.throws(()=>text.editBytes(mixed,'\ud800',true));
+assert.throws(()=>text.parseEdit(new Uint8Array(2097153)));
+assert.throws(()=>text.parseEdit(new TextEncoder().encode('x'.repeat(530000))),/longLine/);
+for(const name of ['..','.', 'a/b','file\0.txt','a\u202Eaaa','\\test','\n']) assert.equal(browser.validName(name),false);
+assert.equal(browser.absolute('/a/../b'),'');
+assert.equal(browser.joinPath('/','中文 #%.conf'),'/中文 #%.conf');
+assert.equal(browser.symbolic(0o4755),'rwsr-xr-x');
+assert.equal(browser.octal(0o100644),'0644');
+assert.equal(browser.editable({name:'link',mode:0o120777,size:11}),false);
+assert(browser.persistLocations('server1','/etc',['/tmp']));
+assert.equal(browser.locations('server2').last,'');
+assert.equal(browser.locations('server1').last,'/etc');
+assert.equal(browser.persistLocations('','/etc',[]),false);
+console.log('SFTP path, permissions, host isolation and UTF-8 roundtrip passed');

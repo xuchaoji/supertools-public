@@ -1,0 +1,379 @@
+import { webview } from '@kit.ArkWeb';
+import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import ssh from 'libsshterm.so';
+import { EDIT_LIMIT, EditText, parseEdit, editBytes, editDigest, openEditFile, readEditBytes, writeEditBytes } from './RemoteEditText';
+
+const PAGE: string = 'resource://rawfile/ssh/editor/index.html';
+const CHUNK: number = 32768;
+
+interface EditReply {
+  error: string;
+  path: string;
+  digest: string;
+  conflict: boolean;
+}
+
+class EditBridge {
+  changed: (value: boolean) => void = () => {};
+  request: () => void = () => {};
+
+  dirty(value: boolean): void {
+    if (typeof value === 'boolean') this.changed(value);
+  }
+
+  save(): void {
+    this.request();
+  }
+}
+
+function literal(value: string): string {
+  return JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
+function validTarget(path: string): boolean {
+  if (!path.startsWith('/') || path.length > 4096 || /[\\\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\ufffd]/.test(path)) return false;
+  return path.slice(1).split('/').every((p: string) => p.length > 0 && p.length <= 255 && p.trim() === p && p !== '.' && p !== '..');
+}
+
+@ComponentV2
+export struct RemoteEditor {
+  @Param sessionId: number = -1;
+  @Param path: string = '';
+  @Param connected: boolean = false;
+  @Event onExit: () => void = () => {};
+  @Event bindBack: (handler: (() => void) | null) => void = () => {};
+  @Local private current: string = '';
+  @Local private changed: boolean = false;
+  @Local private loaded: boolean = false;
+  @Local private busy: boolean = false;
+  @Local private copying: boolean = false;
+  @Local private destination: string = '';
+  @Local private note: string = '正在加载编辑器…';
+  @Local private failed: boolean = false;
+  @Local private format: string = '';
+  private id: number = -1;
+  private mounted: boolean = false;
+  private pageReady: boolean = false;
+  private digest: string = '';
+  private doc: EditText = { text: '', bom: false, ending: '\n', mixed: null };
+  private bridge: EditBridge = new EditBridge();
+  private controller: webview.WebviewController = new webview.WebviewController();
+
+  aboutToAppear(): void {
+    this.mounted = true;
+    this.id = this.sessionId;
+    this.current = this.path;
+    this.bindBack(() => this.back());
+    this.bridge.changed = (value: boolean) => {
+      if (this.mounted && this.loaded) this.changed = value;
+    };
+    this.bridge.request = () => {
+      if (this.mounted && !this.copying && this.changed) this.saveTo(this.current, false);
+    };
+  }
+
+  aboutToDisappear(): void {
+    this.mounted = false;
+    this.bindBack(null);
+    this.bridge.changed = () => {};
+    this.bridge.request = () => {};
+    try { this.controller.deleteJavaScriptRegister('editBridge'); } catch (_) { /* Detached. */ }
+  }
+
+  private back(): void {
+    if (!this.mounted || this.busy) return;
+    if (this.copying) {
+      this.copying = false;
+      return;
+    }
+    if (!this.changed) {
+      this.onExit();
+      return;
+    }
+    this.getUIContext().showAlertDialog({ title: '放弃未保存的修改？',
+      message: '退出后无法恢复当前草稿。可先返回编辑器导出到本机。',
+      primaryButton: { value: '继续编辑', action: () => {} },
+      secondaryButton: { value: '放弃并退出', action: () => { if (this.mounted && !this.busy) this.onExit(); } }
+    });
+  }
+
+  private status(message: string, failed: boolean = false): void {
+    if (!this.mounted) return;
+    this.note = message;
+    this.failed = failed;
+  }
+
+  private context(): common.UIAbilityContext {
+    return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  }
+
+  private run(script: string): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      if (!this.mounted || !this.pageReady) {
+        reject(new Error('detached'));
+        return;
+      }
+      this.controller.runJavaScript(script, (error: BusinessError, result: string) => {
+        if (error || !this.mounted) reject(new Error('editor'));
+        else resolve(result);
+      });
+    });
+  }
+
+  // Send only JSON string literals to the local editor. Bound every IPC message,
+  // including heavily escaped text and UTF-16 surrogate pairs straddling chunks.
+  private async putDocument(text: string): Promise<void> {
+    await this.run(`window.__editCache='';true`);
+    for (let pos = 0; pos < text.length;) {
+      let end = Math.min(pos + CHUNK, text.length);
+      if (end < text.length && /[\ud800-\udbff]/.test(text[end - 1])) end--;
+      const size = await this.run(`(window.__editCache+=${literal(text.slice(pos, end))}).length`);
+      if (Number(size) !== end) throw new Error('chunk');
+      pos = end;
+    }
+    const ok = await this.run(`window.loadDoc(${literal(this.current)},window.__editCache);Number(window.getDoc()===window.__editCache)`);
+    if (Number(ok) !== 1) throw new Error('load');
+    await this.run(`delete window.__editCache;true`);
+  }
+
+  private async snapshot(): Promise<string> {
+    const n = Number(await this.run(`(window.__editCache=window.getDoc()).length`));
+    if (!Number.isSafeInteger(n) || n < 0 || n > EDIT_LIMIT) throw new Error('size');
+    const parts: string[] = [];
+    for (let pos = 0; pos < n; pos += CHUNK) {
+      const raw = await this.run(`JSON.stringify([window.__editCache.slice(${pos},${pos + CHUNK})])`);
+      // Some ArkWeb versions JSON-wrap a script's string result, others return it verbatim.
+      const json: string = raw.startsWith('"') ? JSON.parse(raw) as string : raw;
+      const pair = JSON.parse(json) as string[];
+      if (!Array.isArray(pair) || pair.length !== 1 || typeof pair[0] !== 'string' ||
+        pair[0].length !== Math.min(CHUNK, n - pos)) throw new Error('chunk');
+      parts.push(pair[0]);
+    }
+    return parts.join('');
+  }
+
+  private async request(op: string, path: string, fd: number): Promise<EditReply> {
+    if (!this.mounted || !this.connected || this.sessionId !== this.id) throw new Error('closed');
+    if (!ssh.sftpEx(this.id, op, path, op === 'saveEdit' ? this.digest : '', fd)) throw new Error('busy');
+    while (this.mounted && this.connected && this.sessionId === this.id) {
+      await new Promise<void>((resolve) => { setTimeout(() => resolve(), 100); });
+      if (!this.mounted || !this.connected || this.sessionId !== this.id) break;
+      const raw: string = ssh.sftpPoll(this.id);
+      if (!raw) continue;
+      const reply = JSON.parse(raw) as EditReply;
+      if (!reply.error && !reply.conflict && reply.path !== path) throw new Error('path');
+      return reply;
+    }
+    throw new Error('closed');
+  }
+
+  private async openDocument(): Promise<void> {
+    if (this.busy || this.loaded || !this.mounted) return;
+    this.busy = true;
+    this.status('正在读取远程文件…');
+    try {
+      const file = await openEditFile(this.context().cacheDir);
+      try {
+        const reply = await this.request('readEdit', this.current, file.fd);
+        if (reply.error) {
+          this.status(reply.error, true);
+          return;
+        }
+        const bytes = await readEditBytes(file.fd);
+        if (!/^[a-f0-9]{64}$/.test(reply.digest) || await editDigest(bytes) !== reply.digest) {
+          this.status('读取校验失败，未打开文件', true);
+          return;
+        }
+        this.digest = reply.digest;
+        try { this.doc = parseEdit(bytes); }
+        catch (_) {
+          this.status('仅支持 UTF-8 文本，超长行（超过 32K）请下载后处理', true);
+          return;
+        }
+      } finally { await fs.close(file); }
+      await this.putDocument(this.doc.text);
+      this.setFormat();
+      this.loaded = true;
+      this.status('');
+    } catch (_) {
+      this.status('打开失败，请检查连接及文件大小（最多 2 MiB）', true);
+    } finally {
+      if (this.mounted) this.busy = false;
+    }
+  }
+
+  private setFormat(): void {
+    const line = this.doc.mixed ? '混合换行' : this.doc.ending === '\r\n' ? 'CRLF' : this.doc.ending === '\r' ? 'CR' : 'LF';
+    this.format = (this.doc.bom ? 'UTF-8 BOM' : 'UTF-8') + ' · ' + line;
+  }
+
+  private showCopy(): void {
+    if (!this.connected || this.busy || !this.loaded) return;
+    const start = this.current.lastIndexOf('/') + 1;
+    const dot = this.current.lastIndexOf('.');
+    const at = dot > start ? dot : this.current.length;
+    this.destination = this.current.slice(0, at) + '-副本' + this.current.slice(at);
+    this.copying = true;
+  }
+
+  private conflict(): void {
+    this.status('远端已变更，未覆盖。请另存为或导出草稿。', true);
+    this.getUIContext().showAlertDialog({ title: '远端文件已变化',
+      message: '已停止覆盖。可将当前草稿保存为新的远端文件，或返回后导出到本机。',
+      primaryButton: { value: '保留草稿', action: () => {} },
+      secondaryButton: { value: '另存为', action: () => { if (this.mounted) this.showCopy(); } }
+    });
+  }
+
+  private async exportLocal(bytes: Uint8Array): Promise<void> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [`SSH-草稿-${Date.now()}.txt`];
+    const uris = await new picker.DocumentViewPicker(this.context()).save(options);
+    if (!this.mounted || !uris || !uris.length) {
+      this.status('已取消导出');
+      return;
+    }
+    const f = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try { await writeEditBytes(f.fd, bytes); } finally { await fs.close(f); }
+    this.status('草稿已导出，未更改远端');
+  }
+
+  private async saveTo(path: string, local: boolean, normalize: boolean = false): Promise<void> {
+    if (!this.mounted || !this.loaded || this.busy || (!local && !this.connected)) return;
+    const copy = !local && path !== this.current;
+    if (!local && (!validTarget(path) || (this.copying && !copy))) {
+      this.status('请填写不同于原文件的有效绝对路径', true);
+      return;
+    }
+    this.busy = true;
+    this.status(local ? '正在导出草稿…' : '正在保存…');
+    try {
+      const text = await this.snapshot();
+      let bytes: Uint8Array;
+      try {
+        bytes = editBytes(this.doc, text, normalize);
+      } catch (e) {
+        if ((e as Error).message === 'mixed') {
+          this.status('混合换行的行数已改变，请另存为或导出为 LF 文本', true);
+          if (copy || local) {
+            this.getUIContext().showAlertDialog({ title: '将副本换行统一为 LF？',
+              message: '原文件使用混合换行，行数变化后无法完整还原。此操作不修改原文件。',
+              primaryButton: { value: '取消', action: () => {} },
+              secondaryButton: { value: '继续', action: () => { this.saveTo(path, local, true); } }
+            });
+          }
+        } else this.status('内容超过 2 MiB 或含不可保存的字符', true);
+        return;
+      }
+      if (local) {
+        await this.exportLocal(bytes);
+        return;
+      }
+      let verified: EditText;
+      try { verified = parseEdit(bytes); } catch (_) {
+        this.status('存在超长行或不可无损保存的文本，请导出到本机', true);
+        return;
+      }
+      const digest = await editDigest(bytes);
+      const file = await openEditFile(this.context().cacheDir);
+      let result: EditReply;
+      try {
+        await writeEditBytes(file.fd, bytes);
+        result = await this.request(copy ? 'upload' : 'saveEdit', path, file.fd);
+      } finally { await fs.close(file); }
+      if (!this.mounted) return;
+      if (result.conflict) {
+        this.conflict();
+        return;
+      }
+      if (result.error || (!copy && result.digest !== digest)) {
+        this.status(result.error || '写入校验不一致，请核查远端文件', true);
+        return;
+      }
+      this.current = path;
+      this.copying = false;
+      this.digest = digest;
+      this.doc = verified;
+      this.setFormat();
+      const clean = await this.run(`window.markClean(window.__editCache);Number(window.getDoc()===window.__editCache)`);
+      this.changed = Number(clean) !== 1;
+      this.status(this.changed ? '已保存，仍有新修改' : copy ? '已切换到远端副本' : '已保存');
+    } catch (e) {
+      if ((e as Error).message === 'size') this.status('编辑内容超过 2 MiB', true);
+      else this.status(local ? '未完成导出，已保留草稿' : '保存未确认，请检查远端。草稿仍保留。', true);
+    } finally {
+      if (this.mounted) {
+        this.busy = false;
+        this.run('delete window.__editCache;true').catch(() => {});
+      }
+    }
+  }
+
+  @Builder
+  private toolbar() {
+    Row({ space: 6 }) {
+      Button('返回').height(34).fontSize(14).padding({ left: 10, right: 10 }).backgroundColor('#23354A')
+        .enabled(!this.busy).onClick(() => this.back())
+      Text((this.changed ? '● ' : '') + this.current.slice(this.current.lastIndexOf('/') + 1))
+        .layoutWeight(1).fontColor(this.changed ? '#FCD68A' : '#E5EEF8').fontSize(15).fontWeight(FontWeight.Medium)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      Button('导出').height(34).fontSize(13).padding({ left: 8, right: 8 }).backgroundColor('#23354A')
+        .enabled(this.loaded && !this.busy).onClick(() => { this.saveTo('', true); })
+      Button('另存为').height(34).fontSize(13).padding({ left: 8, right: 8 }).backgroundColor('#23354A')
+        .enabled(this.loaded && this.connected && !this.busy).onClick(() => this.showCopy())
+      Button('保存').height(34).fontSize(14).padding({ left: 10, right: 10 }).backgroundColor('#246ACB')
+        .enabled(this.loaded && this.connected && !this.busy && this.changed && !this.copying)
+        .onClick(() => { this.saveTo(this.current, false); })
+    }.width('100%').padding({ left: 8, right: 8, top: 8, bottom: 6 })
+  }
+
+  build() {
+    Column() {
+      this.toolbar()
+      if (this.copying && this.connected) {
+        Row({ space: 6 }) {
+          TextInput({ text: this.destination, placeholder: '新文件绝对路径，不覆盖已有文件' })
+            .layoutWeight(1).height(40).backgroundColor('#1B2B3F').fontColor('#F1F5F9').fontSize(14)
+            .onChange((value: string) => { this.destination = value; })
+          Button('取消').height(34).fontSize(13).backgroundColor('#23354A').onClick(() => { this.copying = false; })
+          Button('创建副本').height(34).fontSize(13).backgroundColor('#246ACB')
+            .onClick(() => { this.saveTo(this.destination, false); })
+        }.padding(8).width('100%').enabled(!this.busy)
+      }
+      if (!this.connected) {
+        Text(this.loaded ? '连接已断开 · 草稿仍可编辑，请导出到本机' : '连接已断开')
+          .width('100%').fontColor('#FCD68A').fontSize(13).padding({ left: 10, bottom: 4 })
+      }
+      Row({ space: 6 }) {
+        if (this.busy) { LoadingProgress().width(16).height(16).color('#7AB8FF') }
+        Text(this.note || this.current).fontColor(this.failed ? '#FDA4AF' : '#AABBD0').fontSize(12)
+          .layoutWeight(1).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.format).fontColor('#94A7C0').fontSize(11)
+      }.width('100%').padding({ left: 10, right: 10, bottom: 6 })
+      Web({ src: PAGE, controller: this.controller })
+        .width('100%').layoutWeight(1).backgroundColor('#0C121B')
+        .blockNetwork(true).fileAccess(false).domStorageAccess(false).javaScriptAccess(true)
+        .multiWindowAccess(false).zoomAccess(false).enabled(this.loaded)
+        .onLoadIntercept((event) => {
+          const url = event.data.getRequestUrl();
+          if (event.data.isMainFrame()) return this.pageReady || url !== PAGE;
+          return !/^resource:\/\/rawfile\/ssh\/editor\/editor\.(js|css)$/.test(url);
+        })
+        .onControllerAttached(() => {
+          try {
+            this.controller.registerJavaScriptProxy(this.bridge, 'editBridge', ['dirty', 'save']);
+          } catch (_) { this.status('编辑器桥接失败，请重新打开', true); }
+        })
+        .onPageEnd(() => {
+          if (!this.mounted || this.pageReady || this.failed) return;
+          this.pageReady = true;
+          this.openDocument();
+        })
+        .onErrorReceive((event: OnErrorReceiveEvent) => {
+          if (event.request.isMainFrame()) this.status('编辑器加载失败，请重新打开', true);
+        })
+    }.width('100%').height('100%').backgroundColor('#0D1522')
+  }
+}

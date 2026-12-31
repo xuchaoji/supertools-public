@@ -15,6 +15,7 @@ let nextId = Date.now();
 export class SshSession {
   readonly id: number = ++nextId;
   readonly target: SshConnect;
+  readonly filesOnly: boolean;
   private pending: SshConnect | null;
   private pins: preferences.Preferences;
   private pinKey: string;
@@ -33,11 +34,13 @@ export class SshSession {
   constructor(config: SshConnect, pins: preferences.Preferences) {
     this.pins = pins;
     this.pinKey = `[${config.host.toLowerCase()}]:${config.port}`;
+    this.filesOnly = config.filesOnly === true;
     this.target = { hostId: config.hostId, host: config.host, port: config.port, user: config.user,
-      label: config.label, key: '', password: '' };
+      label: config.label, key: '', password: '', filesOnly: this.filesOnly };
     this.pending = config;
     try {
-      ssh.start(this.id, config.host, config.port);
+      if (this.filesOnly) ssh.startFiles(this.id, config.host, config.port);
+      else ssh.start(this.id, config.host, config.port);
     } catch (e) {
       this.close('无法建立连接，请检查地址和端口');
     }
@@ -57,7 +60,7 @@ export class SshSession {
     }
     this.pending = null;
     this.state = 'auth';
-    this.message = '正在认证并打开终端…';
+    this.message = this.filesOnly ? '正在认证并连接 SFTP…' : '正在认证并打开终端…';
     ssh.auth(this.id, config.user, config.password, config.key);
   }
 
@@ -155,12 +158,12 @@ export class SshSession {
   }
 
   send(text: string): void {
-    if (this.state !== 'ready') return;
+    if (this.filesOnly || this.state !== 'ready') return;
     try { ssh.write(this.id, text); } catch (e) { this.close('终端写入失败'); }
   }
 
   resize(cols: number, rows: number): void {
-    if (this.state !== 'ready') return;
+    if (this.filesOnly || this.state !== 'ready') return;
     try { ssh.resize(this.id, cols, rows); } catch (e) { this.close('终端尺寸更新失败'); }
   }
 

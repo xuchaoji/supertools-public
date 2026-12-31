@@ -94,7 +94,7 @@ void read(napi_env env, napi_value value, Buffer &out, size_t limit, bool allowN
         (!allowNul && std::memchr(out.data(), 0, n))) throw "SSH 字符串参数无效";
 }
 
-void start(Sessions &registry, int64_t id, std::string host, int port)
+void start(Sessions &registry, int64_t id, std::string host, int port, bool filesOnly)
 {
     auto &sessions = registry.active;
     if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
@@ -117,12 +117,12 @@ void start(Sessions &registry, int64_t id, std::string host, int port)
     if (sessions.size() + registry.pending >= MAX_SESSIONS) throw "SSH 连接数达到上限";
     if (!registry.reaper.joinable()) registry.reaper = std::thread(&Sessions::reap, &registry);
     auto connection = std::make_unique<Connection>();
-    connection->start(std::move(host), port);
+    connection->start(std::move(host), port, filesOnly);
     sessions.emplace(id, std::move(connection));
     registry.takeClosed(id);
 }
 
-enum class Op { Start, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpPoll };
+enum class Op { Start, StartFiles, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -139,10 +139,10 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
         auto it = sessions.find(id);
         Connection *conn = it == sessions.end() ? nullptr : it->second.get();
         napi_value result = nullptr;
-        if constexpr (op == Op::Start) {
+        if constexpr (op == Op::Start || op == Op::StartFiles) {
             Buffer host;
             read(env, args[1], host, 1024);
-            start(registry, id, host.data(), static_cast<int>(number(env, args[2], 1, 65535)));
+            start(registry, id, host.data(), static_cast<int>(number(env, args[2], 1, 65535)), op == Op::StartFiles);
         } else if constexpr (op == Op::Close) {
             registry.close(id);
         } else if constexpr (op == Op::Poll) {
@@ -156,12 +156,13 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
             }
             if (napi_create_string_utf8(env, event.data(), event.size(), &result) != napi_ok) throw "SSH 事件读取失败";
             return result;
-        } else if constexpr (op == Op::Sftp) {
-            Buffer action, path;
+        } else if constexpr (op == Op::Sftp || op == Op::SftpEx) {
+            Buffer action, path, arg;
             read(env, args[1], action, 16);
             read(env, args[2], path, 4096);
-            int fd = static_cast<int>(number(env, args[3], -1, 2147483647));
-            bool accepted = conn && conn->sftp(action.data(), path.data(), fd);
+            if constexpr (op == Op::SftpEx) read(env, args[3], arg, 4096);
+            int fd = static_cast<int>(number(env, args[count - 1], -1, 2147483647));
+            bool accepted = conn && conn->sftpEx(action.data(), path.data(), arg.data(), fd);
             if (napi_get_boolean(env, accepted, &result) != napi_ok) throw "SFTP 请求失败";
             return result;
         } else if constexpr (op == Op::SftpPoll) {
@@ -217,6 +218,7 @@ napi_value init(napi_env env, napi_value exports)
     }
     napi_property_descriptor properties[] = {
         {"start", nullptr, invoke<Op::Start, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"startFiles", nullptr, invoke<Op::StartFiles, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"auth", nullptr, invoke<Op::Auth, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"answer", nullptr, invoke<Op::Answer, 3>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"write", nullptr, invoke<Op::Write, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
@@ -224,6 +226,7 @@ napi_value init(napi_env env, napi_value exports)
         {"close", nullptr, invoke<Op::Close, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"poll", nullptr, invoke<Op::Poll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"sftp", nullptr, invoke<Op::Sftp, 4>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"sftpEx", nullptr, invoke<Op::SftpEx, 5>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"sftpPoll", nullptr, invoke<Op::SftpPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
     };
     if (napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) != napi_ok) {

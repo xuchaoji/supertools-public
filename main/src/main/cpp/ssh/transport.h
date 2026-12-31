@@ -30,7 +30,7 @@ struct Credentials {
 // until completion (or environment teardown); cancel never joins on the UI.
 class Connection {
 public:
-    void start(std::string host, int port);
+    void start(std::string host, int port, bool filesOnly = false);
     ~Connection();
     void cancel();
     bool finished() const { return done.load(); }
@@ -40,17 +40,19 @@ public:
     void resize(int cols, int rows);
     std::string pollEvent();
     bool sftp(std::string op, std::string path, int fd);
+    bool sftpEx(std::string op, std::string path, std::string arg, int fd);
     std::string sftpPoll();
 
 private:
     friend class Worker;
     struct Request {
-        std::string op, path;
+        std::string op, path, arg;
         int fd = -1;
         ~Request();
     };
     std::unique_ptr<Request> pending;
     bool transferring = false;
+    bool filesOnly = false;
     std::string result;
     enum class Phase { Connecting, AwaitApproval, Authenticating, Challenge, Ready, Closed };
     struct Event {

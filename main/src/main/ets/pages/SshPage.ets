@@ -15,6 +15,7 @@ import { SshSession } from '../ssh/SshSession';
 import { SshHosts } from '../ssh/SshHosts';
 import { SshTerminal } from '../ssh/SshTerminal';
 import { SftpPanel } from '../ssh/SftpPanel';
+import { RemoteEditor } from '../ssh/RemoteEditor';
 
 const TERM_BG: string = '#0C121B';
 const TERM_INK: string = '#E3EDF8';
@@ -62,6 +63,10 @@ struct SshPage {
   @Local active: number = -1;
   @Local private filesId: number = -1;
   private filesBusy: boolean = false;
+  private filesBack: (() => boolean) | null = null;
+  private editorBack: (() => void) | null = null;
+  @Local private editPath: string = '';
+  @Local private refreshToken: number = 0;
   @Local reconnect: SshConnect | null = null;
   private hostsBack: (() => boolean) | null = null;
   private timer: number = -1;
@@ -223,12 +228,18 @@ struct SshPage {
   }
 
   private back(): void {
-    if (this.filesId !== -1) {
+    if (this.editPath) {
+      if (this.editorBack) this.editorBack();
+      return;
+    }
+    if (this.filesBack && this.filesBack()) return;
+    if (this.filesId !== -1 || this.sessions.some((s: SshSession) => s.id === this.active && s.filesOnly && s.state === 'ready')) {
       if (this.filesBusy) {
         Toast.show('请等待 SFTP 操作完成');
         return;
       }
-      this.filesId = -1;
+      if (this.sessions.some((s: SshSession) => s.id === this.active && s.filesOnly)) this.showHosts();
+      else this.filesId = -1;
     } else if (this.active !== -1) {
       this.showHosts();
     } else if (this.hostsBack && this.hostsBack()) {
@@ -251,6 +262,7 @@ struct SshPage {
   }
 
   private openSession(s: SshSession): void {
+    this.filesId = s.filesOnly && s.state === 'ready' ? s.id : -1;
     this.active = s.id;
     this.reconnect = null;
     this.restartTimer();
@@ -299,7 +311,7 @@ struct SshPage {
   }
 
   private stateText(s: SshSession): string {
-    if (s.state === 'ready') return '已连接';
+    if (s.state === 'ready') return s.filesOnly ? 'SFTP' : '已连接';
     if (s.state === 'verify') return '待核对指纹';
     if (s.state === 'challenge') return '待验证';
     if (s.state === 'closed') return '已断开';
@@ -326,7 +338,7 @@ struct SshPage {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.sessions, (s: SshSession, index: number) => {
-          Button(`${index + 1} · ${(s.target.label || s.target.host).slice(0, 14)}${s.state === 'closed' ? ' ×' : ''}`)
+          Button(`${index + 1} · ${s.filesOnly ? 'SFTP ' : ''}${(s.target.label || s.target.host).slice(0, 14)}${s.state === 'closed' ? ' ×' : ''}`)
             .height(32).fontSize(13).fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_primary'))
             .backgroundColor('rgba(255,255,255,0.52)')
@@ -349,7 +361,7 @@ struct SshPage {
             .backgroundColor(this.active === s.id ? '#173A52' : '#131F2D')
             .border({ width: 1, color: this.active === s.id ? '#38BDF8' : '#223246' })
             .borderRadius(15).padding({ left: 12, right: 12 })
-            .onClick(() => { this.active = s.id; })
+            .onClick(() => { this.openSession(s); })
         }, (s: SshSession, index: number) => `term:${s.id}:${index}`)
       }.padding({ left: 12, right: 12 })
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(38)
@@ -419,7 +431,7 @@ struct SshPage {
     Column() {
       Row({ space: 8 }) {
         GlassBackButton({ diameter: 40, ink: TERM_INK, wallpaperSurface: false })
-          .accessibilityText(this.filesId === s.id ? '返回终端' : '返回主机列表')
+          .accessibilityText(!s.filesOnly && this.filesId === s.id ? '返回终端' : '返回主机列表')
           .onClick(() => { this.back(); })
         Column({ space: 2 }) {
           Row({ space: 6 }) {
@@ -431,7 +443,7 @@ struct SshPage {
           Text(`${s.target.user}@${s.target.host}:${s.target.port}`).fontSize(11).fontColor(TERM_SUB)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        if (s.state === 'ready' && this.filesId !== s.id) {
+        if (!s.filesOnly && s.state === 'ready' && this.filesId !== s.id) {
           Button('SFTP').width(54).height(34).padding(0).fontSize(13).fontWeight(FontWeight.Medium)
             .fontColor(TERM_ACCENT).backgroundColor('#173A52').borderRadius(11)
             .onClick(() => {
@@ -453,19 +465,27 @@ struct SshPage {
             }
           })
       }.width('100%').height(52).padding({ left: 8, right: 10 })
-      if (this.sessions.length > 1 && this.filesId === -1) {
+      if (this.sessions.length > 1 && this.filesId === -1 && !s.filesOnly) {
         this.sessionChips()
       }
       if (s.state === 'ready') {
         Stack() {
-          SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground && this.filesId !== s.id,
-            onInput: (text: string) => { if (this.filesId !== s.id) s.send(text); },
-            onResize: (cols: number, rows: number) => s.resize(cols, rows) })
-            .width('100%').height('100%').visibility(this.filesId === s.id ? Visibility.Hidden : Visibility.Visible)
-          if (this.filesId === s.id) {
-            SftpPanel({ sessionId: s.id,
-              onBusy: (busy: boolean) => { if (this.filesId === s.id) this.filesBusy = busy; },
-              onExit: () => { if (this.filesId === s.id) this.back(); } })
+          if (!s.filesOnly) {
+            SshTerminal({ sessionId: s.id, output: s.output, foreground: this.foreground && this.filesId !== s.id,
+              onInput: (text: string) => { if (this.filesId !== s.id) s.send(text); },
+              onResize: (cols: number, rows: number) => s.resize(cols, rows) })
+              .width('100%').height('100%').visibility(this.filesId === s.id ? Visibility.Hidden : Visibility.Visible)
+          }
+          if (s.filesOnly || this.filesId === s.id) {
+            SftpPanel({ sessionId: s.id, filesOnly: s.filesOnly, refreshToken: this.refreshToken,
+              hostKey: s.target.hostId ? JSON.stringify([s.target.hostId, s.target.host.toLowerCase(),
+                s.target.port.toString(), s.target.user, s.fingerprint]) : '',
+              bindBack: (handler: (() => boolean) | null) => { this.filesBack = handler; },
+              onEdit: (path: string) => {
+                if (!this.filesBusy && !this.editPath && s.state === 'ready' && this.active === s.id) this.editPath = path;
+              },
+              onBusy: (busy: boolean) => { if (this.active === s.id) this.filesBusy = busy; },
+              onExit: () => { if (this.active === s.id) this.back(); } })
               .width('100%').height('100%')
           }
         }.width('100%').layoutWeight(1)
@@ -495,7 +515,19 @@ struct SshPage {
         Column() {
           ForEach(this.sessions, (s: SshSession) => {
             if (s.id === this.active) {
-              this.session(s)
+              Stack() {
+                Column() { this.session(s) }
+                  .width('100%').height('100%').visibility(this.editPath ? Visibility.Hidden : Visibility.Visible)
+                if (this.editPath) {
+                  RemoteEditor({ sessionId: s.id, path: this.editPath, connected: s.state === 'ready',
+                    bindBack: (handler: (() => void) | null) => { this.editorBack = handler; },
+                    onExit: () => {
+                      this.editPath = '';
+                      this.refreshToken++;
+                    } })
+                    .width('100%').height('100%')
+                }
+              }.width('100%').height('100%')
             }
           }, (s: SshSession) => s.id.toString())
         }.width('100%').height('100%').constraintSize({ maxWidth: 1100 })

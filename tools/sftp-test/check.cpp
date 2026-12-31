@@ -1,0 +1,124 @@
+#include "transport.h"
+#include <cassert>
+#include <fcntl.h>
+#include <fstream>
+#include <iostream>
+#include <sys/stat.h>
+#include <unistd.h>
+using namespace sshterm;
+using namespace std;
+int main(int argc, char **argv) {
+    if (argc < 4 || !getenv("TEST_SFTP_PW")) return 2;
+    bool only = argc > 4;
+    Connection c;
+    c.start("127.0.0.1", atoi(argv[1]), only);
+    auto event = [&](string type) {
+        for (int i = 0; i < 1000; i++) {
+            string s = c.pollEvent();
+            if (s.find("\"type\":\"" + type + "\"") != string::npos)
+                return s;
+            if (s.size())
+                cerr << s << endl;
+            usleep(10000);
+        }
+        abort();
+    };
+    assert(event("fingerprint").find(argv[2]) != string::npos);
+    auto auth = make_unique<Credentials>();
+    auth->user.bytes = {'t', 0};
+    string pw = getenv("TEST_SFTP_PW");
+    auth->password.bytes.assign(pw.begin(), pw.end());
+    auth->password.bytes.push_back(0);
+    assert(c.authenticate(move(auth)));
+    event("ready");
+    auto op = [&](string cmd, string path, int fd = -1, bool ok = true) {
+        assert(c.sftp(cmd, path, fd));
+        if (fd >= 0)
+            close(fd);
+        assert(!c.sftp("list", ".", -1));
+        for (int i = 0; i < 2500; i++) {
+            auto s = c.sftpPoll();
+            if (s.size()) {
+                cout << cmd << " " << s << endl;
+                assert((s.find("\"error\":\"\"") != string::npos) == ok);
+                return s;
+            }
+            usleep(10000);
+        }
+        abort();
+    };
+    string dir = argv[3];
+    string path = dir + "/测试 #1";
+    string file = path + "/文件 %.bin";
+    op("list", ".");
+    op("mkdir", path);
+    op("list", dir);
+    op("upload", file, open("input", O_RDONLY));
+    op("upload", file, open("input", O_RDONLY), false);
+    assert(op("list", path).find("文件 %.bin") != string::npos);
+    op("download", file, open("output", O_WRONLY | O_CREAT | O_EXCL, 0600));
+    op("list", dir + "/missing", -1, false);
+    auto ex = [&](string cmd, string target, string arg = "", int fd = -1, bool ok = true) {
+        assert(c.sftpEx(cmd, target, arg, fd));
+        if (fd >= 0)
+            close(fd);
+        for (int i = 0; i < 3000; i++) {
+            auto s = c.sftpPoll();
+            if (s.empty()) {
+                usleep(10000);
+                continue;
+            }
+            cout << cmd << " " << s << endl;
+            assert((s.find("\"error\":\"\"") != string::npos) == ok);
+            return s;
+        }
+        abort();
+    };
+    auto digest = [](string s) {
+        auto at = s.find("\"digest\":\"");
+        assert(at != string::npos);
+        return s.substr(at + 10, 64);
+    };
+    string name = path + "/脚本.sh";
+    ex("touch", name);
+    ex("touch", name, "", -1, false);
+    ex("chmod", name, "0750");
+    ex("stat", name);
+    string orig = digest(ex("readEdit", name, "", open("empty", O_WRONLY | O_CREAT | O_EXCL, 0600)));
+    assert(orig == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    ofstream("edited") << "#!/bin/sh\r\necho '中文'\r\n";
+    auto save = [&](string sha, bool success) {
+        return ex("saveEdit", name, sha, open("edited", O_RDONLY), success);
+    };
+    auto sha = digest(save(orig, true));
+    struct stat st{};
+    assert(!stat(name.c_str(), &st) && (st.st_mode & 0777) == 0750);
+    assert(digest(ex("readEdit", name, "", open("readback", O_WRONLY | O_CREAT | O_EXCL, 0600))) == sha);
+    ofstream(name) << "OTHER";
+    assert(save(sha, false).find("\"conflict\":true") != string::npos);
+    string verify;
+    ifstream(name) >> verify;
+    assert(verify == "OTHER");
+    ex("copy", name, name + "2");
+    ex("copy", name, name + "2", -1, false);
+    ex("rename", name + "2", name + "3");
+    ex("rename", name + "3", name, -1, false);
+    assert(!symlink(name.c_str(), (name + "-link").c_str()));
+    assert(op("list", path).find("脚本.sh-link") != string::npos);
+    ex("readEdit", name + "-link", "", open("empty", O_WRONLY), false);
+    ex("unlink", name + "-link");
+    assert(access(name.c_str(), F_OK) == 0);
+    ex("rmdir", path, "", -1, false);
+    ex("unlink", name + "3");
+    ex("unlink", name);
+    ex("unlink", file);
+    ex("rmdir", path);
+    if (!only) {
+        auto input = make_unique<Buffer>();
+        input->bytes = {'x', 0};
+        assert(c.enqueue(move(input)));
+        event("data");
+    }
+    c.cancel();
+    cout << (only ? "SFTP only" : "PTY") << " ok" << endl;
+}

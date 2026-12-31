@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src resource:; style-src resource: 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>远程文本编辑</title>
+  <link rel="stylesheet" href="editor.css">
+  <script defer src="editor.js"></script>
+</head>
+<body>
+  <nav id="tools" aria-label="编辑工具">
+    <button id="find">查找</button><button id="undo" data-write>撤销</button><button id="redo" data-write>重做</button>
+    <button id="wrap" aria-pressed="true">换行</button><button id="lock" aria-pressed="false">只读</button>
+    <button id="jump">跳行</button><button id="shrink" aria-label="缩小字号">A−</button><button id="grow" aria-label="放大字号">A+</button>
+    <button id="save" data-write>保存</button>
+  </nav>
+  <section id="goto" hidden>
+    <input id="line" type="number" inputmode="numeric" min="1" placeholder="跳转到行号" aria-label="行号">
+    <button id="go">前往</button><button id="cancel" aria-label="取消跳转">×</button>
+  </section>
+  <main id="editor"></main>
+  <footer><span id="syntax"></span><span id="mode"></span><span id="position"></span></footer>
+  <nav id="keys" aria-label="快捷输入">
+    <button id="tab">Tab</button><button id="outdent">减少缩进</button><button id="indent">增加缩进</button>
+  </nav>
+</body>
+</html>

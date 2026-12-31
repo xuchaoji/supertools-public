@@ -1,303 +1,761 @@
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
-import ssh from 'libsshterm.so';
+import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, FileReply, fileTime,
+  filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
+  TRANSFER_LIMIT, unitSize, validName } from './SftpBrowser';
+import { DeletePlan, Removal } from './SftpBrowserDelete';
 
-interface RemoteEntry {
-  name: string;
-  dir: boolean;
-  size: number;
-}
-
-interface SftpResult {
-  error: string;
-  path: string;
-  entries: RemoteEntry[];
-}
-
-function unsafeText(value: string): boolean {
-  return /[\\\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\ufffd]/.test(value);
-}
-
-function safeName(name: string): boolean {
-  return typeof name === 'string' && name.length > 0 && name.length <= 255 && name.trim() === name &&
-    name !== '.' && name !== '..' && !name.includes('/') && !unsafeText(name);
-}
-
-function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`;
-  return `${(bytes / 1073741824).toFixed(2)} GB`;
-}
+const BG = '#0C121B';
+const INK = '#EAF3FF';
+const MUTED = '#9CB0C8';
+const BLUE = '#76D6FF';
+const GOLD = '#F9CE83';
+const RED = '#FFA3AC';
+const SURFACE = '#182638';
+const EMPTY: FileEntry = { name: '', dir: false, mode: 0, size: 0, uid: -1, gid: -1, mtime: 0, link: '' };
 
 @ComponentV2
 export struct SftpPanel {
   @Param sessionId: number = 0;
+  @Param hostKey: string = '';
+  @Param filesOnly: boolean = false;
+  @Param refreshToken: number = 0;
   @Event onExit: () => void = () => {};
   @Event onBusy: (busy: boolean) => void = () => {};
+  @Event onEdit: (path: string) => void = () => {};
+  @Event bindBack: (handler: (() => boolean) | null) => void = () => {};
+
   @Local private folder: string = '';
-  @Local private inputPath: string = '';
-  @Local private items: RemoteEntry[] = [];
-  @Local private creating: boolean = false;
-  @Local private newName: string = '';
-  @Local private busy: boolean = false;
+  @Local private items: FileEntry[] = [];
+  @Local private visibleItems: FileEntry[] = [];
+  @Local private stars: string[] = [];
+  @Local private history: string[] = [];
+  @Local private cursor: number = -1;
+  @Local private query: string = '';
+  @Local private searching: boolean = false;
+  @Local private hidden: boolean = false;
+  @Local private sort: number = 0;
+  @Local private reverse: boolean = false;
+  @Local private selecting: boolean = false;
+  @Local private selected: string[] = [];
+  @Local private clip: string = '';
+  @Local private moving: boolean = false;
+  @Local private current: FileEntry = EMPTY;
+  @Local private detail: FileMeta = EMPTY;
+  @Local private modeText: string = '';
+  @Local private sheet: string = '';
+  @Local private field: string = '';
   @Local private message: string = '';
   @Local private failed: boolean = false;
-  private timer: number = -1;
-  private generation: number = 0;
+  @Local private busy: boolean = false;
+  @Local private plan: DeletePlan | null = null;
+  @Local private deletions: Removal[] = [];
+  private channel: BrowserChannel = new BrowserChannel(0);
   private active: boolean = false;
+  private id: number = -1;
+  private pendingRefresh: boolean = false;
   private scroll: Scroller = new Scroller();
+  private crumbs: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.active = true;
-    this.list('.');
+    this.id = this.sessionId;
+    this.channel = new BrowserChannel(this.id);
+    this.bindBack(() => this.intercept());
+    const state = locations(this.hostKey);
+    this.stars = state.stars;
+    this.run('正在连接远程目录…', async () => {
+      if (state.last) {
+        try {
+          await this.load(state.last);
+          return;
+        } catch (_) { this.ensure(); }
+      }
+      await this.load('.');
+      if (state.last) this.notice('上次目录不可用，已打开主目录');
+    });
   }
 
   aboutToDisappear(): void {
-    this.stop();
-  }
-
-  private stop(): void {
     this.active = false;
-    this.generation++;
-    this.clearPoll();
-    this.setBusy(false);
+    this.bindBack(null);
+    if (this.plan) this.plan.stopped = true;
+    this.channel.close();
+    if (this.busy) this.onBusy(false);
   }
 
-  private setBusy(value: boolean): void {
-    if (this.busy === value) return;
-    this.busy = value;
-    this.onBusy(value);
-  }
-
-  private clearPoll(): void {
-    if (this.timer !== -1) clearInterval(this.timer);
-    this.timer = -1;
-  }
-
-  private finish(message: string, failed: boolean = false): void {
-    this.clearPoll();
-    this.setBusy(false);
-    this.failed = failed;
-    this.message = message;
-    this.inputPath = this.folder;
-  }
-
-  private child(name: string): string {
-    return (this.folder === '/' ? '/' : this.folder + '/') + name;
-  }
-
-  private list(path: string, note: string = ''): void {
-    if (this.busy || !this.active) return;
-    if (path !== '.' && (!path.startsWith('/') || unsafeText(path))) {
-      this.finish('请输入以 / 开头的有效绝对路径', true);
-      return;
-    }
-    this.creating = false;
-    this.newName = '';
-    const normalized = path.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
-    if (normalized !== '.' && normalized.split('/').some((part: string) => part === '.' || part === '..')) {
-      this.finish('请输入不含 . 或 .. 路径段的绝对路径', true);
-      return;
-    }
-    this.start('list', normalized, -1, note);
-  }
-
-  private mkdir(): void {
-    if (this.busy || !this.folder) return;
-    if (!safeName(this.newName)) {
-      this.finish('目录名无效，请检查首尾空格、斜杠或特殊字符', true);
-      return;
-    }
-    this.start('mkdir', this.child(this.newName), -1);
-  }
-
-  private start(op: string, path: string, fd: number, note: string = ''): void {
+  @Monitor('refreshToken')
+  editorClosed(): void {
     if (!this.active) return;
-    const id = this.sessionId;
-    const token = ++this.generation;
-    this.failed = false;
-    this.setBusy(true);
-    this.message = op === 'list' ? note + '正在读取目录…' : op === 'mkdir' ? '正在创建目录…' :
-      op === 'upload' ? '正在上传，请勿断开连接…' : '正在下载，请勿断开连接…';
+    if (this.busy) this.pendingRefresh = true;
+    else this.browse(this.folder || '.');
+  }
+
+  private ensure(): void {
+    if (!this.active || this.id !== this.sessionId) throw new Error('当前会话已切换');
+  }
+
+  private closeSheet(): void {
+    this.sheet = '';
+    this.field = '';
+    this.deletions = [];
+    this.plan = null;
+  }
+
+  private intercept(): boolean {
+    if (this.busy) return true;
+    if (this.sheet) this.closeSheet();
+    else if (this.selecting) this.endSelection();
+    else if (this.searching) this.toggleSearch();
+    else if (this.clip) this.clip = '';
+    else return false;
+    return true;
+  }
+
+  private notice(text: string, error: boolean = false): void {
+    this.message = text;
+    this.failed = error;
+  }
+
+  private async run(label: string, action: () => Promise<void>): Promise<void> {
+    if (this.busy || !this.active || this.id !== this.sessionId) return;
+    this.busy = true;
+    this.onBusy(true);
+    this.notice(label);
     try {
-      // A previous panel may have closed before collecting its final reply.
-      ssh.sftpPoll(id);
-      if (!ssh.sftp(id, op, path, fd)) {
-        this.finish(note + '会话忙或已断开，请稍后刷新', true);
-        return;
+      await action();
+    } catch (e) {
+      if (this.active) this.notice((e as Error).message || '操作未完成，请检查权限或连接', true);
+    } finally {
+      if (this.active) {
+        this.busy = false;
+        this.onBusy(false);
+        if (this.pendingRefresh) {
+          this.pendingRefresh = false;
+          this.browse(this.folder || '.');
+        }
       }
-      this.timer = setInterval(() => {
-        if (!this.active || token !== this.generation) return;
-        if (id !== this.sessionId) {
-          this.finish('连接已变更，请重新打开文件面板', true);
-          return;
-        }
-        try {
-          const raw: string = ssh.sftpPoll(id);
-          if (!raw) return;
-          const result = JSON.parse(raw) as SftpResult;
-          if (result.error) {
-            this.finish(note + result.error, true);
-          } else if (op === 'list') {
-            this.showDirectory(result, note);
-          } else if (op === 'download') {
-            this.finish('下载完成');
-          } else {
-            this.finish('');
-            this.list(this.folder, op === 'upload' ? '上传完成。' : '目录已创建。');
-          }
-        } catch (_) {
-          this.finish(note + '无法读取 SFTP 响应，请检查连接', true);
-        }
-      }, 150);
-    } catch (_) {
-      this.finish(note + '无法启动 SFTP 操作，请检查连接', true);
     }
   }
 
-  private showDirectory(result: SftpResult, note: string): void {
-    if (!result.path.startsWith('/') || unsafeText(result.path) || !Array.isArray(result.entries)) {
-      this.finish(note + '服务器返回的目录无效', true);
+  private refilter(): void {
+    this.visibleItems = filterItems(this.items, this.query, this.hidden, this.sort, this.reverse);
+    if (this.selecting) this.endSelection();
+  }
+
+  private toggleSearch(): void {
+    this.searching = !this.searching;
+    this.query = '';
+    this.refilter();
+    this.notice('');
+  }
+
+  private star(path: string): void {
+    if (!path || this.busy) return;
+    const next = this.stars.includes(path) ? this.stars.filter((p: string) => p !== path) : [path].concat(this.stars);
+    if (next.length > 32) {
+      this.notice('每台主机最多收藏 32 个目录', true);
       return;
     }
-    const seen = new Set<string>();
-    const entries: RemoteEntry[] = [];
-    let skipped = 0;
-    for (const item of result.entries) {
-      if (item.name === '.' || item.name === '..') continue;
-      if (!safeName(item.name) || seen.has(item.name)) {
+    this.stars = next;
+    this.notice(persistLocations(this.hostKey, this.folder, next) ? '已更新目录收藏' : '收藏仅本次会话有效');
+  }
+
+  private browse(path: string, index: number = -1): void {
+    if (this.busy) return;
+    const target = path === '.' ? '.' : absolute(path);
+    if (!target) {
+      this.notice('需要以 / 开头的绝对路径，不含 . 或 .. 路径段', true);
+      return;
+    }
+    this.closeSheet();
+    this.run('正在读取目录…', async () => this.load(target, index));
+  }
+
+  private async load(path: string, index: number = -1, note: string = ''): Promise<void> {
+    this.ensure();
+    const reply = await this.channel.request('list', path);
+    this.ensure();
+    const resolved = absolute(reply.path);
+    if (!resolved || resolved !== reply.path || !Array.isArray(reply.entries)) throw new Error('服务器返回的目录无效');
+    let skipped: number = reply.skipped || 0;
+    const names = new Set<string>();
+    const items: FileEntry[] = [];
+    for (const item of reply.entries) {
+      if (!validName(item.name) || names.has(item.name)) {
         skipped++;
         continue;
       }
-      seen.add(item.name);
-      entries.push(item);
+      names.add(item.name);
+      items.push(item);
     }
-    entries.sort((a: RemoteEntry, b: RemoteEntry) => {
-      if (a.dir !== b.dir) return a.dir ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-    this.folder = result.path.replace(/\/+$/, '') || '/';
-    this.items = entries;
-    this.finish(note + `${entries.length} 项` + (skipped ? `，已跳过 ${skipped} 个异常名称` : ''));
-    this.scroll.scrollEdge(Edge.Top);
+    const changed = this.folder !== resolved;
+    if (index >= 0 && this.history[index] === resolved) this.cursor = index;
+    else if (changed) {
+      this.history = this.history.slice(0, this.cursor + 1).concat([resolved]).slice(-60);
+      this.cursor = this.history.length - 1;
+    }
+    this.folder = resolved;
+    this.items = items;
+    if (changed) {
+      this.searching = false;
+      this.query = '';
+      const saved = locations(this.hostKey);
+      if (this.hostKey && saved.stars.length) this.stars = saved.stars;
+      persistLocations(this.hostKey, resolved, this.stars);
+    }
+    this.refilter();
+    this.notice(note + (skipped ? ` 已略过 ${skipped} 个不可用项` : ''));
+    if (changed) {
+      this.scroll.scrollEdge(Edge.Top);
+      this.crumbs.scrollEdge(Edge.End);
+    }
   }
 
-  private async transfer(downloadName: string = ''): Promise<void> {
-    if (this.busy || !this.active || !this.folder) return;
-    const id = this.sessionId;
-    const token = ++this.generation;
-    const downloading = downloadName !== '';
-    this.setBusy(true);
-    this.failed = false;
-    this.message = downloading ? '请选择保存位置…' : '请选择上传文件…';
+  private async afterMutation(note: string): Promise<void> {
+    try { await this.load(this.folder, -1, note); }
+    catch (_) { throw new Error(note + ' · 目录未能刷新，请重试'); }
+  }
+
+  private endSelection(): void {
+    this.selected = [];
+    this.selecting = false;
+  }
+
+  private select(name: string): void {
+    this.selecting = true;
+    this.selected = this.selected.includes(name) ? this.selected.filter((n: string) => n !== name) : this.selected.concat([name]);
+  }
+
+  private chosen(): FileEntry[] {
+    const names = new Set<string>(this.selected);
+    return this.visibleItems.filter((item: FileEntry) => names.has(item.name));
+  }
+
+  private menu(item: FileEntry): void {
+    if (this.busy) return;
+    if (this.selecting) { this.select(item.name); return; }
+    this.current = item;
+    this.sheet = '文件操作';
+    this.notice('');
+  }
+
+  private tap(item: FileEntry): void {
+    if (this.busy) return;
+    if (this.selecting) this.select(item.name);
+    else if (isLink(item)) this.details(item);
+    else if (item.dir) this.browse(joinPath(this.folder, item.name));
+    else if (editable(item)) this.edit(item);
+    else this.menu(item);
+  }
+
+  private edit(item: FileEntry): void {
+    if (this.busy || !plain(item) || item.size > EDIT_LIMIT) return;
+    this.closeSheet();
+    this.onEdit(joinPath(this.folder, item.name));
+  }
+
+  private async copyText(text: string): Promise<void> {
+    this.closeSheet();
     try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const document = new picker.DocumentViewPicker(context);
-      let uris: string[] = [];
-      if (downloading) {
-        if (!safeName(downloadName) || /[:*?"<>|]/.test(downloadName) || downloadName.endsWith('.')) {
-          this.finish('该文件名无法安全保存到本机', true);
-          return;
-        }
-        const save = new picker.DocumentSaveOptions();
-        save.newFileNames = [downloadName];
-        uris = await document.save(save);
-      } else {
-        const select = new picker.DocumentSelectOptions();
-        select.maxSelectNumber = 1;
-        uris = await document.select(select);
-      }
-      if (token !== this.generation || id !== this.sessionId) return;
-      if (!uris || !uris.length) {
-        this.finish('已取消');
-        return;
-      }
-      const uri = uris[0];
-      const name = downloading ? downloadName : decodeURIComponent(uri.substring(uri.lastIndexOf('/') + 1));
-      if (!safeName(name)) {
-        this.finish('文件名无效，请重命名后重试', true);
-        return;
-      }
-      const file = await fs.open(uri, downloading ? fs.OpenMode.WRITE_ONLY : fs.OpenMode.READ_ONLY);
-      try {
-        if (token === this.generation && id === this.sessionId) {
-          this.start(downloading ? 'download' : 'upload', this.child(name), file.fd);
-        }
-      } finally {
-        // Native duplicates accepted descriptors synchronously, including on long transfers.
-        fs.closeSync(file);
-      }
-    } catch (_) {
-      if (token === this.generation && id === this.sessionId) this.finish('未能选择或打开本地文件', true);
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+      if (this.active && !this.busy) this.notice('已复制到剪贴板');
+    } catch (_) { if (this.active && !this.busy) this.notice('无法写入剪贴板', true); }
+  }
+
+  private prepareMove(move: boolean): void {
+    this.clip = joinPath(this.folder, this.current.name);
+    this.moving = move;
+    this.closeSheet();
+    this.notice('进入目标目录后点「粘贴」，可修改目标名称');
+  }
+
+  private prompt(title: string, text: string): void {
+    this.field = text;
+    this.sheet = title;
+    this.notice('');
+  }
+
+  private submit(): void {
+    if (this.busy) return;
+    if (this.sheet === '前往目录') { this.browse(this.field); return; }
+    if (!validName(this.field)) {
+      this.notice('名称不能含斜杠、首尾空格、特殊字符或为 . 和 ..', true);
+      return;
     }
+    const target = joinPath(this.folder, this.field);
+    const title = this.sheet;
+    const paste = title === '粘贴到此处';
+    const source = paste ? this.clip : title === '重命名' ? joinPath(this.folder, this.current.name) : '';
+    if (source === target || (source && target.startsWith(source + '/'))) {
+      this.notice('请选择其他名称或目标目录', true);
+      return;
+    }
+    const op = title === '新建文件' ? 'touch' : title === '新建文件夹' ? 'mkdir' : paste && !this.moving ? 'copy' : 'rename';
+    if (op === 'rename' && !source) return;
+    this.closeSheet();
+    this.run('正在处理…', async () => {
+      await this.channel.request(op, source || target, source ? target : '');
+      this.ensure();
+      if (paste) this.clip = '';
+      if (this.query) { this.query = ''; this.searching = false; }
+      if (target.substring(target.lastIndexOf('/') + 1).startsWith('.')) this.hidden = true;
+      await this.afterMutation(`${title}完成`);
+    });
+  }
+
+  private details(item: FileEntry): void {
+    this.closeSheet();
+    this.current = item;
+    this.run('读取文件属性…', async () => {
+      const result = await this.channel.request('stat', joinPath(this.folder, item.name));
+      this.ensure();
+      if (!result.meta || (result.meta.mode & 0xf000) !== (item.mode & 0xf000)) throw new Error('文件已改变，请刷新');
+      this.detail = result.meta;
+      this.modeText = octal(this.detail.mode);
+      this.sheet = '属性与权限';
+      this.notice('');
+    });
+  }
+
+  private modeValue(): number {
+    return /^[0-7]{3,4}$/.test(this.modeText) ? parseInt(this.modeText, 8) : -1;
+  }
+
+  private flip(bit: number): void {
+    const value = this.modeValue();
+    if (value >= 0) this.modeText = octal(value ^ bit);
+  }
+
+  private chmod(): void {
+    const mode = this.modeValue();
+    if (mode < 0 || isLink(this.detail) || this.busy) return;
+    const path = joinPath(this.folder, this.current.name);
+    const text = octal(mode);
+    const before = this.detail;
+    this.getUIContext().showAlertDialog({
+      title: '修改远端权限？',
+      message: `${path}\n${octal(before.mode)} → ${text}  ${symbolic(mode)}\n仅此项，不递归。` +
+        ((mode & 0xe02) ? '\n包含特殊权限或允许其他用户写入，请确认风险。' : ''),
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '应用', action: () => {
+        if (!this.active || this.sheet !== '属性与权限' || this.busy) return;
+        this.closeSheet();
+        this.run('正在修改权限…', async () => {
+          const now = (await this.channel.request('stat', path)).meta;
+          if (isLink(now) || now.mode !== before.mode || now.uid !== before.uid || now.gid !== before.gid) {
+            throw new Error('属性已改变，未修改权限');
+          }
+          await this.channel.request('chmod', path, text);
+          await this.afterMutation('权限已更新');
+        });
+      } }
+    });
+  }
+
+  private reviewDelete(items: FileEntry[]): void {
+    if (this.busy || !items.length) return;
+    this.closeSheet();
+    const plan = new DeletePlan(this.channel, this.folder);
+    this.plan = plan;
+    this.run('正在检查删除范围，尚未删除…', async () => {
+      try {
+        await plan.plan(items);
+        this.ensure();
+        this.deletions = plan.actions.slice();
+        this.sheet = '删除预览';
+        this.notice('');
+      } catch (e) { this.plan = null; throw e; }
+    });
+  }
+
+  private confirmDelete(): void {
+    const planned = this.plan;
+    if (!planned || !this.deletions.length || this.busy) return;
+    const count = this.deletions.length;
+    this.getUIContext().showAlertDialog({
+      title: `永久删除 ${count} 项？`,
+      message: `当前目录：${this.folder}\n将永久删除预览清单中的全部项目及所列子项，包括隐藏文件。无法撤销。`,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: '永久删除', fontColor: '#D92D43', action: () => {
+        if (planned !== this.plan || this.sheet !== '删除预览' || this.busy || !this.active) return;
+        this.sheet = '';
+        this.run(`正在删除 0 / ${count}`, async () => {
+          let warning = '';
+          try { await planned.execute((n: number) => this.notice(`正在删除 ${n} / ${count}`)); }
+          catch (e) { warning = (e as Error).message; }
+          this.ensure();
+          this.closeSheet();
+          this.endSelection();
+          const summary = `已删除 ${planned.completed} / ${count}` + (warning ? ` · ${warning}` : '');
+          await this.afterMutation(summary);
+          if (warning) this.notice(summary, true);
+        });
+      } }
+    });
+  }
+
+  private transfer(files: FileEntry[] = []): void {
+    if (this.busy || !this.folder) return;
+    this.closeSheet();
+    const download = files.length > 0;
+    if (download && files.some((item: FileEntry) => !plain(item) || item.size > TRANSFER_LIMIT ||
+      /[:*?"<>|]/.test(item.name) || item.name.endsWith('.'))) {
+      this.notice('请仅选择名称可保存到本机、单个不超过 128 MiB 的普通文件', true);
+      return;
+    }
+    if (files.length > 50) { this.notice('一次最多下载 50 个文件，请分批选择', true); return; }
+    this.run(download ? '请选择保存位置…' : '请选择要上传的文件…', async () => {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const document = new picker.DocumentViewPicker(ctx);
+      let uris: string[] = [];
+      try {
+        if (download) {
+          const save = new picker.DocumentSaveOptions();
+          save.newFileNames = files.map((item: FileEntry) => item.name);
+          uris = await document.save(save);
+        } else {
+          const select = new picker.DocumentSelectOptions();
+          select.maxSelectNumber = 50;
+          uris = await document.select(select);
+        }
+      } catch (_) { throw new Error('选择已取消或无法访问本地文件'); }
+      this.ensure();
+      if (!uris || !uris.length) { this.notice('已取消'); return; }
+      if ((download && files.length !== uris.length) || new Set<string>(uris).size !== uris.length || uris.length > 50) {
+        throw new Error('本地文件数量不匹配，未传输，请减少选择数量后重试');
+      }
+      const verb = download ? '下载' : '上传';
+      let completed = 0;
+      let warning = '';
+      for (let i = 0; i < uris.length; i++) {
+        this.ensure();
+        const uri = uris[i];
+        this.notice(`正在${verb} ${i + 1} / ${uris.length} · 请保持连接`);
+        try {
+          const name = download ? files[i].name : decodeURIComponent(uri.substring(uri.lastIndexOf('/') + 1));
+          if (!validName(name)) throw new Error('请检查文件名');
+          const file = await fs.open(uri, download ? fs.OpenMode.WRITE_ONLY : fs.OpenMode.READ_ONLY);
+          let request: Promise<FileReply>;
+          try {
+            this.ensure();
+            request = this.channel.request(download ? 'download' : 'upload', joinPath(this.folder, name), '', file.fd);
+          } finally {
+            // The native request synchronously duplicates the descriptor before returning.
+            try { fs.closeSync(file); } catch (_) {}
+          }
+          await request;
+          completed++;
+        } catch (e) {
+          warning = (e as Error).message || '本地文件不可用';
+          break;
+        }
+      }
+      this.ensure();
+      if (completed === uris.length) this.endSelection();
+      const summary = `已${verb} ${completed} / ${uris.length}` + (warning ? ` · ${warning}` : '');
+      if (!download) await this.afterMutation(summary);
+      if (download || warning) this.notice(summary, !!warning);
+    });
+  }
+
+  @Builder
+  private key(label: string, click: () => void, enabled: boolean = true, tint: string = INK) {
+    Button(label).height(34).padding({ left: 11, right: 11 }).fontSize(13).fontWeight(FontWeight.Medium)
+      .fontColor(tint).backgroundColor(tint === BLUE ? '#173B53' : tint === RED ? '#482735' : SURFACE)
+      .borderRadius(10).enabled(enabled).opacity(enabled ? 1 : 0.45).onClick(() => click())
+  }
+
+  @Builder
+  private nav() {
+    Row({ space: 6 }) {
+      Text('SFTP').fontSize(19).fontWeight(FontWeight.Bold).fontColor(INK)
+      Blank()
+      this.key('收藏', () => this.prompt('收藏目录', ''))
+      this.key(this.searching ? '收起' : '搜索', () => this.toggleSearch(), !!this.folder)
+      this.key(this.filesOnly ? '返回主机' : '返回终端', () => this.onExit(), true, BLUE)
+    }.width('100%')
+    Row({ space: 6 }) {
+      Scroll(this.crumbs) {
+        Row({ space: 3 }) {
+          Text('/').fontColor(BLUE).fontWeight(FontWeight.Bold).fontSize(17).padding(9).onClick(() => this.browse('/'))
+          ForEach(this.folder.split('/').filter((part: string) => !!part), (part: string, index: number) => {
+            Text(part).fontSize(14).fontColor(INK).maxLines(1).padding({ top: 10, bottom: 10, left: 3, right: 3 })
+              .onClick(() => this.browse(this.folder.split('/').slice(0, index + 2).join('/')))
+            Text('›').fontColor(MUTED).fontSize(16)
+          }, (part: string, index: number) => `${index}:${part}`)
+        }
+      }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)
+      Text(this.stars.includes(this.folder) ? '★' : '☆').fontColor(GOLD).fontSize(23).padding(6)
+        .accessibilityText(this.stars.includes(this.folder) ? '取消收藏' : '收藏当前目录').onClick(() => this.star(this.folder))
+      this.key('路径', () => this.prompt('前往目录', this.folder || '/'), true, BLUE)
+    }.width('100%').padding({ right: 4, left: 2 }).backgroundColor('#121F2E').borderRadius(12)
+    Scroll() {
+      Row({ space: 6 }) {
+        this.key('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
+        this.key('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
+        this.key('上级', () => this.browse(parentPath(this.folder)), !!this.folder && this.folder !== '/')
+        this.key('主目录', () => this.browse('.'))
+        this.key('刷新', () => this.browse(this.folder || '.'))
+        this.key(this.hidden ? '隐藏点文件' : '显示点文件', () => { this.hidden = !this.hidden; this.refilter(); })
+      }
+    }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+    if (this.searching) {
+      TextInput({ text: this.query, placeholder: '搜索当前目录 · 不区分大小写' }).fontSize(14).height(38)
+        .backgroundColor(SURFACE).fontColor(INK).placeholderColor(MUTED).borderRadius(10).enableAutoFill(false)
+        .onChange((value: string) => { this.query = value; this.refilter(); })
+    }
+    Row({ space: 6 }) {
+      Text(`${this.visibleItems.length} / ${this.items.length} 项`).layoutWeight(1).fontSize(12).fontColor(MUTED).maxLines(1)
+      this.key(`${SORTS[this.sort]} ${this.reverse ? '↓' : '↑'}`, () => this.prompt('排序与显示', ''))
+      this.key(this.hidden ? '隐藏点文件' : '含隐藏项', () => {
+        this.hidden = !this.hidden;
+        this.refilter();
+      }, true, this.hidden ? BLUE : INK)
+    }.width('100%')
+  }
+
+  @Builder
+  private entry(item: FileEntry) {
+    Row({ space: 11 }) {
+      if (this.selecting) {
+        Text(this.selected.includes(item.name) ? '✓' : '').width(22).height(22).textAlign(TextAlign.Center)
+          .fontSize(14).fontColor(BG).backgroundColor(this.selected.includes(item.name) ? BLUE : SURFACE)
+          .borderRadius(11).border({ width: 1, color: this.selected.includes(item.name) ? BLUE : '#576781' })
+      }
+      Row({ space: 10 }) {
+        Text(isLink(item) ? '↗' : item.dir ? 'DIR' : (extension(item.name).slice(0, 4).toUpperCase() || 'TXT'))
+          .fontSize(isLink(item) ? 19 : 11).fontWeight(FontWeight.Bold).fontColor(isLink(item) ? '#C6B5FF' : item.dir ? GOLD : BLUE)
+          .width(39).height(39).textAlign(TextAlign.Center).borderRadius(12).maxLines(1)
+          .backgroundColor(isLink(item) ? '#2E254A' : item.dir ? '#322B22' : '#132E42')
+        Column({ space: 4 }) {
+          Text(item.name).maxLines(2).fontColor(INK).fontSize(15).fontWeight(FontWeight.Medium)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text((isLink(item) ? '符号链接' : item.dir ? '目录' : unitSize(item.size)) + '  ·  ' + fileTime(item.mtime) + '  ·  ' + octal(item.mode))
+            .maxLines(1).fontSize(12).fontColor(MUTED).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.layoutWeight(1).padding({ top: 12, bottom: 12 })
+        .gesture(GestureGroup(GestureMode.Exclusive,
+          LongPressGesture({ repeat: false }).onAction(() => this.menu(item)),
+          TapGesture().onAction(() => this.tap(item))
+        ))
+      if (!this.selecting) {
+        Text('•••').fontColor(MUTED).fontSize(14).width(40).height(44).textAlign(TextAlign.Center)
+          .accessibilityText(`${item.name} 的操作`).onClick(() => this.menu(item))
+      }
+    }.width('100%').padding({ left: 6, right: 2 }).borderRadius(10)
+      .backgroundColor(this.selected.includes(item.name) ? '#16344B' : Color.Transparent)
+      .onClick(() => { if (this.selecting) this.select(item.name); })
+  }
+
+  @Builder
+  private toolbar() {
+    if (this.selecting) {
+      Row({ space: 5 }) {
+        Text(`${this.selected.length} 项`).layoutWeight(1).fontSize(12).fontColor(BLUE).maxLines(1)
+        this.key(this.selected.length === this.visibleItems.length ? '清空' : '全选', () => {
+          this.selected = this.selected.length === this.visibleItems.length ? [] : this.visibleItems.map((item: FileEntry) => item.name);
+        })
+        this.key('下载', () => this.transfer(this.chosen()), this.selected.length > 0, BLUE)
+        this.key('删除', () => this.reviewDelete(this.chosen()), this.selected.length > 0, RED)
+        this.key('完成', () => this.endSelection())
+      }.width('100%')
+    } else if (this.clip) {
+      Row({ space: 6 }) {
+        Text(`${this.moving ? '移动' : '复制'}：${this.clip}`).fontSize(13).fontColor(INK).layoutWeight(1).maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        this.key('取消', () => { this.clip = ''; this.notice(''); })
+        this.key('粘贴', () => this.prompt('粘贴到此处', this.clip.substring(this.clip.lastIndexOf('/') + 1)), true, BLUE)
+      }.width('100%')
+    } else {
+      Row({ space: 6 }) {
+        this.key('多选', () => { this.selecting = true; }, this.visibleItems.length > 0)
+        this.key('新建', () => this.prompt('新建', ''), !!this.folder)
+        Blank()
+        this.key('上传文件', () => this.transfer(), !!this.folder, BLUE)
+      }.width('100%')
+    }
+  }
+
+  @Builder
+  private option(label: string, click: () => void, tint: string = INK) {
+    Row({ space: 8 }) {
+      Text(label).fontColor(tint).fontSize(15).layoutWeight(1).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('›').fontColor(MUTED).fontSize(17)
+    }.padding({ left: 14, right: 14, top: 12, bottom: 12 }).width('100%').backgroundColor(SURFACE).borderRadius(11)
+      .onClick(() => click())
+  }
+
+  @Builder
+  private actions() {
+    Text(this.current.name).width('100%').fontSize(15).fontColor(BLUE).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+    if (plain(this.current)) {
+      Row({ space: 6 }) {
+        this.key('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
+        this.key('下载', () => this.transfer([this.current]), true, BLUE)
+        this.key('复制', () => this.prepareMove(false))
+      }.width('100%')
+      Text('文本编辑 ≤ 2 MiB · 传输 ≤ 128 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
+    }
+    Row({ space: 6 }) {
+      this.key('重命名', () => this.prompt('重命名', this.current.name))
+      this.key('移动', () => this.prepareMove(true))
+      this.key('多选', () => { this.closeSheet(); this.select(this.current.name); })
+    }.width('100%')
+    this.option('属性与权限', () => this.details(this.current))
+    this.option('复制完整路径', () => this.copyText(joinPath(this.folder, this.current.name)))
+    this.option('复制名称', () => this.copyText(this.current.name))
+    this.option(isLink(this.current) ? '删除链接本身' : '删除…', () => this.reviewDelete([this.current]), RED)
+  }
+
+  @Builder
+  private permissionRow(title: string, start: number) {
+    Row({ space: 6 }) {
+      Text(title).fontSize(14).fontColor(MUTED).layoutWeight(1)
+      ForEach(['读', '写', '执行'], (name: string, index: number) => {
+        Button(name).fontSize(13).height(34).layoutWeight(1).padding(0).borderRadius(9)
+          .fontColor(this.modeValue() >= 0 && (this.modeValue() & (start >> index)) ? BG : MUTED)
+          .backgroundColor(this.modeValue() >= 0 && (this.modeValue() & (start >> index)) ? BLUE : SURFACE)
+          .enabled(this.modeValue() >= 0).onClick(() => this.flip(start >> index))
+      }, (name: string) => name)
+    }.width('100%')
+  }
+
+  @Builder
+  private properties() {
+    Text(joinPath(this.folder, this.current.name)).fontColor(BLUE).fontSize(14).copyOption(CopyOptions.LocalDevice)
+    Text(`${unitSize(this.detail.size)}   ·   UID ${this.detail.uid}   ·   GID ${this.detail.gid}`).fontColor(INK).fontSize(13)
+    Text(`修改时间：${this.detail.mtime > 0 ? new Date(this.detail.mtime * 1000).toLocaleString() : '未知'}`).fontColor(MUTED).fontSize(13)
+    Text(`当前权限：${octal(this.detail.mode)}   ${symbolic(this.detail.mode)}`).fontColor(MUTED).fontSize(13)
+    if (isLink(this.detail)) {
+      Text(`链接目标：${this.detail.link || '不可读取'}`).fontSize(14).fontColor(GOLD).copyOption(CopyOptions.LocalDevice)
+      Text('只显示链接本身的属性，不跟随链接修改权限。').fontColor(MUTED).fontSize(13)
+      this.option('链接操作', () => this.menu(this.current))
+    } else {
+      this.permissionRow('所有者', 256)
+      this.permissionRow('用户组', 32)
+      this.permissionRow('其他', 4)
+      Row({ space: 8 }) {
+        TextInput({ text: this.modeText }).width(88).height(38).fontColor(INK).backgroundColor(SURFACE)
+          .maxLength(4).type(InputType.Number).enableAutoFill(false).onChange((value: string) => { this.modeText = value; })
+        Text(this.modeValue() < 0 ? '需 3–4 位八进制' : symbolic(this.modeValue())).fontSize(13).fontColor(MUTED).layoutWeight(1)
+        this.key('应用', () => this.chmod(), this.modeValue() >= 0 && this.modeValue() !== (this.detail.mode & 0xfff), BLUE)
+      }.width('100%')
+      Text('四位八进制首位为特殊权限；仅修改当前项。').fontSize(12).fontColor(MUTED)
+    }
+  }
+
+  @Builder
+  private content() {
+    if (this.sheet === '文件操作') {
+      this.actions()
+    } else if (this.sheet === '属性与权限') {
+      this.properties()
+    } else if (this.sheet === '新建') {
+      this.option('新建文件', () => this.prompt('新建文件', ''))
+      this.option('新建文件夹', () => this.prompt('新建文件夹', ''))
+    } else if (this.sheet === '收藏目录') {
+      this.option(this.stars.includes(this.folder) ? '移除当前目录收藏' : '收藏当前目录', () => this.star(this.folder), GOLD)
+      ForEach(this.stars, (path: string) => {
+        Row({ space: 5 }) {
+          Text(path).fontSize(14).fontColor(INK).layoutWeight(1).padding({ top: 12, bottom: 12 }).onClick(() => this.browse(path))
+          this.key('移除', () => this.star(path))
+        }.width('100%')
+      }, (path: string) => path)
+      Text('按主机和账号保存在本机，最多 32 个目录。').fontSize(12).fontColor(MUTED)
+    } else if (this.sheet === '排序与显示') {
+      ForEach(SORTS, (label: string, index: number) => {
+        this.option((this.sort === index ? '✓  ' : '') + label, () => {
+          this.sort = index;
+          this.refilter();
+        }, this.sort === index ? BLUE : INK)
+      }, (label: string) => label)
+      Row({ space: 8 }) {
+        this.key('升序 ↑', () => { this.reverse = false; this.refilter(); }, true, !this.reverse ? BLUE : INK)
+        this.key('降序 ↓', () => { this.reverse = true; this.refilter(); }, true, this.reverse ? BLUE : INK)
+        this.key('完成', () => this.closeSheet())
+      }.width('100%')
+      Text('文件夹始终排在最前。').fontSize(12).fontColor(MUTED)
+    } else if (this.sheet === '删除预览') {
+      Text(`共 ${this.deletions.length} 项，含全部所列子项与隐藏项。只删除链接本身，不跟随。永久删除不可恢复。`)
+        .fontColor(RED).fontSize(14)
+      ForEach(this.deletions, (item: Removal) => {
+        Text(`${item.directory ? '目录' : isLink(item.meta) ? '链接' : '文件'}   ${item.path}`).fontSize(13).fontColor(INK)
+      }, (item: Removal) => item.path)
+      this.option('继续确认删除…', () => this.confirmDelete(), RED)
+    } else {
+      if (this.sheet === '粘贴到此处') {
+        Text(`${this.moving ? '移动' : '复制'}自 ${this.clip}`).fontSize(13).fontColor(MUTED)
+      }
+      if (this.sheet !== '前往目录') {
+        Text(`目标目录：${this.folder} · 不覆盖同名项`).fontSize(13).fontColor(MUTED)
+      }
+      TextInput({ text: this.field, placeholder: this.sheet === '前往目录' ? '以 / 开头的绝对路径' : '输入名称' })
+        .width('100%').height(44).fontSize(15).fontColor(INK).placeholderColor(MUTED).backgroundColor(SURFACE)
+        .borderRadius(12).enableAutoFill(false).maxLength(this.sheet === '前往目录' ? 4096 : 255)
+        .onChange((value: string) => { this.field = value; }).onSubmit(() => this.submit())
+      Row({ space: 8 }) {
+        this.key('确认', () => this.submit(), !!this.field, BLUE)
+        if (this.sheet === '前往目录' && this.folder) {
+          this.key('复制当前路径', () => this.copyText(this.folder))
+        }
+      }.width('100%')
+    }
+  }
+
+  @Builder
+  private overlay() {
+    Column() {}.width('100%').height('100%').backgroundColor('#A300050C').onClick(() => this.closeSheet())
+    Column({ space: 12 }) {
+      Row() {
+        Text(this.sheet).layoutWeight(1).fontColor(INK).fontSize(18).fontWeight(FontWeight.Bold)
+        this.key('关闭', () => this.closeSheet())
+      }.width('100%')
+      Scroll() {
+        Column({ space: 10 }) {
+          this.content()
+          if (this.message) {
+            Text(this.message).fontColor(this.failed ? RED : MUTED).fontSize(13)
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+      }.width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: '75%' })
+    }.width('100%').constraintSize({ maxWidth: 580, maxHeight: '96%' }).padding(16).backgroundColor('#101D2C')
+      .borderRadius({ topLeft: 22, topRight: 22 }).onClick(() => {})
   }
 
   build() {
-    Column({ space: 10 }) {
-      Row() {
-        Text('SFTP 文件').fontSize(20).fontWeight(FontWeight.Bold).fontColor('#F1F5F9').layoutWeight(1)
-        Button('返回终端').height(36).fontSize(14).backgroundColor('#26364E').enabled(!this.busy).onClick(() => {
-          if (this.busy) return;
-          this.stop();
-          this.onExit();
-        })
-      }.width('100%')
-      Row({ space: 8 }) {
-        TextInput({ text: this.inputPath, placeholder: '远端绝对路径，如 /home' })
-          .layoutWeight(1).height(42).fontColor('#F1F5F9').backgroundColor('#192537').borderRadius(10)
-          .onChange((value: string) => { this.inputPath = value; })
-          .onSubmit(() => this.list(this.inputPath))
-        Button('前往').height(38).fontSize(14).backgroundColor('#246ACB').onClick(() => this.list(this.inputPath))
-      }.width('100%').enabled(!this.busy)
-      Row({ space: 6 }) {
-        Button('上级').layoutWeight(1).height(36).fontSize(14).backgroundColor('#26364E')
-          .enabled(!!this.folder && this.folder !== '/')
-          .onClick(() => this.list(this.folder.substring(0, this.folder.lastIndexOf('/')) || '/'))
-        Button('刷新').layoutWeight(1).height(36).fontSize(14).backgroundColor('#26364E')
-          .onClick(() => this.list(this.folder || '.'))
-        Button(this.creating ? '取消' : '新建目录').layoutWeight(1.5).height(36).fontSize(14).backgroundColor('#26364E')
-          .enabled(!!this.folder).onClick(() => { this.creating = !this.creating; this.newName = ''; })
-        Button('上传').layoutWeight(1).height(36).fontSize(14).backgroundColor('#246ACB')
-          .enabled(!!this.folder).onClick(() => { this.transfer(); })
-      }.width('100%').enabled(!this.busy)
-      if (this.creating) {
-        Row({ space: 8 }) {
-          TextInput({ text: this.newName, placeholder: '新目录名称' }).layoutWeight(1).height(42)
-            .fontColor('#F1F5F9').backgroundColor('#192537').borderRadius(10)
-            .onChange((value: string) => { this.newName = value; }).onSubmit(() => this.mkdir())
-          Button('创建').height(38).fontSize(14).backgroundColor('#246ACB').onClick(() => this.mkdir())
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 8 }) {
+        Column({ space: 7 }) {
+          this.nav()
         }.width('100%').enabled(!this.busy)
-      }
-      if (this.inputPath !== this.folder && this.folder) {
-        Text(`当前目录：${this.folder}`).width('100%').fontColor('#FBBF24').fontSize(13).maxLines(2)
-      }
-      Row({ space: 8 }) {
-        if (this.busy) {
-          LoadingProgress().width(18).height(18).color('#7AB8FF')
+        if (this.busy || this.message) {
+          Row({ space: 8 }) {
+            if (this.busy) { LoadingProgress().width(18).height(18).color(BLUE) }
+            Text(this.message).layoutWeight(1).fontSize(13).fontColor(this.failed ? RED : MUTED).maxLines(3)
+            if (this.busy && this.plan) {
+              this.key('停止', () => { if (this.plan) this.plan.stopped = true; }, true, RED)
+            }
+          }.width('100%')
         }
-        Text(this.message).layoutWeight(1).fontSize(13).fontColor(this.failed ? '#FDA4AF' : '#AABBD0').maxLines(3)
-      }.width('100%')
-      List({ scroller: this.scroll }) {
-        ForEach(this.items, (item: RemoteEntry) => {
-          ListItem() {
-            Row({ space: 10 }) {
-              Text(item.dir ? '目录' : '文件').fontSize(12).fontColor(item.dir ? '#FAD381' : '#9BC8FF')
-              Text(item.name).layoutWeight(1).fontSize(15).fontColor('#F1F5F9').maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              if (!item.dir) {
-                Text(fileSize(item.size)).fontSize(12).fontColor('#AABBD0')
-              }
-              Text(item.dir ? '进入 ›' : '下载').fontSize(14).fontColor('#7AB8FF')
-            }.width('100%').padding({ top: 16, bottom: 16 }).onClick(() => {
-              if (item.dir) this.list(this.child(item.name));
-              else if (item.size > 128 * 1024 * 1024) this.finish('单文件不能超过 128 MiB', true);
-              else this.transfer(item.name);
-            })
+        Stack() {
+          List({ scroller: this.scroll }) {
+            ForEach(this.visibleItems, (item: FileEntry) => {
+              ListItem() { this.entry(item) }
+            }, (item: FileEntry) => this.folder + ':' + JSON.stringify(item))
+          }.width('100%').height('100%').enabled(!this.busy).divider({ strokeWidth: 1, color: '#1B2B3E' })
+          if (!this.visibleItems.length && !this.busy) {
+            Text(this.query ? '没有匹配项' : this.items.length ? '仅有隐藏文件' : this.folder ? '空目录' : '无法打开目录，请重试或指定路径')
+              .fontSize(14).fontColor(MUTED)
           }
-        }, (item: RemoteEntry) => JSON.stringify(item))
-      }.width('100%').layoutWeight(1).enabled(!this.busy).divider({ strokeWidth: 1, color: '#223149' })
-      Text('单文件 ≤ 128 MiB · 上传不覆盖 · 传输时请保持连接').fontSize(12).fontColor('#91A4BD')
-    }.width('100%').height('100%').padding(12).backgroundColor('#0D1522')
+        }.width('100%').layoutWeight(1)
+        Column() {
+          this.toolbar()
+        }.padding({ top: 5, bottom: 3 }).width('100%').enabled(!!this.folder && !this.busy)
+      }.width('100%').height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
+        .enabled(!this.sheet)
+      if (this.sheet) { this.overlay() }
+    }.width('100%').height('100%').backgroundColor(BG)
   }
 }

@@ -22,6 +22,7 @@ export struct SshHosts {
   @Local busy: boolean = false;
   @Local loadFailed: boolean = false;
   @Local editing: boolean = false;
+  @Local filesOnly: boolean = false;
   @Local original: SshHost | null = null;
   @Local nickname: string = '';
   @Local address: string = '';
@@ -59,9 +60,9 @@ export struct SshHosts {
     const match = target.hostId ? matches.find((row: SshHost) => row.id === target.hostId) :
       (matches.length === 1 ? matches[0] : matches.find((row: SshHost) => row.label === target.label));
     if (match) {
-      this.edit(match);
+      this.edit(match, target.filesOnly === true);
     } else {
-      this.edit(null);
+      this.edit(null, target.filesOnly === true);
       this.nickname = target.label;
       this.address = target.host;
       this.portText = target.port.toString();
@@ -141,7 +142,8 @@ export struct SshHosts {
     if (!this.identityMode) this.identity = null;
   }
 
-  private edit(row: SshHost | null): void {
+  private edit(row: SshHost | null, filesOnly: boolean = false): void {
+    this.filesOnly = filesOnly;
     this.identityMode = false;
     this.clearCredentials();
     this.groupName = row ? row.group || '' : this.groupFilter;
@@ -166,19 +168,20 @@ export struct SshHosts {
     this.scroller.scrollEdge(Edge.Top);
   }
 
-  private async connectRow(row: SshHost): Promise<void> {
+  private async connectRow(row: SshHost, filesOnly: boolean = false): Promise<void> {
     if (this.busy || !this.store) return;
     if (!row.parts) {
-      this.edit(row);
+      this.edit(row, filesOnly);
       return;
     }
     this.busy = true;
     let config: SshConnect;
     try {
       config = await this.store.savedConnection(row);
+      config.filesOnly = filesOnly;
     } catch (_) {
       if (this.active) {
-        this.edit(row);
+        this.edit(row, filesOnly);
         this.clearCredentials();
         Toast.show('无法读取凭据，请解锁设备或重新输入');
       }
@@ -307,6 +310,7 @@ export struct SshHosts {
     }
     const config: SshConnect = { host: host, port: port, user: user, password: this.password,
       key: key, label: this.nickname.trim() };
+    if (!save) config.filesOnly = this.filesOnly;
     const old = this.original;
     if (old && old.host === host && old.port === port && old.user === user) config.hostId = old.id;
     const identity = this.identity;
@@ -326,7 +330,7 @@ export struct SshHosts {
     if (!this.active || this.busy || this.identity !== identity) return;
     if (!save) {
       if (this.keep && this.original) {
-        await this.connectRow(this.original);
+        await this.connectRow(this.original, config.filesOnly === true);
       } else {
         if (identity && this.store) {
           this.busy = true;
@@ -474,12 +478,14 @@ export struct SshHosts {
             if (row.lastConnected && this.viewMode === '最近') {
               this.hint(`上次连接 · ${new Date(row.lastConnected).toLocaleString()}`)
             }
+            Text(row.identityId ? `身份 · ${this.identityName(row)}` : `${row.useKey ? '私钥' : '密码'} · ${row.parts ? '已记住' : '未保存'}`)
+              .fontSize(12).fontColor($r('sys.color.font_secondary')).width('100%')
             Row({ space: 8 }) {
-              Text(row.identityId ? `身份 · ${this.identityName(row)}` : `${row.useKey ? '私钥' : '密码'} · ${row.parts ? '已记住' : '未保存'}`)
-                .fontSize(12).fontColor($r('sys.color.font_secondary')).layoutWeight(1)
               GlassButton({ label: '编辑', padX: 12, btnHeight: 36, onAction: () => { this.edit(row); } })
-              GlassButton({ label: '连接', padX: 12, btnHeight: 36, bgColor: $r('sys.color.comp_background_emphasize'),
-                textColor: $r('sys.color.font_on_primary'), strokeWidth: 0, onAction: () => { this.connectRow(row); } })
+              GlassButton({ label: 'SFTP 文件', fillWidth: true, padX: 4, btnHeight: 36,
+                onAction: () => { this.connectRow(row, true); } }).layoutWeight(1)
+              GlassButton({ label: 'SSH 终端', fillWidth: true, padX: 4, btnHeight: 36, bgColor: $r('sys.color.comp_background_emphasize'),
+                textColor: $r('sys.color.font_on_primary'), strokeWidth: 0, onAction: () => { this.connectRow(row); } }).layoutWeight(1)
             }.width('100%')
           }.padding(ToolLayout.card).width('100%')
         }
@@ -496,6 +502,13 @@ export struct SshHosts {
           Blank()
           GlassButton({ label: '取消', padX: 12, btnHeight: 34, onAction: () => { this.closeEditor(); } })
         }.width('100%')
+        Row({ space: 8 }) {
+          Text('仅连接 SFTP 文件服务').fontSize(14).fontColor($r('sys.color.font_primary')).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.filesOnly }).onChange((value: boolean) => { this.filesOnly = value; })
+        }.width('100%')
+        if (this.filesOnly) {
+          this.hint('本次不打开终端，适用于只允许 SFTP 的账户。')
+        }
         TextInput({ text: this.nickname, placeholder: '主机名称（选填）' }).maxLength(64)
           .backgroundColor(ImmersiveStyles.inputBg()).borderRadius(ImmersiveStyles.inputRadius())
           .onChange((v: string) => { this.nickname = v; })
@@ -660,7 +673,7 @@ export struct SshHosts {
         Row({ space: 10 }) {
           GlassButton({ label: '保存主机', fillWidth: true, isEnabled: !this.loadFailed,
             onAction: () => { this.submit(true); } }).layoutWeight(1)
-          GlassButton({ label: '仅连接', fillWidth: true, bgColor: $r('sys.color.comp_background_emphasize'),
+          GlassButton({ label: this.filesOnly ? '连接 SFTP' : '仅连接', fillWidth: true, bgColor: $r('sys.color.comp_background_emphasize'),
             textColor: $r('sys.color.font_on_primary'), strokeWidth: 0,
             onAction: () => { this.submit(false); } }).layoutWeight(1)
         }.width('100%')
