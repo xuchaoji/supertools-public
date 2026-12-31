@@ -13,6 +13,7 @@ import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, F
   filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
   unitSize, validName } from './SftpBrowser';
 import { DeletePlan, Removal } from './SftpBrowserDelete';
+import ssh from 'libsshterm.so';
 
 const BG = '#0C121B';
 const INK = '#EAF3FF';
@@ -303,6 +304,46 @@ export struct SftpPanel {
     if (this.busy || !plain(item) || item.size > EDIT_LIMIT) return;
     this.closeSheet();
     this.onEdit(joinPath(this.folder, item.name));
+  }
+
+  private quoteShell(value: string): string {
+    return "'" + value.split("'").join("'\\''") + "'";
+  }
+
+  private compress(item: FileEntry): void {
+    this.closeSheet();
+    if (this.busy || isLink(item) || !this.folder || item.name.length > 247) return;
+    const target = joinPath(this.folder, item.name + '.tar.gz');
+    const temp = joinPath(this.folder, '.sftp-archive-' + Date.now() + '.tar.gz');
+    this.run(`正在压缩 ${item.name}…`, async () => {
+      try {
+        await this.channel.request('stat', target);
+        throw new Error('归档目标已存在，未覆盖');
+      } catch (e) {
+        if ((e as Error).message === '归档目标已存在，未覆盖') throw e;
+      }
+      const command = `tar -czf ${this.quoteShell(temp)} -C ${this.quoteShell(this.folder)} -- ${this.quoteShell(item.name)}`;
+      if (!ssh.shell(this.id, command)) throw new Error('当前会话正在执行其他操作');
+      const until = Date.now() + 320000;
+      let result = '';
+      while (Date.now() < until && this.active) {
+        const raw: string = ssh.shellPoll(this.id);
+        if (raw) { result = raw; break; }
+        await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
+      }
+      this.ensure();
+      if (!result) {
+        try { await this.channel.request('unlink', temp); } catch (_) {}
+        throw new Error('压缩未确认完成，请核对 .sftp-archive 临时文件');
+      }
+      const reply = JSON.parse(result) as { ok: boolean, exit: number, error: string, output: string };
+      if (!reply.ok) {
+        try { await this.channel.request('unlink', temp); } catch (_) {}
+        throw new Error((reply.error || '服务器压缩失败') + (reply.output ? ' · ' + reply.output.slice(0, 180) : ''));
+      }
+      await this.channel.request('rename', temp, target);
+      await this.load(this.folder, -1, `已压缩为 ${item.name}.tar.gz`);
+    });
   }
 
   private async copyText(text: string): Promise<void> {
@@ -670,6 +711,9 @@ export struct SftpPanel {
     Text(this.current.name).width('100%').fontSize(15).fontColor(BLUE).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
     if (this.current.dir && !isLink(this.current)) {
       this.option('下载整个目录', () => this.folderTransfer(true), BLUE)
+    }
+    if ((this.current.dir && !isLink(this.current)) || plain(this.current)) {
+      this.option('压缩为 tar.gz（服务器 tar）', () => this.compress(this.current))
     }
     this.option('当前文件夹与本机目录对比（只读）…', () => {
       this.syncMode = true;

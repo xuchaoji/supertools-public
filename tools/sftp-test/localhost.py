@@ -15,6 +15,15 @@ class Server(p.ServerInterface):
     def check_channel_request(self, k, i):
         return p.OPEN_SUCCEEDED if k == 'session' else p.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
+    def check_channel_exec_request(self, channel, command):
+        # Loopback fixture only confirms transport and exit-status reading, not tar.
+        def finish():
+            channel.send(b'ok')
+            channel.send_exit_status(0)
+            channel.close()
+        threading.Timer(0.05, finish).start()
+        return True
+
     def check_channel_pty_request(self, *a):
         return not only
 

@@ -268,6 +268,24 @@ bool Connection::transferControl(int command)
     return true;
 }
 
+bool Connection::shell(std::string command)
+{
+    if (command.empty() || command.size() > 4096 || command.find('\0') != std::string::npos) return false;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (stop || phase != Phase::Ready || transferring || streaming || commandQueued || !commandResult.empty())
+        return false;
+    pendingCommand = std::move(command);
+    commandQueued = true;
+    return true;
+}
+
+std::string Connection::shellPoll()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (commandQueued) return {};
+    return std::exchange(commandResult, {});
+}
+
 std::string Connection::transferStatus()
 {
     std::lock_guard<std::mutex> lock(mutex);
@@ -1217,11 +1235,80 @@ private:
         nextPing = Clock::now() + std::chrono::seconds(std::clamp(seconds, 1, KEEPALIVE_SECONDS));
     }
 
+    // Server-side operations are a single bounded request, separate from SFTP replies.
+    void processCommand()
+    {
+        std::string command;
+        {
+            std::lock_guard<std::mutex> lock(owner.mutex);
+            if (!owner.commandQueued) return;
+            command = std::move(owner.pendingCommand);
+            owner.commandQueued = false;
+        }
+        bool ok = false;
+        int exitCode = -1;
+        std::string output, errorText;
+        LIBSSH2_CHANNEL *remote = nullptr;
+        try {
+            auto deadline = Clock::now() + 5min;
+            auto call = [&](auto fn, const char *message) {
+                auto end = std::min(deadline, Clock::now() + 20s);
+                for (;;) {
+                    if (owner.stop) throw Cancelled{};
+                    if (Clock::now() >= end) throw FileError{message};
+                    keepAlive();
+                    auto rc = fn();
+                    if (rc != LIBSSH2_ERROR_EAGAIN) return rc;
+                    waitSocket();
+                }
+            };
+            for (;;) {
+                remote = libssh2_channel_open_session(session);
+                if (remote) break;
+                if (libssh2_session_last_errno(session) != LIBSSH2_ERROR_EAGAIN) throw FileError{"无法打开服务器命令通道"};
+                if (Clock::now() >= deadline) throw FileError{"服务器命令通道超时"};
+                waitSocket();
+            }
+            if (call([&] { return libssh2_channel_process_startup(remote, "exec", 4, command.data(),
+                static_cast<unsigned>(command.size())); }, "无法启动压缩命令") != 0) throw FileError{"服务器拒绝执行命令"};
+            char buffer[8192];
+            for (;;) {
+                if (Clock::now() >= deadline) throw FileError{"服务器命令超时，请核对目标文件"};
+                keepAlive();
+                auto n = libssh2_channel_read(remote, buffer, sizeof(buffer));
+                if (n > 0) {
+                    if (output.size() < 8192) output.append(buffer, std::min<ssize_t>(n, 8192 - output.size()));
+                    continue;
+                }
+                if (n < 0 && n != LIBSSH2_ERROR_EAGAIN) throw FileError{"读取服务器命令输出失败"};
+                if (libssh2_channel_eof(remote)) {
+                    exitCode = libssh2_channel_get_exit_status(remote);
+                    ok = exitCode == 0;
+                    if (!ok) errorText = "服务器命令失败";
+                    break;
+                }
+                waitSocket(25);
+            }
+        } catch (FileError e) {
+            errorText = e.message;
+        }
+        if (remote) {
+            libssh2_channel_close(remote);
+            libssh2_channel_free(remote);
+        }
+        std::string reply = "{\"done\":true,\"ok\":" + std::string(ok ? "true" : "false") +
+            ",\"exit\":" + std::to_string(exitCode) + ",\"error\":" + quotedText(errorText) +
+            ",\"output\":" + quotedText(output) + "}";
+        std::lock_guard<std::mutex> lock(owner.mutex);
+        owner.commandResult = std::move(reply);
+    }
+
     void pump()
     {
         nextPing = Clock::now() + std::chrono::seconds(KEEPALIVE_SECONDS);
         while (!owner.stop) {
             processFiles();
+            processCommand();
             keepAlive();
             if (owner.filesOnly) {
                 // Drive keepalive replies and channel close without consuming SFTP frames.

@@ -44,6 +44,8 @@ public:
     std::string sftpPoll();
     std::string transferStatus();
     bool transferControl(int command);
+    bool shell(std::string command);
+    std::string shellPoll();
 
 private:
     friend class Worker;
@@ -59,6 +61,8 @@ private:
     std::atomic<int64_t> completedBytes{0}, totalBytes{0};
     bool filesOnly = false;
     std::string result;
+    std::string pendingCommand, commandResult;
+    bool commandQueued = false;
     enum class Phase { Connecting, AwaitApproval, Authenticating, Challenge, Ready, Closed };
     struct Event {
         std::string type, data;

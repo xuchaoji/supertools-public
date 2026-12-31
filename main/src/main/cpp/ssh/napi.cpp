@@ -122,7 +122,7 @@ void start(Sessions &registry, int64_t id, std::string host, int port, bool file
     registry.takeClosed(id);
 }
 
-enum class Op { Start, StartFiles, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control };
+enum class Op { Start, StartFiles, Auth, Answer, Write, Resize, Close, Poll, Sftp, SftpEx, SftpPoll, Progress, Control, Shell, ShellPoll };
 
 template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info info)
 {
@@ -164,6 +164,16 @@ template<Op op, size_t count> napi_value invoke(napi_env env, napi_callback_info
             int fd = static_cast<int>(number(env, args[count - 1], -1, 2147483647));
             bool accepted = conn && conn->sftpEx(action.data(), path.data(), arg.data(), fd);
             if (napi_get_boolean(env, accepted, &result) != napi_ok) throw "SFTP 请求失败";
+            return result;
+        } else if constexpr (op == Op::Shell) {
+            Buffer action;
+            read(env, args[1], action, 4096);
+            bool ok = conn && conn->shell(action.data());
+            if (napi_get_boolean(env, ok, &result) != napi_ok) throw "无法启动服务器命令";
+            return result;
+        } else if constexpr (op == Op::ShellPoll) {
+            auto reply = conn ? conn->shellPoll() : std::string();
+            if (napi_create_string_utf8(env, reply.data(), reply.size(), &result) != napi_ok) throw "无法读取命令结果";
             return result;
         } else if constexpr (op == Op::Progress) {
             auto reply = conn ? conn->transferStatus() : std::string();
@@ -238,6 +248,8 @@ napi_value init(napi_env env, napi_value exports)
         {"sftpPoll", nullptr, invoke<Op::SftpPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"transferStatus", nullptr, invoke<Op::Progress, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
         {"transferControl", nullptr, invoke<Op::Control, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"shell", nullptr, invoke<Op::Shell, 2>, nullptr, nullptr, nullptr, napi_default, sessions},
+        {"shellPoll", nullptr, invoke<Op::ShellPoll, 1>, nullptr, nullptr, nullptr, napi_default, sessions},
     };
     if (napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) != napi_ok) {
         napi_throw_error(env, nullptr, "SSH 模块注册失败");

@@ -175,6 +175,21 @@ int main(int argc, char **argv) {
     ex("unlink", name);
     ex("unlink", file);
     ex("rmdir", path);
+    assert(c.shell("printf ok"));
+    string commandResult;
+    for (int i = 0; i < 500 && commandResult.empty(); ++i) {
+        usleep(10000);
+        commandResult = c.shellPoll();
+    }
+    assert(commandResult.find("\"ok\":true") != string::npos);
+    assert(commandResult.find("\"output\":\"ok\"") != string::npos);
+    assert(c.shell("printf again"));
+    commandResult.clear();
+    for (int i = 0; i < 500 && commandResult.empty(); ++i) {
+        usleep(10000);
+        commandResult = c.shellPoll();
+    }
+    assert(commandResult.find("\"ok\":true") != string::npos);
     if (!only) {
         auto input = make_unique<Buffer>();
         input->bytes = {'x', 0};
