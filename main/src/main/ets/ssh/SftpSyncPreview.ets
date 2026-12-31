@@ -53,7 +53,10 @@ export struct SftpSyncPreview {
       if (!this.mounted || id !== this.runId) return;
       const remote = await tree(new RemoteTreeSource(this.channel), this.folder);
       if (!this.mounted || id !== this.runId) return;
-      const ops = difference(local, root, remote, this.folder);
+      const key = JSON.stringify([root, this.folder]);
+      const previous = this.queue.previous(key);
+      const ops = difference(local, root, remote, this.folder, previous);
+      if (!ops.length) this.queue.remember(key, local, remote);
       this.localNodes = local;
       this.remoteNodes = remote;
       if (ops.length > 200) throw new Error('差异超过 200 项，请缩小范围，避免未经预览的变更');
@@ -102,7 +105,9 @@ export struct SftpSyncPreview {
   }
 
   private label(op: SyncOp): string {
-    return op.kind === 'upload' ? '本机较新 →' : op.kind === 'download' ? '← 远端较新' :
+    if (op.kind === 'deleted') return '单侧删除 · 已保护';
+    if (op.kind === 'conflict') return '冲突 · 请手动核对';
+    return op.kind === 'upload' ? '本机更新 →' : op.kind === 'download' ? '← 远端更新' :
       op.kind === 'rightMissing' ? '仅本机有' : '仅远端有';
   }
 
@@ -187,6 +192,8 @@ export struct SftpSyncPreview {
         const batch: TransferItem[] = [];
         for (const op of this.updateOps) {
           const item = new TransferItem(op.right, op.left, false);
+          item.expectedLocal = this.localNodes.find((node: SyncNode) => node.path === op.left);
+          item.expectedRemote = this.remoteNodes.find((node: SyncNode) => node.path === op.right);
           item.overwrite = true;
           item.tree = true;
           item.total = op.size;
@@ -211,6 +218,8 @@ export struct SftpSyncPreview {
         const batch: TransferItem[] = [];
         for (const op of this.pullOps) {
           const item = new TransferItem(op.right, root + '/' + op.key, true);
+          item.expectedLocal = this.localNodes.find((node: SyncNode) => node.path === op.left);
+          item.expectedRemote = this.remoteNodes.find((node: SyncNode) => node.path === op.right);
           item.overwrite = true;
           item.tree = true;
           item.total = op.size;
@@ -235,13 +244,15 @@ export struct SftpSyncPreview {
       Text(this.state).width('100%').fontSize(13).fontColor('#E0C48A')
       Text(this.counts).width('100%').fontSize(13).fontColor('#D5E5F5')
       Row({ space: 8 }) {
-        Button(`上传远端缺少的 ${this.uploads} 项`).height(36).fontSize(13).backgroundColor('#246ACB')
+        Button(`补传 ${this.uploads}`).layoutWeight(1).height(36).fontSize(13).backgroundColor('#246ACB')
           .enabled(!this.busy && !this.queue.running && this.uploads > 0).onClick(() => this.uploadNew())
-        Button(`下载本机缺少的 ${this.fetched} 项`).height(36).fontSize(13).backgroundColor('#246ACB')
+        Button(`补下载 ${this.fetched}`).layoutWeight(1).height(36).fontSize(13).backgroundColor('#246ACB')
           .enabled(!this.busy && !this.queue.running && this.fetched > 0).onClick(() => this.downloadNew())
-        Button(`覆盖更新 ${this.changes} 项`).height(36).fontSize(13).backgroundColor('#805627')
+      }.width('100%')
+      Row({ space: 8 }) {
+        Button(`覆盖远端 ${this.changes}`).layoutWeight(1).height(36).fontSize(13).backgroundColor('#805627')
           .enabled(!this.busy && !this.queue.running && this.changes > 0).onClick(() => this.uploadUpdates())
-        Button(`下载更新 ${this.pulls} 项`).height(36).fontSize(13).backgroundColor('#805627')
+        Button(`覆盖本机 ${this.pulls}`).layoutWeight(1).height(36).fontSize(13).backgroundColor('#805627')
           .enabled(!this.busy && !this.queue.running && this.pulls > 0).onClick(() => this.downloadUpdates())
       }.width('100%')
       List() {
@@ -258,7 +269,7 @@ export struct SftpSyncPreview {
           }
         }, (op: SyncOp) => `${op.kind}:${op.key}`)
       }.width('100%').layoutWeight(1)
-      Text('比较大小和修改时间。可新建缺失项或覆盖较新文件；不删除，无内容摘要和双向基线。').fontSize(12).fontColor('#95AECA')
+      Text('大小与时间一致时记住本会话最近一组基线。冲突不覆盖，不自动删除，不校验内容摘要。').fontSize(12).fontColor('#95AECA')
     }.width('100%').height('100%').padding(12).backgroundColor('#0C121B')
   }
 }

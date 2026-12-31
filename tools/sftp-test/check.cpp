@@ -195,8 +195,10 @@ int main(int argc, char **argv) {
     ex("rename", name + "3", name, -1, false);
     string replacePart = path + "/.sftp-u11111111111111111111111111111111.part";
     ex("copy", name, replacePart);
+    ex("chmod", name + "3", "0750");
     assert(!c.sftpEx("replace", name + "3", name + "2", -1));
     ex("replace", replacePart, name + "3");
+    assert(!stat((name + "3").c_str(), &st) && (st.st_mode & 0777) == 0750);
     assert(access(replacePart.c_str(), F_OK) != 0);
     assert(!symlink(name.c_str(), (name + "-link").c_str()));
     assert(op("list", path).find("脚本.sh-link") != string::npos);

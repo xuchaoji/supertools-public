@@ -973,8 +973,23 @@ private:
             const auto target = statPath(req.arg);
             if (LIBSSH2_SFTP_S_ISLNK(target.permissions) || !LIBSSH2_SFTP_S_ISREG(target.permissions))
                 throw FileError{"仅覆盖普通文件，未修改目标"};
-            fileCall([&] { return libssh2_sftp_posix_rename_ex(files, path.data(), path.size(),
+            if (path.substr(0, path.rfind('/')) != req.arg.substr(0, req.arg.rfind('/')) ||
+                (target.permissions & 07000) || !(target.permissions & 0200) ||
+                (target.flags & FULL_ATTR) != FULL_ATTR || (attr.flags & FULL_ATTR) != FULL_ATTR ||
+                target.uid != attr.uid || target.gid != attr.gid) throw FileError{"无法保留原属主、组或权限，拒绝覆盖"};
+            if ((target.permissions & 0777) != (attr.permissions & 0777)) {
+                Attr mode{};
+                mode.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS;
+                mode.permissions = target.permissions & 0777;
+                fileCall([&] { return libssh2_sftp_setstat(files, path.c_str(), &mode); }, "无法保留原权限");
+            }
+            const auto staged = statPath(path);
+            if (staged.permissions != target.permissions || staged.uid != target.uid || staged.gid != target.gid ||
+                staged.filesize != attr.filesize || !sameVersion(target, statPath(req.arg)))
+                throw FileError{"替换时文件已变更，请重新核对"};
+            auto rc = fileCall([&] { return libssh2_sftp_posix_rename_ex(files, path.data(), path.size(),
                 req.arg.data(), req.arg.size()); }, "无法原子覆盖，请检查服务器支持和权限");
+            if (rc != 0) throw FileError{"服务器不支持原子覆盖"};
         } else if (req.op == "unlink") {
             if (dir) throw FileError{"不能按文件删除目录"};
             fileCall([&] { return libssh2_sftp_unlink(files, path.c_str()); }, "文件删除失败，请检查权限");

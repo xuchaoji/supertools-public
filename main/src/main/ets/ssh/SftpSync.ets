@@ -15,7 +15,20 @@ function relative(root: string, path: string): string {
   return root === '/' ? path.slice(1) : path.substring(root.length + 1);
 }
 
-export function difference(left: SyncNode[], leftRoot: string, right: SyncNode[], rightRoot: string): SyncOp[] {
+export interface SyncBaseline { left: SyncNode[]; right: SyncNode[]; }
+
+function unchanged(a: SyncNode, b: SyncNode): boolean {
+  return a.dir === b.dir && a.link === b.link && a.size === b.size && a.mtime === b.mtime;
+}
+
+export function difference(left: SyncNode[], leftRoot: string, right: SyncNode[], rightRoot: string,
+  baseline?: SyncBaseline): SyncOp[] {
+  const oldL = new Map<string, SyncNode>();
+  const oldR = new Map<string, SyncNode>();
+  if (baseline) {
+    for (const n of baseline.left) oldL.set(relative(leftRoot, n.path), n);
+    for (const n of baseline.right) oldR.set(relative(rightRoot, n.path), n);
+  }
   const l = new Map<string, SyncNode>(), r = new Map<string, SyncNode>();
   for (const n of left) { const k = relative(leftRoot, n.path); if (l.has(k)) throw new Error('重复本机路径'); l.set(k, n); }
   for (const n of right) { const k = relative(rightRoot, n.path); if (r.has(k)) throw new Error('重复远端路径'); r.set(k, n); }
@@ -23,12 +36,23 @@ export function difference(left: SyncNode[], leftRoot: string, right: SyncNode[]
   for (const key of Array.from(new Set<string>(Array.from(l.keys()).concat(Array.from(r.keys())))).sort()) {
     if (ops.length >= 2000) throw new Error('超过 2000 项差异，请缩小同步根目录');
     const a = l.get(key), b = r.get(key);
+    const prevA = oldL.get(key), prevB = oldR.get(key);
+    if (prevA && prevB && (!a || !b)) {
+      ops.push({ kind: 'deleted', key: key, left: a?.path || '', right: b?.path || '', size: a?.size || b?.size || 0 });
+      continue;
+    }
     if (a && b) {
       if (a.dir !== b.dir || a.link || b.link) throw new Error('同步项类型或链接发生变化，请重选根目录');
-      if (!a.dir && (a.size !== b.size || a.mtime !== b.mtime)) {
-        ops.push({ kind: a.mtime > b.mtime ? 'upload' : 'download', key: key, left: a.path, right: b.path,
-          size: Math.max(a.size, b.size) });
-      }
+      if (a.dir) continue;
+      let kind = a.mtime === b.mtime ? 'conflict' : a.mtime > b.mtime ? 'upload' : 'download';
+      if (prevA && prevB) {
+        const lc = !unchanged(a, prevA), rc = !unchanged(b, prevB);
+        if (!lc && !rc) continue;
+        kind = lc && rc ? 'conflict' : lc ? 'upload' : 'download';
+      } else if (a.size === b.size && a.mtime === b.mtime) continue;
+      if (!a.mtime || !b.mtime) kind = 'conflict';
+      ops.push({ kind: kind, key: key, left: a.path, right: b.path,
+          size: kind === 'upload' ? a.size : b.size });
     } else if (a) ops.push({ kind: 'rightMissing', key: key, left: a.path, right: '', size: a.size });
     else if (b) ops.push({ kind: 'leftMissing', key: key, left: '', right: b.path, size: b.size });
   }

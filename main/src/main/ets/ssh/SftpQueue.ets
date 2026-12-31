@@ -2,6 +2,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import ssh from 'libsshterm.so';
 import { util } from '@kit.ArkTS';
 import { BrowserChannel, FileReply } from './SftpBrowser';
+import { SyncBaseline, SyncNode } from './SftpSync';
 
 interface TransferProgress {
   done: number;
@@ -19,6 +20,8 @@ export class TransferItem {
   directory: boolean = false;
   tree: boolean = false;
   overwrite: boolean = false;
+  expectedLocal?: SyncNode;
+  expectedRemote?: SyncNode;
   localStaging: string = '';
   @Trace state: string = '等待中';
   @Trace error: string = '';
@@ -37,6 +40,17 @@ export class TransferItem {
 // One consumer of native sftpPoll per session. The queue survives closing the browser.
 @ObservedV2
 export class SftpQueue {
+  private baselineKey: string = '';
+  private baseline?: SyncBaseline;
+
+  remember(key: string, left: SyncNode[], right: SyncNode[]): void {
+    this.baselineKey = key;
+    this.baseline = { left: left.slice(), right: right.slice() };
+  }
+
+  previous(key: string): SyncBaseline | undefined {
+    return key === this.baselineKey ? this.baseline : undefined;
+  }
   @Trace items: TransferItem[] = [];
   @Trace running: boolean = false;
   @Trace current: number = -1;
@@ -115,8 +129,21 @@ export class SftpQueue {
     }, 300);
   }
 
+  private async checkTarget(item: TransferItem): Promise<void> {
+    if (!item.overwrite) return;
+    const left = item.expectedLocal;
+    const right = item.expectedRemote;
+    if (!left || !right || left.path !== item.uri || right.path !== item.remote) throw new Error('缺少预览信息，已拒绝覆盖');
+    const local = await fs.lstat(item.uri);
+    const remote = (await this.channel.request('stat', item.remote)).meta;
+    if (!local.isFile() || local.size !== left.size || local.mtime !== left.mtime ||
+      (remote.mode & 0xf000) !== 0x8000 || remote.size !== right.size || remote.mtime !== right.mtime ||
+      this.closed || this.cancelAll) throw new Error('两侧文件已变化或操作取消，请重新对比');
+  }
+
   private async execute(item: TransferItem): Promise<void> {
     item.state = '准备中';
+    await this.checkTarget(item);
     if (item.directory) {
       if (item.download) await fs.mkdir(item.uri, false);
       else await this.channel.request('mkdir', item.remote);
@@ -165,10 +192,11 @@ export class SftpQueue {
           try { await this.channel.request('unlink', item.staging); } catch (_) { /* Do not delete an unverified name. */ }
           throw new Error('已停止');
         }
+        await this.checkTarget(item);
         await this.channel.request(item.overwrite ? 'replace' : 'rename', item.staging, item.remote);
       }
       if (item.download && item.overwrite) {
-        if (this.closed || this.cancelAll || !(await fs.lstat(item.uri)).isFile()) throw new Error('已停止覆盖，请重新对比');
+        await this.checkTarget(item);
         await fs.rename(destination, item.uri);
       }
       item.done = item.total;
