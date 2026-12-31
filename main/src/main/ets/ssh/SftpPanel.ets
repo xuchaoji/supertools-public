@@ -3,6 +3,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { fileUri, picker } from '@kit.CoreFileKit';
 import { SftpTree } from './SftpTree';
 import { SftpPreview } from './SftpPreview';
+import { SftpImage } from './SftpImage';
 import { SftpQueue, TransferItem } from './SftpQueue';
 import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, FileMeta, fileTime,
   filterItems, isLink, joinPath, locations, octal, parentPath, persistLocations, plain, SORTS, symbolic,
@@ -29,6 +30,7 @@ export struct SftpPanel {
   @Param activePage: boolean = true;
   @Event insertPath: (path: string) => void = () => {};
   @Local private preview: string = '';
+  @Local private imagePath: string = '';
   @Param refreshToken: number = 0;
   @Event onExit: () => void = () => {};
   @Event onBusy: (busy: boolean) => void = () => {};
@@ -100,6 +102,7 @@ export struct SftpPanel {
   editorClosed(): void {
     if (!this.active) return;
     this.preview = '';
+    this.imagePath = '';
     this.closeSheet();
     if (this.busy) this.pendingRefresh = true;
     else this.browse(this.folder || '.');
@@ -125,6 +128,7 @@ export struct SftpPanel {
   private intercept(): boolean {
     if (this.busy) return true;
     if (this.preview) { this.preview = ''; return true; }
+    if (this.imagePath) { this.imagePath = ''; return true; }
     if (this.showQueue) { this.showQueue = false; return true; }
     if (this.sheet) this.closeSheet();
     else if (this.selecting) this.endSelection();
@@ -267,6 +271,9 @@ export struct SftpPanel {
     if (this.selecting) this.select(item.name);
     else if (isLink(item)) this.details(item);
     else if (item.dir) this.browse(joinPath(this.folder, item.name));
+    else if (plain(item) && /\.(png|jpe?g|webp)$/i.test(item.name) && item.size <= 4194304) {
+      this.imagePath = joinPath(this.folder, item.name);
+    }
     else if (editable(item)) this.edit(item);
     else this.menu(item);
   }
@@ -648,6 +655,12 @@ export struct SftpPanel {
         this.key('复制', () => this.prepareMove(false))
       }.width('100%')
       Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
+      if (/\.(png|jpe?g|webp)$/i.test(this.current.name) && this.current.size <= 4194304) {
+        this.option('查看图片', () => {
+          this.imagePath = joinPath(this.folder, this.current.name);
+          this.closeSheet();
+        }, BLUE)
+      }
       this.option('只读预览 · 日志跟踪 · 十六进制', () => {
         this.preview = joinPath(this.folder, this.current.name);
         this.closeSheet();
@@ -880,9 +893,15 @@ export struct SftpPanel {
           this.toolbar()
         }.padding({ top: 5, bottom: 3 }).width('100%').enabled(!!this.folder && !this.busy && !this.queue.running)
       }.width('100%').height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
-        .enabled(!this.sheet && !this.showQueue && !this.preview)
+        .enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
       if (this.sheet) { this.overlay() }
       if (this.showQueue) { this.transferCenter() }
+      if (this.imagePath) {
+        SftpImage({ channel: this.channel, path: this.imagePath,
+          onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },
+          onExit: () => { this.imagePath = ''; } })
+          .width('100%').height('100%')
+      }
       if (this.preview) {
         SftpPreview({ channel: this.channel, path: this.preview, activePage: this.activePage,
           onReading: (reading: boolean) => { this.busy = reading; this.onBusy(reading); },

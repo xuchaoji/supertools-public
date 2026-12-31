@@ -15,6 +15,12 @@ globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSyn
 const browser = await load('SftpBrowser');
 const text = await load('RemoteEditText');
 const preview = await load('SftpPreview');
+const raster = await load('SftpImage');
+assert.equal(raster.rasterHeader(Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,0)),true);
+assert.equal(raster.rasterHeader(new TextEncoder().encode('<svg onload="alert(1)">')),false);
+assert.equal(raster.rasterScale(3200,2000),0.5);
+assert.throws(()=>raster.rasterScale(30000,10));
+assert.throws(()=>raster.rasterScale(5000,5000));
 const {compareText} = await load('SftpDiff');
 assert.deepEqual(compareText('a\nb\nc','a\nB\nc'),[{sign:'-',line:2,text:'b'},{sign:'+',line:2,text:'B'}]);
 assert.deepEqual(compareText('a','a\n'),[{sign:'+',line:2,text:''}]);
