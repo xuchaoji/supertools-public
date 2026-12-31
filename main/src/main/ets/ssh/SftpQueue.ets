@@ -416,17 +416,22 @@ export class SftpQueue {
             this.releaseSecondary();
             item.state = '重新连接中';
             try { await this.openSecondary(); }
-            catch (e) { this.cancelAll = true; throw new Error((e as Error).message || '重连失败'); }
+            catch (e) { throw new Error((e as Error).message || '重连失败'); }
             await this.execute(item);
           }
           done++;
           this.persist();
         } catch (e) {
+          const connectionLost = item.state === '重新连接中' || this.secondary?.state === 'closed';
           item.state = this.cancelAll ? '已取消' : '失败';
           // A failed parent must never fall through into an existing directory.
-          if (item.tree || this.secondary?.state === 'closed') this.cancelAll = true;
           item.error = ((e as Error).message || '本地文件不可用') +
             (!item.download && (!item.tree || item.directory) ? ` · 临时位置 ${item.staging}` : '');
+          if (connectionLost && !this.cancelAll) {
+            for (let j = i + 1; j < batch.length; j++) batch[j].state = '等待手动恢复';
+            break;
+          }
+          if (item.tree) this.cancelAll = true;
         }
       }
     } finally {
