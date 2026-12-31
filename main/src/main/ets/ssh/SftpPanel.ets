@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { fileUri, picker } from '@kit.CoreFileKit';
 import { SftpTree } from './SftpTree';
+import { archiveCommand } from './SftpArchive';
 import { SftpPreview } from './SftpPreview';
 import { SftpImage } from './SftpImage';
 import { SftpAnalysis } from './SftpAnalysis';
@@ -318,10 +319,6 @@ export struct SftpPanel {
     this.onEdit(joinPath(this.folder, item.name));
   }
 
-  private quoteShell(value: string): string {
-    return "'" + value.split("'").join("'\\''") + "'";
-  }
-
   private compress(item: FileEntry): void {
     this.closeSheet();
     if (this.busy || isLink(item) || !this.folder || item.name.length > 247) return;
@@ -334,7 +331,7 @@ export struct SftpPanel {
       } catch (e) {
         if ((e as Error).message === '归档目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
-      const command = `umask 077; set -C; tar -czf - -C ${this.quoteShell(this.folder)} -- ${this.quoteShell(item.name)} > ${this.quoteShell(temp)}`;
+      const command = archiveCommand(this.folder, item.name, temp, false);
       if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
@@ -345,13 +342,11 @@ export struct SftpPanel {
       }
       this.ensure();
       if (!result) {
-        try { await this.channel.request('unlink', temp); } catch (_) {}
         throw new Error('压缩未确认完成，请核对 .sftp-archive 临时文件');
       }
       const reply = JSON.parse(result) as CommandReply;
-      if (!reply.ok) {
-        try { await this.channel.request('unlink', temp); } catch (_) {}
-        throw new Error((reply.error || '服务器压缩失败') + (reply.output ? ' · ' + reply.output.slice(0, 180) : ''));
+      if (!reply.ok || reply.output !== 'SFTP_ARCHIVE_OK') {
+        throw new Error(`压缩失败，请检查 Bash、tar 和 512 MiB 上限。临时位置：${temp}`);
       }
       await this.channel.request('rename', temp, target);
       await this.load(this.folder, -1, `已压缩为 ${item.name}.tar.gz`);
@@ -361,7 +356,7 @@ export struct SftpPanel {
   private gunzip(item: FileEntry): void {
     this.closeSheet();
     if (this.busy || !plain(item) || !item.name.endsWith('.gz') || item.name.length < 4 || item.name.length > 251) return;
-    const source = joinPath(this.folder, item.name);
+    if (!validName(item.name.slice(0, -3))) { this.notice('解压后文件名无效', true); return; }
     const target = joinPath(this.folder, item.name.slice(0, -3));
     const temp = joinPath(this.folder, '.sftp-gunzip-' + util.generateRandomUUID(true) + '.tmp');
     this.run(`正在解压 ${item.name}…`, async () => {
@@ -371,7 +366,7 @@ export struct SftpPanel {
       } catch (e) {
         if ((e as Error).message === '解压目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
-      const command = `umask 077; set -C; gzip -dc -- ${this.quoteShell(source)} > ${this.quoteShell(temp)}`;
+      const command = archiveCommand(this.folder, item.name, temp, true);
       if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
@@ -383,17 +378,14 @@ export struct SftpPanel {
       this.ensure();
       if (result) {
         const reply = JSON.parse(result) as CommandReply;
-        if (!reply.ok) {
-          try { await this.channel.request('unlink', temp); } catch (_) {}
-          const clean = reply.output ? ' · ' + reply.output.slice(0, 180) : '';
-          throw new Error((reply.error || 'gzip 解压失败') + clean);
+        if (!reply.ok || reply.output !== 'SFTP_ARCHIVE_OK') {
+          throw new Error(`解压失败，请检查 Bash、gzip、文件完整性和 512 MiB 上限。临时位置：${temp}`);
         }
         await this.channel.request('rename', temp, target);
         await this.load(this.folder, -1, `已解压为 ${item.name.slice(0, -3)}`);
         return;
       }
-      try { await this.channel.request('unlink', temp); } catch (_) {}
-      throw new Error('解压未确认完成，已尝试清理临时文件');
+      throw new Error(`解压未确认完成，请核对临时位置：${temp}`);
     });
   }
 

@@ -1390,6 +1390,7 @@ private:
                 }
             };
             for (;;) {
+                if (owner.stop) throw Cancelled{};
                 remote = libssh2_channel_open_session(session);
                 if (remote) break;
                 if (libssh2_session_last_errno(session) != LIBSSH2_ERROR_EAGAIN) throw FileError{"无法打开服务器命令通道"};
@@ -1400,8 +1401,11 @@ private:
                 static_cast<unsigned>(command.size())); }, "无法启动压缩命令") != 0) throw FileError{"服务器拒绝执行命令"};
             char buffer[8192];
             for (;;) {
+                if (owner.stop) throw Cancelled{};
                 if (Clock::now() >= deadline) throw FileError{"服务器命令超时，请核对目标文件"};
                 keepAlive();
+                const auto err = libssh2_channel_read_stderr(remote, buffer, sizeof(buffer));
+                if (err < 0 && err != AGAIN) throw FileError{"读取服务器命令状态失败"};
                 auto n = libssh2_channel_read(remote, buffer, sizeof(buffer));
                 if (n > 0) {
                     if (output.size() < 8192) output.append(buffer, std::min<ssize_t>(n, 8192 - output.size()));
@@ -1409,6 +1413,8 @@ private:
                 }
                 if (n < 0 && n != LIBSSH2_ERROR_EAGAIN) throw FileError{"读取服务器命令输出失败"};
                 if (libssh2_channel_eof(remote)) {
+                    if (call([&] { return libssh2_channel_wait_closed(remote); }, "归档结束状态超时") != 0)
+                        throw FileError{"无法确认归档结果"};
                     exitCode = libssh2_channel_get_exit_status(remote);
                     ok = exitCode == 0;
                     if (!ok) errorText = "服务器命令失败";
