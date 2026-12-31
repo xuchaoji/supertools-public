@@ -222,7 +222,7 @@ bool Connection::sftp(std::string op, std::string path, int fd)
 
 bool Connection::sftpEx(std::string op, std::string path, std::string arg, int fd)
 {
-    bool transfer = op == "upload" || op == "download" || op == "readEdit" || op == "saveEdit";
+    bool transfer = op == "upload" || op == "download" || op == "readEdit" || op == "saveEdit" || op == "digest";
     bool target = op == "rename" || op == "copy";
     if (!transfer && !target && op != "list" && op != "mkdir" && op != "touch" && op != "unlink" &&
         op != "rmdir" && op != "stat" && op != "chmod" && op != "range" && op != "space" && op != "replace") return false;
@@ -244,6 +244,7 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     }
     if (op == "chmod" && (arg.size() < 3 || arg.size() > 4 || arg.find_first_not_of("01234567") != std::string::npos)) return false;
     if (op == "saveEdit" && (arg.size() != 64 || arg.find_first_not_of("0123456789abcdef") != std::string::npos)) return false;
+    if (op == "digest" && (arg != "sha256" || fd < 0)) return false;
     std::lock_guard<std::mutex> lock(mutex);
     if (stop || phase != Phase::Ready || transferring || commandQueued || jumpActive || !result.empty()) return false;
     auto request = std::make_unique<Request>();
@@ -1308,7 +1309,19 @@ private:
                 return files ? 0 : libssh2_session_last_errno(session);
             }, unavailable);
             if (!files) throw FileError{unavailable};
-            if (request->op == "list") out.entries = listFiles(path, out.skipped);
+            if (request->op == "digest") {
+                struct stat info{};
+                if (fstat(request->fd, &info) || !S_ISREG(info.st_mode) || info.st_size > 256 * 1024 * 1024)
+                    throw FileError{"仅支持 256 MiB 以内普通文件"};
+                std::vector<char> bytes(static_cast<size_t>(info.st_size));
+                for (size_t at = 0; at < bytes.size();) {
+                    auto n = pread(request->fd, bytes.data() + at, bytes.size() - at, at);
+                    if (n < 0 && errno == EINTR) continue;
+                    if (n <= 0) throw FileError{"读取本地文件失败"};
+                    at += n;
+                }
+                out.digest = digestOf(bytes);
+            } else if (request->op == "list") out.entries = listFiles(path, out.skipped);
             else if (request->op == "mkdir") {
                 fileCall([&] { return libssh2_sftp_mkdir(files, path.c_str(), 0700); }, "创建失败，目录可能已存在或无权限");
             } else if (request->op == "upload" || request->op == "download") transfer(*request);
