@@ -160,6 +160,11 @@ int main(int argc, char **argv) {
     ex("copy", name, name + "2", -1, false);
     ex("rename", name + "2", name + "3");
     ex("rename", name + "3", name, -1, false);
+    string replacePart = path + "/.sftp-u11111111111111111111111111111111.part";
+    ex("copy", name, replacePart);
+    assert(!c.sftpEx("replace", name + "3", name + "2", -1));
+    ex("replace", replacePart, name + "3");
+    assert(access(replacePart.c_str(), F_OK) != 0);
     assert(!symlink(name.c_str(), (name + "-link").c_str()));
     assert(op("list", path).find("脚本.sh-link") != string::npos);
     ex("readEdit", name + "-link", "", open("empty", O_WRONLY), false);

@@ -53,6 +53,17 @@ export function downloads(remote: SyncNode[], local: SyncNode[], ops: SyncOp[]):
     !!r.get(op.right) && !r.get(op.right)!.link && r.get(op.right)!.size === op.size);
 }
 
+export function updates(local: SyncNode[], remote: SyncNode[], ops: SyncOp[]): SyncOp[] {
+  const l = new Map<string, SyncNode>(), r = new Map<string, SyncNode>();
+  for (const node of local) l.set(node.path, node);
+  for (const node of remote) r.set(node.path, node);
+  return ops.filter((op: SyncOp): boolean => {
+    const a = l.get(op.left), b = r.get(op.right);
+    return op.kind === 'upload' && !!a && !!b && !a.link && !b.link &&
+      !a.dir && !b.dir && a.size === op.size;
+  });
+}
+
 // Validate adapter output as well as requests. Never follow links or accept unrooted paths.
 export async function tree(source: SyncSource, root: string): Promise<SyncNode[]> {
   if (!root || absolute(root) !== root || root === '/') throw new Error('请选用有效且有权限访问的根目录');

@@ -4,7 +4,7 @@ import {strict as assert} from 'node:assert';
 const src=name=>readFileSync(new URL(`../../main/src/main/ets/ssh/${name}.ets`,import.meta.url),'utf8').replace(/^import .*$/gm,'');
 const code=stripTypeScriptTypes(src('SftpBrowser')+'\n'+src('SftpSync'));
 const mod=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-const {tree,difference,equalTree,additions,downloads}=mod;
+const {tree,difference,equalTree,additions,downloads,updates}=mod;
 const root={path:'/srv',dir:true,size:0,mtime:0,link:false};
 const children={'/srv':[
   {path:'/srv/a',dir:true,size:0,mtime:1,link:false},
@@ -35,4 +35,9 @@ const diff=difference(other,'/local',remote,'/remote');
 assert.equal(diff[0].key,'x');assert.equal(diff[0].left,'/local/x');assert.equal(diff[0].right,'');
 assert.deepEqual(additions(other,remote,diff).map(x=>x.key),['x']);
 assert.throws(()=>difference(other,'/wrong',remote,'/remote'));
+const left=[{path:'/local/a',dir:false,size:3,mtime:9,link:false}];
+const rr=[{path:'/r/a',dir:false,size:3,mtime:1,link:false}];
+const u=updates(left,rr,difference(left,'/local',rr,'/r'));
+assert.equal(u.length,1);assert.equal(u[0].kind,'upload');
+assert.equal(updates(left,rr,difference(rr,'/r',left,'/local')).length,0);
 console.log('Sync roots: different absolute roots map to the same relative namespace');

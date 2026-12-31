@@ -224,7 +224,7 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
     bool transfer = op == "upload" || op == "download" || op == "readEdit" || op == "saveEdit";
     bool target = op == "rename" || op == "copy";
     if (!transfer && !target && op != "list" && op != "mkdir" && op != "touch" && op != "unlink" &&
-        op != "rmdir" && op != "stat" && op != "chmod" && op != "range" && op != "space") return false;
+        op != "rmdir" && op != "stat" && op != "chmod" && op != "range" && op != "space" && op != "replace") return false;
     if (op == "range" && arg != "tail" && (arg.empty() || arg.size() > 16 ||
         arg.find_first_not_of("0123456789") != std::string::npos)) return false;
     if (!(op == "list" && path == ".") && !validPath(path)) return false;
@@ -234,6 +234,12 @@ bool Connection::sftpEx(std::string op, std::string path, std::string arg, int f
         const auto name = path.substr(path.rfind('/') + 1);
         if (name.size() != 44 || name.substr(0, 7) != ".sftp-u" || name.substr(39) != ".part" ||
             name.substr(7, 32).find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    }
+    if (op == "replace") {
+        const auto name = path.substr(path.rfind('/') + 1);
+        if (!validPath(arg) || arg == "/" || name.size() != 44 || name.substr(0, 7) != ".sftp-u" ||
+            name.substr(39) != ".part" || name.substr(7, 32).find_first_not_of("0123456789abcdef") != std::string::npos)
+            return false;
     }
     if (op == "chmod" && (arg.size() < 3 || arg.size() > 4 || arg.find_first_not_of("01234567") != std::string::npos)) return false;
     if (op == "saveEdit" && (arg.size() != 64 || arg.find_first_not_of("0123456789abcdef") != std::string::npos)) return false;
@@ -844,6 +850,13 @@ private:
             auto after = statPath(path);
             if ((after.permissions & 07777) != std::strtoul(req.arg.c_str(), nullptr, 8)) throw FileError{"服务器未完整应用权限，请刷新核对"};
             out.meta = attributes(after);
+        } else if (req.op == "replace") {
+            if (link || !regular || dir) throw FileError{"上传临时项不是普通文件"};
+            const auto target = statPath(req.arg);
+            if (LIBSSH2_SFTP_S_ISLNK(target.permissions) || !LIBSSH2_SFTP_S_ISREG(target.permissions))
+                throw FileError{"仅覆盖普通文件，未修改目标"};
+            fileCall([&] { return libssh2_sftp_posix_rename_ex(files, path.data(), path.size(),
+                req.arg.data(), req.arg.size()); }, "无法原子覆盖，请检查服务器支持和权限");
         } else if (req.op == "unlink") {
             if (dir) throw FileError{"不能按文件删除目录"};
             fileCall([&] { return libssh2_sftp_unlink(files, path.c_str()); }, "文件删除失败，请检查权限");

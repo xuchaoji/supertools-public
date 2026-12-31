@@ -10,7 +10,7 @@ globalThis.queueMocks = {
   fs:{OpenMode:{WRITE_ONLY:1,READ_ONLY:0,READ_WRITE:2},stat:async()=>({size:0}),open:async uri=>{opened.push(uri);return {fd:opened.length}},closeSync:f=>closed.push(f.fd)},
   ssh:{transferStatus:()=>JSON.stringify({done:100,total:1000,control:0}),transferControl:(id,cmd)=>{controls.push(cmd);return true}},
   BrowserChannel:class {
-    request(op,path,arg,fd){events.push([op,path,arg,fd]);if(op==='rename') return Promise.resolve({});return new Promise((resolve,reject)=>{complete=ok=>ok?resolve({}):reject(Error('模拟失败'))})}
+    request(op,path,arg,fd){events.push([op,path,arg,fd]);if(op==='rename'||op==='replace') return Promise.resolve({});return new Promise((resolve,reject)=>{complete=ok=>ok?resolve({}):reject(Error('模拟失败'))})}
     close(){}
   }
 };
@@ -27,7 +27,10 @@ const b=items();const next=q.run(b);await tick();q.control(2); complete(false);a
 assert.deepEqual(controls,[1,0,2]);assert.equal(opened.length,4);assert.equal(b[2].state,'已取消');
 q.retry();await tick();assert.equal(events.at(-1)[2],'resume');complete(true);await tick();
 assert.equal(events.at(-2)[0],'rename');assert.equal(events.at(-1)[2],'');q.control(2);complete(false);await tick();
-const snapshot=q.snapshot();q.close();assert.equal(q.items.length,0);
+const snapshot=q.snapshot();
+const c=[new TransferItem('/existing','c',false)];c[0].overwrite=true;const cp=q.run(c);await tick();complete(true);await tick();await cp;
+assert.equal(events.at(-1)[0],'replace');
+q.close();assert.equal(q.items.length,0);
 const fresh=new SftpQueue(2);fresh.restore(snapshot);assert.equal(fresh.running,false);
 assert.equal(fresh.items.length,2);assert.equal(fresh.items[1].staging,b[2].staging);
 assert.equal(fresh.items[0].state,'连接中断');fresh.close();

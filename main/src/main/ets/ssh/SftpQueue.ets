@@ -18,6 +18,7 @@ export class TransferItem {
   resumable: boolean = false;
   directory: boolean = false;
   tree: boolean = false;
+  overwrite: boolean = false;
   @Trace state: string = '等待中';
   @Trace error: string = '';
   @Trace done: number = 0;
@@ -156,7 +157,7 @@ export class SftpQueue {
           try { await this.channel.request('unlink', item.staging); } catch (_) { /* Do not delete an unverified name. */ }
           throw new Error('已停止');
         }
-        await this.channel.request('rename', item.staging, item.remote);
+        await this.channel.request(item.overwrite ? 'replace' : 'rename', item.staging, item.remote);
       }
       item.done = item.total;
       item.state = '已完成';
