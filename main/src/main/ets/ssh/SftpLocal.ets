@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import { joinPath, validName } from './SftpBrowser';
 import { TransferItem } from './SftpQueue';
+import { SftpInbox } from './SftpInbox';
 
 export interface PickedDocument {
   name: string;
@@ -71,6 +72,15 @@ export struct SftpLocal {
         Text('本机 · 已授权文件').layoutWeight(1).fontSize(15).fontColor('#DFEEFE').fontWeight(FontWeight.Bold)
         Button('收起').height(32).fontSize(13).backgroundColor('#25364B').onClick(() => this.close())
       }.width('100%')
+      Button('接收分享').fontSize(13).height(32).backgroundColor('#234461').enabled(!this.selecting && !this.disabled)
+        .onClick(() => {
+          try {
+            const uris = SftpInbox.take();
+            if (!uris.length) { this.error = '暂无分享或授权已过期，请从其他应用重新分享'; return; }
+            this.change(documents(uris));
+            this.error = '';
+          } catch (_) { this.error = '文件地址无效，请使用系统选择器'; }
+        })
       Text(`目标 ${this.server} · ${this.folder}`).width('100%').fontSize(12).fontColor('#79D5FF').maxLines(3)
       if (this.error) { Text(this.error).fontColor('#FFA3AC').fontSize(12) }
       if (this.files.length) {

@@ -8,6 +8,9 @@ import { FloatWindowUtil } from '../utils/FloatWindowUtil';
 import { BackgroundServiceManager } from '../utils/BackgroundServiceManager';
 import { GlobalContextHolder } from '../utils/GlobalContextHolder';
 import { SpKeys } from '../constant/SpKeys';
+import { systemShare } from '@kit.ShareKit';
+import { SftpInbox } from '../ssh/SftpInbox';
+import { Toast } from '../utils/Toast';
 import { CommonViewModel } from '../viewmodel/CommonViewModel';
 import { FloatClockManager } from '../capabilities/floatingclock/FloatClockManager';
 import { StressFloatWindowManager } from '../capabilities/floatingstress/StressWindowManager';
@@ -55,6 +58,10 @@ export default class MainAbility extends UIAbility {
   }
 
   private receiveQuickAction(want: Want): void {
+    if (want.action === 'ohos.want.action.sendData') {
+      this.receiveFiles(want);
+      return;
+    }
     if (!want.parameters) return;
     let params: Record<string, Object> = want.parameters;
     const nested = params['params'];
@@ -74,6 +81,24 @@ export default class MainAbility extends UIAbility {
       !/^\d{1,20}$/.test(id) || (size !== '4' && size !== '8')) return;
     // 一次写入完整请求。保留十进制字符串，避免长卡片 ID 转 number 后丢精度。
     AppStorage.setOrCreate<string>('PendingQuickAction', `${key}:${id}:${size}`);
+  }
+
+  private async receiveFiles(want: Want): Promise<void> {
+    const token = SftpInbox.clear();
+    try {
+      if (!PreferencesUtil.getBooleanSync(SpKeys.PRIVACY_AGREE, false) ||
+        !PreferencesUtil.getBooleanSync(SpKeys.ENABLE_H5_VISIBLE, false)) {
+        Toast.show('请先同意隐私政策并开启开发者工具，再分享文件');
+        return;
+      }
+      const data = await systemShare.getSharedData(want);
+      const records = data.getRecords();
+      if (!records.length || records.length > 50) throw new Error('count');
+      const files: string[] = records.map((record: systemShare.SharedRecord) => record.uri || '');
+      if (SftpInbox.put(token, files, this.context.abilityInfo.bundleName)) {
+        Toast.show('请在 10 分钟内进入 SSH → SFTP → 本机文件 → 接收分享，核对后上传');
+      } else Toast.show('分享文件无效或重名，请使用系统文件选择器');
+    } catch (_) { Toast.show('无法接收分享，请选择 1 至 50 个普通文件'); }
   }
 
   restoreSavedState(): void {
@@ -145,6 +170,7 @@ export default class MainAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    SftpInbox.clear();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }
 

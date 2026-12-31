@@ -13,6 +13,15 @@ async function load(name) {
 }
 globalThis.sftpPrefs = { putSync:(key,value)=>store.set(key,value), getStringSync:key=>store.get(key) };
 const browser = await load('SftpBrowser');
+const {sharedFiles,SftpInbox} = await load('SftpInbox');
+const shared=['file://docs/dir/a%20b.txt'];
+assert.deepEqual(sharedFiles(shared,'self'),shared);
+for(const uri of ['file:///etc/passwd','file://self/app.db','https://a/b','file://docs/%2e%2e/b','file://docs/%2fabc','file://docs/a%00b']) {
+  assert.deepEqual(sharedFiles([uri],'self'),[]);
+}
+const stale=SftpInbox.clear();const valid=SftpInbox.clear();
+assert(!SftpInbox.put(stale,shared,'self'));assert(SftpInbox.put(valid,shared,'self'));
+assert.deepEqual(SftpInbox.take(),shared);assert.deepEqual(SftpInbox.take(),[]);
 globalThis.validName = browser.validName;
 const local = await load('SftpLocal');
 assert.equal(local.documents(['file://docs/a%20%23.txt'])[0].name,'a #.txt');
