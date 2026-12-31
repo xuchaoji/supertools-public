@@ -10,11 +10,12 @@ export function equalTree(a: SyncNode[], b: SyncNode[]): boolean {
     node.dir === b[i].dir && node.size === b[i].size && node.mtime === b[i].mtime && node.link === b[i].link);
 }
 
+function relative(root: string, path: string): string {
+  if (!root || !path.startsWith(root === '/' ? '/' : root + '/')) throw new Error('同步路径不在根目录中');
+  return root === '/' ? path.slice(1) : path.substring(root.length + 1);
+}
+
 export function difference(left: SyncNode[], leftRoot: string, right: SyncNode[], rightRoot: string): SyncOp[] {
-  function relative(root: string, path: string): string {
-    if (!root || !path.startsWith(root === '/' ? '/' : root + '/')) throw new Error('同步路径不在根目录中');
-    return root === '/' ? path.slice(1) : path.substring(root.length + 1);
-  }
   const l = new Map<string, SyncNode>(), r = new Map<string, SyncNode>();
   for (const n of left) { const k = relative(leftRoot, n.path); if (l.has(k)) throw new Error('重复本机路径'); l.set(k, n); }
   for (const n of right) { const k = relative(rightRoot, n.path); if (r.has(k)) throw new Error('重复远端路径'); r.set(k, n); }

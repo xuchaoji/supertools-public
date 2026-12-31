@@ -65,7 +65,7 @@ export struct RemoteEditor {
   @Local private format: string = '';
   @Local private diff: DiffLine[] = [];
   @Local private againstRemote: boolean = false;
-  private id: number = -1;
+  private fileId: number = -1;
   private mounted: boolean = false;
   private pageReady: boolean = false;
   private digest: string = '';
@@ -75,7 +75,7 @@ export struct RemoteEditor {
 
   aboutToAppear(): void {
     this.mounted = true;
-    this.id = this.sessionId;
+    this.fileId = this.sessionId;
     this.current = this.path;
     this.bindBack(() => this.back());
     this.bridge.changed = (value: boolean) => {
@@ -168,12 +168,12 @@ export struct RemoteEditor {
   }
 
   private async request(op: string, path: string, fd: number): Promise<EditReply> {
-    if (!this.mounted || !this.connected || this.sessionId !== this.id) throw new Error('closed');
-    if (!ssh.sftpEx(this.id, op, path, op === 'saveEdit' ? this.digest : '', fd)) throw new Error('busy');
-    while (this.mounted && this.connected && this.sessionId === this.id) {
+    if (!this.mounted || !this.connected || this.sessionId !== this.fileId) throw new Error('closed');
+    if (!ssh.sftpEx(this.fileId, op, path, op === 'saveEdit' ? this.digest : '', fd)) throw new Error('busy');
+    while (this.mounted && this.connected && this.sessionId === this.fileId) {
       await new Promise<void>((resolve) => { setTimeout(() => resolve(), 100); });
-      if (!this.mounted || !this.connected || this.sessionId !== this.id) break;
-      const raw: string = ssh.sftpPoll(this.id);
+      if (!this.mounted || !this.connected || this.sessionId !== this.fileId) break;
+      const raw: string = ssh.sftpPoll(this.fileId);
       if (!raw) continue;
       const reply = JSON.parse(raw) as EditReply;
       if (!reply.error && !reply.conflict && reply.path !== path) throw new Error('path');
@@ -396,7 +396,7 @@ export struct RemoteEditor {
   }
 
   @Builder
-  private toolbar() {
+  private fileToolbar() {
     Row({ space: 6 }) {
       Button('返回').height(34).fontSize(14).padding({ left: 10, right: 10 }).backgroundColor('#23354A')
         .enabled(!this.busy).onClick(() => this.back())
@@ -415,7 +415,7 @@ export struct RemoteEditor {
 
   build() {
     Column() {
-      Column() { this.toolbar() }.enabled(!this.diff.length)
+      Column() { this.fileToolbar() }.enabled(!this.diff.length)
       Row({ space: 8 }) {
         Button('暂存标签').height(28).fontSize(12).backgroundColor('#23354A')
           .enabled(this.loaded && this.connected && !this.busy).onClick(() => { this.park(); })

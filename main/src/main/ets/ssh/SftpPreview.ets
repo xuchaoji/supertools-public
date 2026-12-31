@@ -46,8 +46,8 @@ export struct SftpPreview {
   @Local private paused: boolean = false;
   @Local private hex: boolean = false;
   @Local private reading: boolean = false;
-  @Local private offset: number = 0;
-  @Local private size: number = 0;
+  @Local private fileOffset: number = 0;
+  @Local private fileSize: number = 0;
   @Local private query: string = '';
   @Local private error: string = '';
   @Local private lines: string[] = [];
@@ -75,7 +75,7 @@ export struct SftpPreview {
 
   private renderLines(page: number = 0): void {
     const skip = this.tail ? Math.max(0, this.bytes.length - 4096) : 0;
-    const view = this.hex ? hexDump(this.bytes.subarray(skip), this.offset + skip) : this.text;
+    const view = this.hex ? hexDump(this.bytes.subarray(skip), this.fileOffset + skip) : this.text;
     const all = previewLines(view, this.query, this.tail && !this.hex);
     this.page = Math.max(0, Math.min(page, Math.ceil(all.length / 400) - 1));
     this.lines = all.slice(this.page * 400, (this.page + 1) * 400);
@@ -95,8 +95,8 @@ export struct SftpPreview {
       }
       this.error = '';
       this.bytes = result.data ? new util.Base64Helper().decodeSync(result.data) : new Uint8Array(0);
-      this.offset = result.offset;
-      this.size = result.meta.size;
+      this.fileOffset = result.offset;
+      this.fileSize = result.meta.size;
       this.text = this.bytes.length ? util.TextDecoder.create('utf-8').decodeWithStream(this.bytes) : '';
       if (this.text.includes('\x00')) { this.hex = true; this.paused = true; }
       this.renderLines(last ? 99999 : 0);
@@ -128,18 +128,18 @@ export struct SftpPreview {
         } else {
           this.action('上一页', () => {
             if (this.page) this.renderLines(this.page - 1);
-            else this.load(Math.max(0, this.offset - (this.hex ? 4096 : 65536)), true);
-          }, this.page > 0 || this.offset > 0)
+            else this.load(Math.max(0, this.fileOffset - (this.hex ? 4096 : 65536)), true);
+          }, this.page > 0 || this.fileOffset > 0)
           this.action('下一页', () => {
             if (this.more) this.renderLines(this.page + 1);
-            else this.load(this.offset + (this.hex ? 4096 : 65536));
-          }, this.more || this.offset + (this.hex ? 4096 : 65536) < this.size)
+            else this.load(this.fileOffset + (this.hex ? 4096 : 65536));
+          }, this.more || this.fileOffset + (this.hex ? 4096 : 65536) < this.fileSize)
         }
-        this.action('刷新', () => this.load(this.offset))
+        this.action('刷新', () => this.load(this.fileOffset))
       }.width('100%')
       TextInput({ text: this.query, placeholder: '过滤当前窗口 · 最多显示 400 行' }).height(38).fontColor('#EAF3FF')
         .backgroundColor('#192737').onChange((s: string) => { this.query = s; this.renderLines(); })
-      Text(this.error || `${unitSize(this.size)} · 偏移 ${this.offset} · ${this.tail ? '尾部快照 2.5 秒' : '只读预览'} · ${this.lines.length} 行`)
+      Text(this.error || `${unitSize(this.fileSize)} · 偏移 ${this.fileOffset} · ${this.tail ? '尾部快照 2.5 秒' : '只读预览'} · ${this.lines.length} 行`)
         .fontColor(this.error ? '#FFA3AC' : '#9CB0C8').fontSize(12).width('100%')
       List({ scroller: this.scroll }) {
         ForEach(this.lines, (line: string) => {

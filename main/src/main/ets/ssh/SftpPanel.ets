@@ -15,6 +15,8 @@ import { absolute, BrowserChannel, EDIT_LIMIT, editable, extension, FileEntry, F
 import { DeletePlan, Removal } from './SftpBrowserDelete';
 import ssh from 'libsshterm.so';
 
+interface CommandReply { ok: boolean; exit: number; error: string; output: string; }
+
 const BG = '#0C121B';
 const INK = '#EAF3FF';
 const MUTED = '#9CB0C8';
@@ -64,7 +66,7 @@ export struct SftpPanel {
   @Local private reverse: boolean = false;
   @Local private selecting: boolean = false;
   @Local private selected: string[] = [];
-  @Local private clip: string = '';
+  @Local private fileClip: string = '';
   @Local private moving: boolean = false;
   @Local private current: FileEntry = EMPTY;
   @Local private detail: FileMeta = EMPTY;
@@ -78,15 +80,15 @@ export struct SftpPanel {
   @Local private deletions: Removal[] = [];
   private channel: BrowserChannel = new BrowserChannel(0);
   private active: boolean = false;
-  private id: number = -1;
+  private fileId: number = -1;
   private pendingRefresh: boolean = false;
   private scroll: Scroller = new Scroller();
   private crumbs: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.active = true;
-    this.id = this.sessionId;
-    this.channel = new BrowserChannel(this.id);
+    this.fileId = this.sessionId;
+    this.channel = new BrowserChannel(this.fileId);
     this.bindBack(() => this.intercept());
     const state = locations(this.hostKey);
     this.stars = state.stars;
@@ -132,7 +134,7 @@ export struct SftpPanel {
   }
 
   private ensure(): void {
-    if (!this.active || this.id !== this.sessionId) throw new Error('当前会话已切换');
+    if (!this.active || this.fileId !== this.sessionId) throw new Error('当前会话已切换');
   }
 
   private closeSheet(): void {
@@ -154,7 +156,7 @@ export struct SftpPanel {
     if (this.sheet) this.closeSheet();
     else if (this.selecting) this.endSelection();
     else if (this.searching) this.toggleSearch();
-    else if (this.clip) this.clip = '';
+    else if (this.fileClip) this.fileClip = '';
     else return false;
     return true;
   }
@@ -165,7 +167,7 @@ export struct SftpPanel {
   }
 
   private async run(label: string, action: () => Promise<void>): Promise<void> {
-    if (this.busy || !this.active || this.id !== this.sessionId) return;
+    if (this.busy || !this.active || this.fileId !== this.sessionId) return;
     this.busy = true;
     this.onBusy(true);
     this.notice(label);
@@ -320,14 +322,14 @@ export struct SftpPanel {
         await this.channel.request('stat', target);
         throw new Error('归档目标已存在，未覆盖');
       } catch (e) {
-        if ((e as Error).message === '归档目标已存在，未覆盖') throw e;
+        if ((e as Error).message === '归档目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
       const command = `tar -czf ${this.quoteShell(temp)} -C ${this.quoteShell(this.folder)} -- ${this.quoteShell(item.name)}`;
-      if (!ssh.shell(this.id, command)) throw new Error('当前会话正在执行其他操作');
+      if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
       while (Date.now() < until && this.active) {
-        const raw: string = ssh.shellPoll(this.id);
+        const raw: string = ssh.shellPoll(this.fileId);
         if (raw) { result = raw; break; }
         await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
       }
@@ -336,7 +338,7 @@ export struct SftpPanel {
         try { await this.channel.request('unlink', temp); } catch (_) {}
         throw new Error('压缩未确认完成，请核对 .sftp-archive 临时文件');
       }
-      const reply = JSON.parse(result) as { ok: boolean, exit: number, error: string, output: string };
+      const reply = JSON.parse(result) as CommandReply;
       if (!reply.ok) {
         try { await this.channel.request('unlink', temp); } catch (_) {}
         throw new Error((reply.error || '服务器压缩失败') + (reply.output ? ' · ' + reply.output.slice(0, 180) : ''));
@@ -357,20 +359,20 @@ export struct SftpPanel {
         await this.channel.request('stat', target);
         throw new Error('解压目标已存在，未覆盖');
       } catch (e) {
-        if ((e as Error).message === '解压目标已存在，未覆盖') throw e;
+        if ((e as Error).message === '解压目标已存在，未覆盖') throw new Error((e as Error).message || '操作失败');
       }
       const command = `gzip -dc -- ${this.quoteShell(source)} > ${this.quoteShell(temp)}`;
-      if (!ssh.shell(this.id, command)) throw new Error('当前会话正在执行其他操作');
+      if (!ssh.shell(this.fileId, command)) throw new Error('当前会话正在执行其他操作');
       const until = Date.now() + 320000;
       let result = '';
       while (Date.now() < until && this.active) {
-        const raw: string = ssh.shellPoll(this.id);
+        const raw: string = ssh.shellPoll(this.fileId);
         if (raw) { result = raw; break; }
         await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
       }
       this.ensure();
       if (result) {
-        const reply = JSON.parse(result) as { ok: boolean, error: string, output: string };
+        const reply = JSON.parse(result) as CommandReply;
         if (!reply.ok) {
           try { await this.channel.request('unlink', temp); } catch (_) {}
           const clean = reply.output ? ' · ' + reply.output.slice(0, 180) : '';
@@ -394,7 +396,7 @@ export struct SftpPanel {
   }
 
   private prepareMove(move: boolean): void {
-    this.clip = joinPath(this.folder, this.current.name);
+    this.fileClip = joinPath(this.folder, this.current.name);
     this.moving = move;
     this.closeSheet();
     this.notice('进入目标目录后点「粘贴」，可修改目标名称');
@@ -416,7 +418,7 @@ export struct SftpPanel {
     const target = joinPath(this.folder, this.field);
     const title = this.sheet;
     const paste = title === '粘贴到此处';
-    const source = paste ? this.clip : title === '重命名' ? joinPath(this.folder, this.current.name) : '';
+    const source = paste ? this.fileClip : title === '重命名' ? joinPath(this.folder, this.current.name) : '';
     if (source === target || (source && target.startsWith(source + '/'))) {
       this.notice('请选择其他名称或目标目录', true);
       return;
@@ -427,7 +429,7 @@ export struct SftpPanel {
     this.run('正在处理…', async () => {
       await this.channel.request(op, source || target, source ? target : '');
       this.ensure();
-      if (paste) this.clip = '';
+      if (paste) this.fileClip = '';
       if (this.query) { this.query = ''; this.searching = false; }
       if (target.substring(target.lastIndexOf('/') + 1).startsWith('.')) this.hidden = true;
       await this.afterMutation(`${title}完成`);
@@ -495,7 +497,7 @@ export struct SftpPanel {
         this.deletions = plan.actions.slice();
         this.sheet = '删除预览';
         this.notice('');
-      } catch (e) { this.plan = null; throw e; }
+      } catch (e) { this.plan = null; throw new Error((e as Error).message || '操作失败'); }
     });
   }
 
@@ -616,7 +618,7 @@ export struct SftpPanel {
   }
 
   @Builder
-  private key(label: string, click: () => void, enabled: boolean = true, tint: string = INK) {
+  private fileKey(label: string, click: () => void, enabled: boolean = true, tint: string = INK) {
     Button(label).height(34).padding({ left: 11, right: 11 }).fontSize(13).fontWeight(FontWeight.Medium)
       .fontColor(tint).backgroundColor(tint === BLUE ? '#173B53' : tint === RED ? '#482735' : SURFACE)
       .borderRadius(10).enabled(enabled).opacity(enabled ? 1 : 0.45).onClick(() => click())
@@ -627,9 +629,9 @@ export struct SftpPanel {
     Row({ space: 6 }) {
       Text('SFTP').fontSize(19).fontWeight(FontWeight.Bold).fontColor(INK)
       Blank()
-      this.key('收藏', () => this.prompt('收藏目录', ''))
-      this.key(this.searching ? '收起' : '搜索', () => this.toggleSearch(), !!this.folder)
-      this.key(this.filesOnly ? '返回主机' : '返回终端', () => this.onExit(), true, BLUE)
+      this.fileKey('收藏', () => this.prompt('收藏目录', ''))
+      this.fileKey(this.searching ? '收起' : '搜索', () => this.toggleSearch(), !!this.folder)
+      this.fileKey(this.filesOnly ? '返回主机' : '返回终端', () => this.onExit(), true, BLUE)
     }.width('100%')
     Row({ space: 6 }) {
       Scroll(this.crumbs) {
@@ -644,18 +646,18 @@ export struct SftpPanel {
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)
       Text(this.stars.includes(this.folder) ? '★' : '☆').fontColor(GOLD).fontSize(23).padding(6)
         .accessibilityText(this.stars.includes(this.folder) ? '取消收藏' : '收藏当前目录').onClick(() => this.star(this.folder))
-      this.key('路径', () => this.prompt('前往目录', this.folder || '/'), true, BLUE)
+      this.fileKey('路径', () => this.prompt('前往目录', this.folder || '/'), true, BLUE)
     }.width('100%').padding({ right: 4, left: 2 }).backgroundColor('#121F2E').borderRadius(12)
     Scroll() {
       Row({ space: 6 }) {
-        this.key(this.showLocal ? '收起本机' : '本机文件', () => { this.showLocal = !this.showLocal; }, !!this.folder, BLUE)
-        this.key('搜索与空间', () => { this.analysis = true; }, !!this.folder, BLUE)
-        this.key('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
-        this.key('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
-        this.key('上级', () => this.browse(parentPath(this.folder)), !!this.folder && this.folder !== '/')
-        this.key('主目录', () => this.browse('.'))
-        this.key('刷新', () => this.browse(this.folder || '.'))
-        this.key(this.hidden ? '隐藏点文件' : '显示点文件', () => { this.hidden = !this.hidden; this.refilter(); })
+        this.fileKey(this.showLocal ? '收起本机' : '本机文件', () => { this.showLocal = !this.showLocal; }, !!this.folder, BLUE)
+        this.fileKey('搜索与空间', () => { this.analysis = true; }, !!this.folder, BLUE)
+        this.fileKey('后退', () => this.browse(this.history[this.cursor - 1], this.cursor - 1), this.cursor > 0)
+        this.fileKey('前进', () => this.browse(this.history[this.cursor + 1], this.cursor + 1), this.cursor + 1 < this.history.length)
+        this.fileKey('上级', () => this.browse(parentPath(this.folder)), !!this.folder && this.folder !== '/')
+        this.fileKey('主目录', () => this.browse('.'))
+        this.fileKey('刷新', () => this.browse(this.folder || '.'))
+        this.fileKey(this.hidden ? '隐藏点文件' : '显示点文件', () => { this.hidden = !this.hidden; this.refilter(); })
       }
     }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
     if (this.searching) {
@@ -665,8 +667,8 @@ export struct SftpPanel {
     }
     Row({ space: 6 }) {
       Text(`${this.visibleItems.length} / ${this.items.length} 项`).layoutWeight(1).fontSize(12).fontColor(MUTED).maxLines(1)
-      this.key(`${SORTS[this.sort]} ${this.reverse ? '↓' : '↑'}`, () => this.prompt('排序与显示', ''))
-      this.key(this.hidden ? '隐藏点文件' : '含隐藏项', () => {
+      this.fileKey(`${SORTS[this.sort]} ${this.reverse ? '↓' : '↑'}`, () => this.prompt('排序与显示', ''))
+      this.fileKey(this.hidden ? '隐藏点文件' : '含隐藏项', () => {
         this.hidden = !this.hidden;
         this.refilter();
       }, true, this.hidden ? BLUE : INK)
@@ -707,31 +709,31 @@ export struct SftpPanel {
   }
 
   @Builder
-  private toolbar() {
+  private fileToolbar() {
     if (this.selecting) {
       Row({ space: 5 }) {
         Text(`${this.selected.length} 项`).layoutWeight(1).fontSize(12).fontColor(BLUE).maxLines(1)
-        this.key(this.selected.length === this.visibleItems.length ? '清空' : '全选', () => {
+        this.fileKey(this.selected.length === this.visibleItems.length ? '清空' : '全选', () => {
           this.selected = this.selected.length === this.visibleItems.length ? [] : this.visibleItems.map((item: FileEntry) => item.name);
         })
-        this.key('下载', () => this.transfer(this.chosen()), this.selected.length > 0, BLUE)
-        this.key('删除', () => this.reviewDelete(this.chosen()), this.selected.length > 0, RED)
-        this.key('完成', () => this.endSelection())
+        this.fileKey('下载', () => this.transfer(this.chosen()), this.selected.length > 0, BLUE)
+        this.fileKey('删除', () => this.reviewDelete(this.chosen()), this.selected.length > 0, RED)
+        this.fileKey('完成', () => this.endSelection())
       }.width('100%')
-    } else if (this.clip) {
+    } else if (this.fileClip) {
       Row({ space: 6 }) {
-        Text(`${this.moving ? '移动' : '复制'}：${this.clip}`).fontSize(13).fontColor(INK).layoutWeight(1).maxLines(2)
+        Text(`${this.moving ? '移动' : '复制'}：${this.fileClip}`).fontSize(13).fontColor(INK).layoutWeight(1).maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        this.key('取消', () => { this.clip = ''; this.notice(''); })
-        this.key('粘贴', () => this.prompt('粘贴到此处', this.clip.substring(this.clip.lastIndexOf('/') + 1)), true, BLUE)
+        this.fileKey('取消', () => { this.fileClip = ''; this.notice(''); })
+        this.fileKey('粘贴', () => this.prompt('粘贴到此处', this.fileClip.substring(this.fileClip.lastIndexOf('/') + 1)), true, BLUE)
       }.width('100%')
     } else {
       Row({ space: 6 }) {
-        this.key('多选', () => { this.selecting = true; }, this.visibleItems.length > 0)
-        this.key('新建', () => this.prompt('新建', ''), !!this.folder)
+        this.fileKey('多选', () => { this.selecting = true; }, this.visibleItems.length > 0)
+        this.fileKey('新建', () => this.prompt('新建', ''), !!this.folder)
         Blank()
-        this.key('传目录', () => this.folderTransfer(false), !!this.folder)
-        this.key('上传', () => this.transfer(), !!this.folder, BLUE)
+        this.fileKey('传目录', () => this.folderTransfer(false), !!this.folder)
+        this.fileKey('上传', () => this.transfer(), !!this.folder, BLUE)
       }.width('100%')
     }
   }
@@ -763,9 +765,9 @@ export struct SftpPanel {
     })
     if (plain(this.current)) {
       Row({ space: 6 }) {
-        this.key('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
-        this.key('下载', () => this.transfer([this.current]), true, BLUE)
-        this.key('复制', () => this.prepareMove(false))
+        this.fileKey('文本编辑', () => this.edit(this.current), this.current.size <= EDIT_LIMIT, BLUE)
+        this.fileKey('下载', () => this.transfer([this.current]), true, BLUE)
+        this.fileKey('复制', () => this.prepareMove(false))
       }.width('100%')
       Text('文本编辑 ≤ 2 MiB · 不覆盖同名文件').fontColor(MUTED).fontSize(12)
       this.option('跨会话传送到另一服务器…', () => {
@@ -789,9 +791,9 @@ export struct SftpPanel {
       }, BLUE)
     }
     Row({ space: 6 }) {
-      this.key('重命名', () => this.prompt('重命名', this.current.name))
-      this.key('移动', () => this.prepareMove(true))
-      this.key('多选', () => { this.closeSheet(); this.select(this.current.name); })
+      this.fileKey('重命名', () => this.prompt('重命名', this.current.name))
+      this.fileKey('移动', () => this.prepareMove(true))
+      this.fileKey('多选', () => { this.closeSheet(); this.select(this.current.name); })
     }.width('100%')
     this.option('属性与权限', () => this.details(this.current))
     this.option('复制完整路径', () => this.copyText(joinPath(this.folder, this.current.name)))
@@ -836,7 +838,7 @@ export struct SftpPanel {
         TextInput({ text: this.modeText }).width(88).height(38).fontColor(INK).backgroundColor(SURFACE)
           .maxLength(4).type(InputType.Number).enableAutoFill(false).onChange((value: string) => { this.modeText = value; })
         Text(this.modeValue() < 0 ? '需 3–4 位八进制' : symbolic(this.modeValue())).fontSize(13).fontColor(MUTED).layoutWeight(1)
-        this.key('应用', () => this.chmod(), this.modeValue() >= 0 && this.modeValue() !== (this.detail.mode & 0xfff), BLUE)
+        this.fileKey('应用', () => this.chmod(), this.modeValue() >= 0 && this.modeValue() !== (this.detail.mode & 0xfff), BLUE)
       }.width('100%')
       Text('四位八进制首位为特殊权限；仅修改当前项。').fontSize(12).fontColor(MUTED)
     }
@@ -856,7 +858,7 @@ export struct SftpPanel {
       ForEach(this.stars, (path: string) => {
         Row({ space: 5 }) {
           Text(path).fontSize(14).fontColor(INK).layoutWeight(1).padding({ top: 12, bottom: 12 }).onClick(() => this.browse(path))
-          this.key('移除', () => this.star(path))
+          this.fileKey('移除', () => this.star(path))
         }.width('100%')
       }, (path: string) => path)
       Text('按主机和账号保存在本机，最多 32 个目录。').fontSize(12).fontColor(MUTED)
@@ -868,9 +870,9 @@ export struct SftpPanel {
         }, this.sort === index ? BLUE : INK)
       }, (label: string) => label)
       Row({ space: 8 }) {
-        this.key('升序 ↑', () => { this.reverse = false; this.refilter(); }, true, !this.reverse ? BLUE : INK)
-        this.key('降序 ↓', () => { this.reverse = true; this.refilter(); }, true, this.reverse ? BLUE : INK)
-        this.key('完成', () => this.closeSheet())
+        this.fileKey('升序 ↑', () => { this.reverse = false; this.refilter(); }, true, !this.reverse ? BLUE : INK)
+        this.fileKey('降序 ↓', () => { this.reverse = true; this.refilter(); }, true, this.reverse ? BLUE : INK)
+        this.fileKey('完成', () => this.closeSheet())
       }.width('100%')
       Text('文件夹始终排在最前。').fontSize(12).fontColor(MUTED)
     } else if (this.sheet === '删除预览') {
@@ -882,7 +884,7 @@ export struct SftpPanel {
       this.option('继续确认删除…', () => this.confirmDelete(), RED)
     } else {
       if (this.sheet === '粘贴到此处') {
-        Text(`${this.moving ? '移动' : '复制'}自 ${this.clip}`).fontSize(13).fontColor(MUTED)
+        Text(`${this.moving ? '移动' : '复制'}自 ${this.fileClip}`).fontSize(13).fontColor(MUTED)
       }
       if (this.sheet !== '前往目录') {
         Text(`目标目录：${this.folder} · 不覆盖同名项`).fontSize(13).fontColor(MUTED)
@@ -892,21 +894,21 @@ export struct SftpPanel {
         .borderRadius(12).enableAutoFill(false).maxLength(this.sheet === '前往目录' ? 4096 : 255)
         .onChange((value: string) => { this.field = value; }).onSubmit(() => this.submit())
       Row({ space: 8 }) {
-        this.key('确认', () => this.submit(), !!this.field, BLUE)
+        this.fileKey('确认', () => this.submit(), !!this.field, BLUE)
         if (this.sheet === '前往目录' && this.folder) {
-          this.key('复制当前路径', () => this.copyText(this.folder))
+          this.fileKey('复制当前路径', () => this.copyText(this.folder))
         }
       }.width('100%')
     }
   }
 
   @Builder
-  private overlay() {
+  private fileOverlay() {
     Column() {}.width('100%').height('100%').backgroundColor('#A300050C').onClick(() => this.closeSheet())
     Column({ space: 12 }) {
       Row() {
         Text(this.sheet).layoutWeight(1).fontColor(INK).fontSize(18).fontWeight(FontWeight.Bold)
-        this.key('关闭', () => this.closeSheet())
+        this.fileKey('关闭', () => this.closeSheet())
       }.width('100%')
       Scroll() {
         Column({ space: 10 }) {
@@ -945,7 +947,7 @@ export struct SftpPanel {
     Column({ space: 12 }) {
       Row() {
         Text('传输中心').layoutWeight(1).fontSize(19).fontWeight(FontWeight.Bold).fontColor(INK)
-        this.key('收起', () => { this.showQueue = false; })
+        this.fileKey('收起', () => { this.showQueue = false; })
       }.width('100%')
       Text(this.queue.running ? `第 ${this.queue.current + 1} / ${this.queue.items.length} 项 · 返回不影响传输` : this.queue.summary)
         .fontSize(14).fontColor(BLUE).width('100%')
@@ -956,16 +958,16 @@ export struct SftpPanel {
       }.width('100%').layoutWeight(1).divider({ strokeWidth: 1, color: SURFACE })
       if (!this.queue.running && this.queue.items.some((item: TransferItem) => item.state !== '已完成')) {
         Text('续传将逐字节核对已有内容。请勿更换源文件或本地保存位置。').fontColor(GOLD).fontSize(12)
-        this.key('校验并重试未完成项', () => { if (!this.busy) this.queue.retry(); }, !this.busy, BLUE)
+        this.fileKey('校验并重试未完成项', () => { if (!this.busy) this.queue.retry(); }, !this.busy, BLUE)
       }
       if (this.queue.running && this.queue.current >= 0) {
         Row({ space: 12 }) {
           if (this.queue.items[this.queue.current].state === '已暂停') {
-            this.key('继续传输', () => this.queue.control(0), true, BLUE)
+            this.fileKey('继续传输', () => this.queue.control(0), true, BLUE)
           } else {
-            this.key('暂停', () => this.queue.control(1), this.queue.items[this.queue.current].state === '传输中')
+            this.fileKey('暂停', () => this.queue.control(1), this.queue.items[this.queue.current].state === '传输中')
           }
-          this.key('取消本批', () => {
+          this.fileKey('取消本批', () => {
             this.getUIContext().showAlertDialog({ title: '停止本批传输？', message: '已完成的文件会保留，当前文件可能不完整。',
               primaryButton: { value: '继续', action: () => {} },
               secondaryButton: { value: '停止', action: () => this.queue.control(2) } });
@@ -982,7 +984,7 @@ export struct SftpPanel {
           Row() {
             Text(this.queue.running ? '传输中 · 可返回终端或主机列表' : this.queue.summary)
               .fontColor(BLUE).fontSize(13).layoutWeight(1)
-            this.key('传输中心', () => { this.showQueue = true; })
+            this.fileKey('传输中心', () => { this.showQueue = true; })
           }.width('100%')
         }
         Column({ space: 7 }) {
@@ -993,10 +995,10 @@ export struct SftpPanel {
             if (this.busy) { LoadingProgress().width(18).height(18).color(BLUE) }
             Text(this.message).layoutWeight(1).fontSize(13).fontColor(this.failed ? RED : MUTED).maxLines(3)
             if (this.busy && this.plan) {
-              this.key('停止', () => { if (this.plan) this.plan.stopped = true; }, true, RED)
+              this.fileKey('停止', () => { if (this.plan) this.plan.stopped = true; }, true, RED)
             }
             if (this.busy && this.treePlan) {
-              this.key('取消扫描', () => { if (this.treePlan) this.treePlan.stopped = true; }, true, RED)
+              this.fileKey('取消扫描', () => { if (this.treePlan) this.treePlan.stopped = true; }, true, RED)
             }
           }.width('100%')
         }
@@ -1012,7 +1014,7 @@ export struct SftpPanel {
           }
         }.width('100%').layoutWeight(1)
         Column() {
-          this.toolbar()
+          this.fileToolbar()
         }.padding({ top: 5, bottom: 3 }).width('100%').enabled(!!this.folder && !this.busy && !this.queue.running)
       }.layoutWeight(1).height('100%').padding({ top: 5, left: 12, right: 12, bottom: 6 })
         .enabled(!this.sheet && !this.showQueue && !this.preview && !this.imagePath)
@@ -1060,7 +1062,7 @@ export struct SftpPanel {
           } })
           .width('100%').height('100%')
       }
-      if (this.sheet) { this.overlay() }
+      if (this.sheet) { this.fileOverlay() }
       if (this.showQueue) { this.transferCenter() }
       if (this.imagePath) {
         SftpImage({ channel: this.channel, path: this.imagePath,

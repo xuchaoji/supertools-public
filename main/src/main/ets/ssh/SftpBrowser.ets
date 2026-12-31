@@ -84,7 +84,7 @@ export function symbolic(mode: number): string {
     if (i % 3 === 2 && (mode & (1 << (11 - Math.floor(i / 3))))) {
       const special = i === 8 ? 't' : 's';
       result += on ? special : special.toUpperCase();
-    } else result += on ? 'rwx'[i % 3] : '-';
+    } else result += on ? 'rwx'.charAt(i % 3) : '-';
   }
   return result;
 }

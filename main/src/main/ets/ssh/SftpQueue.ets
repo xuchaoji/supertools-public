@@ -156,7 +156,7 @@ export class SftpQueue {
     try {
       try { await request; } catch (e) {
         if (item.download && item.overwrite) { try { await fs.unlink(destination); } catch (_) {} }
-        throw e;
+        throw new Error((e as Error).message || '操作失败');
       }
       if (!item.download) {
         this.started = false;
